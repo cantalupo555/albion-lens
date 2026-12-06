@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 func TestParseMapType(t *testing.T) {
@@ -121,7 +122,7 @@ func TestZoneInfoDisplayString(t *testing.T) {
 
 func TestParseChangeClusterResponse(t *testing.T) {
 	t.Run("island with name", func(t *testing.T) {
-		info := parseChangeClusterResponse(map[byte]interface{}{
+		info := parseChangeClusterResponse(photon.MapParams{
 			0: "@ISLAND@my-island-guid",
 			2: "My Island",
 		})
@@ -137,7 +138,7 @@ func TestParseChangeClusterResponse(t *testing.T) {
 	})
 
 	t.Run("random dungeon with dungeon info", func(t *testing.T) {
-		info := parseChangeClusterResponse(map[byte]interface{}{
+		info := parseChangeClusterResponse(photon.MapParams{
 			0: "@RANDOMDUNGEON@dungeon-guid",
 			3: []byte{0x01, 0x02, 0x03},
 		})
@@ -150,7 +151,7 @@ func TestParseChangeClusterResponse(t *testing.T) {
 	})
 
 	t.Run("hideout with main cluster index", func(t *testing.T) {
-		info := parseChangeClusterResponse(map[byte]interface{}{
+		info := parseChangeClusterResponse(photon.MapParams{
 			0: "@HIDEOUT@4001@hideout-guid",
 		})
 		if info.MapType != MapTypeHideout {
@@ -162,7 +163,7 @@ func TestParseChangeClusterResponse(t *testing.T) {
 	})
 
 	t.Run("open world city", func(t *testing.T) {
-		info := parseChangeClusterResponse(map[byte]interface{}{
+		info := parseChangeClusterResponse(photon.MapParams{
 			0: "4000",
 		})
 		if info.MapType != MapTypeUnknown {
@@ -174,7 +175,7 @@ func TestParseChangeClusterResponse(t *testing.T) {
 	})
 
 	t.Run("empty params", func(t *testing.T) {
-		info := parseChangeClusterResponse(map[byte]interface{}{})
+		info := parseChangeClusterResponse(photon.MapParams{})
 		if info.MapType != MapTypeUnknown {
 			t.Errorf("expected MapTypeUnknown for empty params, got %v", info.MapType)
 		}
@@ -190,13 +191,13 @@ func TestParseChangeClusterResponse(t *testing.T) {
 	t.Run("single part at-string fallback", func(t *testing.T) {
 		// Cluster strings with '@' but only one non-empty part (e.g. "@ISLAND@")
 		// must fall back to MapTypeUnknown, not call ParseMapType.
-		info := parseChangeClusterResponse(map[byte]interface{}{
+		info := parseChangeClusterResponse(photon.MapParams{
 			0: "@ISLAND@",
 		})
 		if info.MapType != MapTypeUnknown {
 			t.Errorf("expected MapTypeUnknown for single-part @-string, got %v", info.MapType)
 		}
-		info = parseChangeClusterResponse(map[byte]interface{}{
+		info = parseChangeClusterResponse(photon.MapParams{
 			0: "@@",
 		})
 		if info.MapType != MapTypeUnknown {
@@ -217,7 +218,7 @@ func TestChangeClusterUpdatesZone(t *testing.T) {
 		}
 	})
 
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "@ISLAND@my-island",
 		2: "My Island",
 	})
@@ -253,12 +254,12 @@ func TestChangeClusterPreviousZone(t *testing.T) {
 	})
 
 	// First transition: to a random dungeon.
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "@RANDOMDUNGEON@d1",
 	})
 
 	// Second transition: to an island.
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "@ISLAND@i1",
 		2: "Farm",
 	})
@@ -284,7 +285,7 @@ func TestChangeClusterDedup(t *testing.T) {
 		}
 	})
 
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		0: "@RANDOMDUNGEON@dungeon-guid",
 	}
 
@@ -301,7 +302,7 @@ func TestChangeClusterDedup(t *testing.T) {
 	}
 
 	// Different zone: should fire again.
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "@ISLAND@different-island",
 	})
 	if callCount != 2 {
@@ -319,7 +320,7 @@ func TestChangeClusterOpenWorld(t *testing.T) {
 		}
 	})
 
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "4000",
 	})
 
@@ -349,7 +350,7 @@ func TestNonChangeClusterDoesNotTouchZone(t *testing.T) {
 	})
 
 	// OpJoin should not produce a zone event.
-	handler.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		2: "Hero",
 	})
 
@@ -414,7 +415,7 @@ func TestGetCurrentZoneConcurrent(t *testing.T) {
 		}
 		for i := 0; i < 200; i++ {
 			c := clusters[i%len(clusters)]
-			handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+			handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 				0: c,
 			})
 		}
@@ -430,25 +431,25 @@ func TestResolveOperationCode(t *testing.T) {
 	tests := []struct {
 		name       string
 		headerCode byte
-		params     map[byte]interface{}
+		params     photon.MapParams
 		want       byte
 	}{
 		{
 			name:       "param 253 overrides header (byte)",
 			headerCode: 99,
-			params:     map[byte]interface{}{253: byte(41)},
+			params:     photon.MapParams{253: byte(41)},
 			want:       41,
 		},
 		{
 			name:       "param 253 overrides header (int16)",
 			headerCode: 99,
-			params:     map[byte]interface{}{253: int16(41)},
+			params:     photon.MapParams{253: int16(41)},
 			want:       41,
 		},
 		{
 			name:       "fallback to header when param 253 absent",
 			headerCode: 2,
-			params:     map[byte]interface{}{0: "data"},
+			params:     photon.MapParams{0: "data"},
 			want:       2,
 		},
 		{
@@ -482,7 +483,7 @@ func TestOnResponseUsesParam253(t *testing.T) {
 
 	// Simulate a real packet: Photon header byte is garbage (0xFF),
 	// but param[253] has the real operation code (41 = ChangeCluster).
-	handler.OnResponse(0xFF, 0, "", map[byte]interface{}{
+	handler.OnResponse(0xFF, 0, "", photon.MapParams{
 		253: int16(events.OperationChangeCluster),
 		0:   "@ISLAND@test-island",
 		2:   "Test Island",
@@ -502,7 +503,7 @@ func TestOnResponseJoinUsesParam253(t *testing.T) {
 	handler := NewAlbionHandler()
 
 	// Photon header byte is garbage, but param[253] = 2 (Join).
-	handler.OnResponse(0xFF, 0, "", map[byte]interface{}{
+	handler.OnResponse(0xFF, 0, "", photon.MapParams{
 		253: int16(events.OperationJoin),
 		2:   "TestPlayer",
 	})
@@ -561,7 +562,7 @@ func TestClusterChangeCallbackFiresOnTransition(t *testing.T) {
 	handler.SetClusterChangeCallback(func() { calls++ })
 
 	// First transition (Unknown → Island): fires.
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "@ISLAND@island-1",
 		2: "Island One",
 	})
@@ -570,7 +571,7 @@ func TestClusterChangeCallbackFiresOnTransition(t *testing.T) {
 	}
 
 	// Second transition (Island → open-world city): fires.
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "4000",
 	})
 	if calls != 2 {
@@ -586,7 +587,7 @@ func TestClusterChangeCallbackSkippedOnDedup(t *testing.T) {
 	var calls int
 	handler.SetClusterChangeCallback(func() { calls++ })
 
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		0: "@ISLAND@island-1",
 		2: "Same Island",
 	}
@@ -607,7 +608,7 @@ func TestClusterChangeCallbackClears(t *testing.T) {
 	handler.SetClusterChangeCallback(func() { calls++ })
 	handler.SetClusterChangeCallback(nil)
 
-	handler.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "4000",
 	})
 	if calls != 0 {

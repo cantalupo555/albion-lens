@@ -1,5 +1,7 @@
 package photon
 
+import "fmt"
+
 // Protocol18 type codes (from Protocol18Type.cs)
 const (
 	P18Unknown             = 0
@@ -50,26 +52,341 @@ const (
 	P18CustomTypeSlim      = 128
 )
 
-// decodeParameterTable18 decodes a Protocol18 parameter table.
-// Format: [count:1byte] then for each entry: [key:1byte][typeCode:1byte][value]
-func decodeParameterTable18(r *BufferReader) map[byte]interface{} {
-	if r.Remaining() < 1 {
-		return make(map[byte]interface{})
+// maxParameters bounds the parameter table so a malformed varint cannot
+// trigger an unbounded parameter-slice allocation. Real Albion captures stay
+// well below 100 parameters; the cap leaves room for protocol growth while
+// keeping a crafted frame bounded.
+const maxParameters = 4096
+
+// scanParameters18 scans a Protocol18 parameter table into dst without
+// materializing values. The Blob of each parameter is an exact view into the
+// reader data and can be decoded later with deserialize18.
+func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return nil, err
+	}
+	// Each entry needs at least a key byte and a type byte.
+	if count > maxParameters || int(count)*2 > r.Remaining() {
+		return nil, fmt.Errorf("invalid parameter count %d", count)
 	}
 
-	size, _ := r.ReadByte()
-	params := make(map[byte]interface{}, size)
+	if cap(dst) < int(count) {
+		dst = make(Parameters, count)
+	} else {
+		// Pooled buffers are cleared by releaseParameters before they are
+		// returned, so reuse does not need a second full-capacity clear.
+		dst = dst[:count]
+	}
 
-	for i := 0; i < int(size); i++ {
-		if r.Remaining() < 2 {
-			break
+	for i := 0; i < int(count); i++ {
+		id, err := r.ReadByte()
+		if err != nil {
+			return dst[:i], err
 		}
-		key, _ := r.ReadByte()
-		typeCode, _ := r.ReadByte()
-		params[key] = deserialize18(r, typeCode)
+		kind, err := r.ReadByte()
+		if err != nil {
+			return dst[:i], err
+		}
+		dst[i].ID = id
+		dst[i].Kind = kind
+
+		start := r.Offset()
+		if err := scanParameter18(r, kind); err != nil {
+			return dst[:i+1], err
+		}
+		dst[i].Blob = r.Slice(start, r.Offset())
 	}
 
-	return params
+	return dst[:count], nil
+}
+
+// scanParameter18 advances the reader over one parameter value without
+// materializing it. It must consume exactly the bytes deserialize18 consumes.
+func scanParameter18(r *BufferReader, kind byte) error {
+	if kind >= P18CustomTypeSlim {
+		return scanSized18(r)
+	}
+
+	switch kind {
+	case P18Boolean, P18Byte, P18Int1, P18Int1Negative, P18Long1, P18Long1Negative:
+		return r.Skip(1)
+	case P18Short, P18Int2, P18Int2Negative, P18Long2, P18Long2Negative:
+		return r.Skip(2)
+	case P18Float:
+		return r.Skip(4)
+	case P18Double:
+		return r.Skip(8)
+	case P18String:
+		return scanSized18(r)
+	case P18Null, P18Unknown,
+		P18BooleanFalse, P18BooleanTrue,
+		P18ShortZero, P18IntZero, P18LongZero,
+		P18FloatZero, P18DoubleZero, P18ByteZero:
+		return nil
+	case P18CompressedInt:
+		_, err := r.ReadVarint32()
+		return err
+	case P18CompressedLong:
+		_, err := r.ReadVarint64()
+		return err
+	case P18Custom:
+		if _, err := r.ReadByte(); err != nil {
+			return err
+		}
+		return scanSized18(r)
+	case P18Dictionary:
+		keyType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		valueType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		return scanDictEntries18(r, keyType, valueType)
+	case P18Hashtable:
+		return scanHashtable18(r)
+	case P18ObjectArray, P18Array:
+		return scanObjectArray18(r)
+	case P18BooleanArray:
+		return scanBooleanArray18(r)
+	case P18ByteArray:
+		return scanFixedArray18(r, 1)
+	case P18ShortArray:
+		return scanFixedArray18(r, 2)
+	case P18FloatArray:
+		return scanFixedArray18(r, 4)
+	case P18DoubleArray:
+		return scanFixedArray18(r, 8)
+	case P18StringArray:
+		return scanStringArray18(r)
+	case P18CompressedIntArray:
+		return scanCompressedIntArray18(r)
+	case P18CompressedLongArray:
+		return scanCompressedLongArray18(r)
+	case P18CustomTypeArray:
+		return scanCustomTypeArray18(r)
+	case P18DictionaryArray:
+		return scanDictionaryArray18(r)
+	case P18HashtableArray:
+		return scanHashtableArray18(r)
+	default:
+		return fmt.Errorf("unsupported Protocol18 type %d", kind)
+	}
+}
+
+// scanSized18 skips a varint-length-prefixed byte payload.
+func scanSized18(r *BufferReader) error {
+	size, err := r.ReadVarint32()
+	if err != nil {
+		return err
+	}
+	if uint64(size) > uint64(r.Remaining()) {
+		return ErrBufferUnderflow
+	}
+	return r.Skip(int(size))
+}
+
+// readCount18 reads a count and rejects counts larger than the remaining
+// bytes. It is the conservative bound shared by variable-length collections.
+func readCount18(r *BufferReader) (uint32, error) {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return 0, err
+	}
+	if count > uint32(r.Remaining()) {
+		return 0, ErrBufferUnderflow
+	}
+	return count, nil
+}
+
+// scanFixedArray18 skips a count followed by count fixed-size elements.
+func scanFixedArray18(r *BufferReader, elemSize int) error {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return err
+	}
+	if uint64(count)*uint64(elemSize) > uint64(r.Remaining()) {
+		return ErrBufferUnderflow
+	}
+	return r.Skip(int(count) * elemSize)
+}
+
+func scanBooleanArray18(r *BufferReader) error {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return err
+	}
+	packed := (uint64(count) + 7) / 8
+	if packed > uint64(r.Remaining()) {
+		return ErrBufferUnderflow
+	}
+	return r.Skip(int(packed))
+}
+
+func scanStringArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanSized18(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanCompressedIntArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if _, err := r.ReadVarint32(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanCompressedLongArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if _, err := r.ReadVarint64(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanObjectArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		elemType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		if err := scanParameter18(r, elemType); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanHashtable18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		keyType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		if err := scanParameter18(r, keyType); err != nil {
+			return err
+		}
+		valueType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		if err := scanParameter18(r, valueType); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanDictEntries18(r *BufferReader, keyType, valueType byte) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		start := r.Offset()
+		if err := scanTypedValue18(r, keyType); err != nil {
+			return err
+		}
+		if err := scanTypedValue18(r, valueType); err != nil {
+			return err
+		}
+		// Zero-width key/value types (for example BooleanTrue) would let a
+		// crafted count spin without consuming bytes. Reject that progress
+		// trap instead of stalling the capture goroutine.
+		if r.Offset() == start {
+			return fmt.Errorf("dictionary entry consumed no bytes")
+		}
+	}
+	return nil
+}
+
+func scanTypedValue18(r *BufferReader, kind byte) error {
+	if kind == P18Unknown {
+		actual, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		return scanParameter18(r, actual)
+	}
+	return scanParameter18(r, kind)
+}
+
+func scanDictionaryArray18(r *BufferReader) error {
+	keyType, err := r.ReadByte()
+	if err != nil {
+		return err
+	}
+	valueType, err := r.ReadByte()
+	if err != nil {
+		return err
+	}
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanDictEntries18(r, keyType, valueType); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanHashtableArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanHashtable18(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanCustomTypeArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	if _, err := r.ReadByte(); err != nil { // inline type code
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanSized18(r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // deserialize18 dispatches based on Protocol18 type code.

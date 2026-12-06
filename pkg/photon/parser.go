@@ -32,11 +32,14 @@ const (
 	FragmentCleanupInterval = 10 * time.Second // Cleanup runs every 10s
 )
 
-// PhotonHandler is called when a Photon message is decoded
+// PhotonHandler is called when a Photon message is decoded.
+//
+// The Params value is only valid for the duration of the call. Handlers must
+// not retain it or any Parameter.Blob view after returning.
 type PhotonHandler interface {
-	OnRequest(operationCode byte, parameters map[byte]interface{})
-	OnResponse(operationCode byte, returnCode int16, debugMessage string, parameters map[byte]interface{})
-	OnEvent(eventCode byte, parameters map[byte]interface{})
+	OnRequest(operationCode byte, parameters Params)
+	OnResponse(operationCode byte, returnCode int16, debugMessage string, parameters Params)
+	OnEvent(eventCode byte, parameters Params)
 }
 
 // Parser parses Photon protocol packets
@@ -48,8 +51,14 @@ type Parser struct {
 	stopCleanup      chan struct{}  // Signal to stop cleanup goroutine
 	closeOnce        sync.Once      // Ensures Close is idempotent
 	wg               sync.WaitGroup // Tracks cleanupLoop goroutine
+	paramPool        sync.Pool      // Per-call lazy parameter tables
 	Stats            *Stats         // Parser statistics
 }
+
+// maxPooledParameters bounds the capacity kept in the parameter pool. A
+// pathological packet can grow a buffer to maxParameters; dropping oversized
+// buffers keeps every later parse from clearing a huge capacity.
+const maxPooledParameters = 1024
 
 // fragmentedPacket holds data for reassembling fragmented packets
 type fragmentedPacket struct {
@@ -67,6 +76,10 @@ func NewParser(handler PhotonHandler) *Parser {
 		debug:            false,
 		stopCleanup:      make(chan struct{}),
 		Stats:            NewStats(),
+	}
+	p.paramPool.New = func() any {
+		params := make(Parameters, 0, 16)
+		return &params
 	}
 
 	// Start background cleanup goroutine
@@ -190,6 +203,7 @@ func (p *Parser) ParsePacket(payload []byte) error {
 	// `Remaining() < CommandHeaderLength` check catches it and sets the
 	// malformed flag, so a truncated command stream is reported accurately
 	// instead of silently counted as processed.
+commandLoop:
 	for i := 0; i < int(commandCount); i++ {
 		if r.Remaining() < CommandHeaderLength {
 			malformed = true
@@ -208,6 +222,13 @@ func (p *Parser) ParsePacket(payload []byte) error {
 		commandLength, _ := r.ReadUint32()
 		sequenceNumber, _ := r.ReadInt32()
 
+		if commandLength < CommandHeaderLength {
+			malformed = true
+			if p.debug {
+				fmt.Printf("  [Photon] Command length %d is smaller than header %d\n", commandLength, CommandHeaderLength)
+			}
+			break
+		}
 		dataLength := int(commandLength) - CommandHeaderLength
 
 		if r.Remaining() < dataLength {
@@ -229,19 +250,32 @@ func (p *Parser) ParsePacket(payload []byte) error {
 			return nil
 
 		case CommandTypeSendUnreliable:
-			// Skip 4 bytes for unreliable sequence
+			// Four bytes of unreliable sequence precede the reliable body.
+			if dataLength < 4 {
+				malformed = true
+				if p.debug {
+					fmt.Printf("  [Photon] Unreliable command too short: data=%d\n", dataLength)
+				}
+				break commandLoop
+			}
 			_ = r.Skip(4)
 			dataLength -= 4
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
-			p.handleSendReliable(commandData)
+			if !p.handleSendReliable(commandData) {
+				malformed = true
+			}
 
 		case CommandTypeSendReliable:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
-			p.handleSendReliable(commandData)
+			if !p.handleSendReliable(commandData) {
+				malformed = true
+			}
 
 		case CommandTypeSendFragment:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
-			p.handleSendFragment(commandData, sequenceNumber)
+			if !p.handleSendFragment(commandData, sequenceNumber) {
+				malformed = true
+			}
 
 		default:
 			_ = r.Skip(dataLength)
@@ -257,46 +291,56 @@ func (p *Parser) ParsePacket(payload []byte) error {
 	return nil
 }
 
-// handleSendReliable processes a reliable command payload
-func (p *Parser) handleSendReliable(data []byte) {
+// handleSendReliable processes a reliable command payload. It returns false
+// when the payload is malformed and should count as a malformed packet.
+func (p *Parser) handleSendReliable(data []byte) bool {
 	if len(data) < 2 {
-		return
+		return false
 	}
 
 	r := NewBufferReader(data)
 
-	// Skip signal byte (Protocol18 does not validate it, unlike Protocol16)
-	_ = r.Skip(1)
+	// Reliable messages start with the 0xF3 signature. A different value is
+	// an encrypted handshake or otherwise non-reliable payload; do not
+	// interpret it as regular parameters. This check covers reliable,
+	// unreliable and reassembled fragments because they all reach this entry.
+	signature, _ := r.ReadByte()
+	if signature != 0xF3 {
+		if p.debug {
+			fmt.Printf("  [Photon] Skipping non-reliable signature 0x%02X\n", signature)
+		}
+		return true
+	}
 
 	messageType, _ := r.ReadByte()
 
-	// Check if encrypted
-	if messageType > 128 {
-		if p.debug {
-			fmt.Println("  [Photon] Skipping encrypted message")
-		}
-		return
+	// Type 6 is Albion's internal request/key-exchange path. The app's
+	// OnRequest is a no-op, so decoding it only adds work and noise.
+	if messageType == MessageTypeInternalRequest {
+		return true
 	}
 
 	// Get remaining data as a new BufferReader for decoding
 	remaining := NewBufferReader(r.RemainingBytes())
 
 	switch messageType {
-	case MessageTypeOperationRequest, MessageTypeInternalRequest:
-		p.decodeOperationRequest(remaining)
+	case MessageTypeOperationRequest:
+		return p.decodeOperationRequest(remaining)
 
 	case MessageTypeOperationResponse, MessageTypeInternalResponse:
-		p.decodeOperationResponse(remaining)
+		return p.decodeOperationResponse(remaining)
 
 	case MessageTypeEventData:
-		p.decodeEventData(remaining)
+		return p.decodeEventData(remaining)
 	}
+	return true
 }
 
-// handleSendFragment processes a fragmented packet
-func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) {
+// handleSendFragment processes a fragmented packet. It returns false when the
+// fragment is malformed and should count as a malformed packet.
+func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 	if len(data) < FragmentHeaderLength {
-		return
+		return false
 	}
 
 	p.Stats.IncrFragmentsReceived()
@@ -316,7 +360,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) {
 		if p.debug {
 			fmt.Printf("  [Photon] Fragment totalLength out of range: %d\n", totalLength)
 		}
-		return
+		return false
 	}
 
 	// Validate we have enough data
@@ -324,7 +368,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) {
 		if p.debug {
 			fmt.Printf("  [Photon] Fragment data exceeds buffer: remaining=%d, fragLen=%d\n", r.Remaining(), fragmentLength)
 		}
-		return
+		return false
 	}
 
 	// Lock for concurrent access to pendingFragments
@@ -360,36 +404,83 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) {
 			fmt.Printf("  [Photon] Reassembled fragmented packet: %d bytes\n", frag.totalLength)
 		}
 
-		p.handleSendReliable(frag.payload)
-	} else {
-		p.fragmentsMu.Unlock()
+		return p.handleSendReliable(frag.payload)
 	}
+
+	p.fragmentsMu.Unlock()
+	return true
+}
+
+// decodeParameters scans the lazy parameter table into a per-call pooled
+// buffer. The caller must pass the returned buffer to releaseParameters; each
+// call gets its own buffer, so concurrent ParsePacket calls never share
+// parameter storage. An error means the table is malformed and no handler
+// should be invoked.
+func (p *Parser) decodeParameters(r *BufferReader) (*Parameters, error) {
+	buf := p.paramPool.Get().(*Parameters)
+	parameters, err := scanParameters18(r, *buf)
+	if err != nil {
+		if parameters != nil {
+			*buf = parameters
+		}
+		p.releaseParameters(buf)
+		return nil, err
+	}
+	*buf = parameters
+	return buf, nil
+}
+
+// releaseParameters clears a per-call buffer and returns it to the pool.
+// Oversized buffers are dropped so a pathological packet cannot make every
+// later parse clear a huge capacity.
+func (p *Parser) releaseParameters(buf *Parameters) {
+	if buf == nil {
+		return
+	}
+	// Check the cap before clearing: an oversized buffer is dropped, so the
+	// expensive clear would buy nothing. It is left to the GC.
+	if cap(*buf) > maxPooledParameters {
+		*buf = nil
+		return
+	}
+	full := (*buf)[:cap(*buf)]
+	clear(full)
+	*buf = full[:0]
+	p.paramPool.Put(buf)
 }
 
 // decodeOperationRequest decodes an operation request
-func (p *Parser) decodeOperationRequest(r *BufferReader) {
+func (p *Parser) decodeOperationRequest(r *BufferReader) bool {
 	if r.Remaining() < 1 {
-		return
+		return false
 	}
 
 	operationCode, _ := r.ReadByte()
-	parameters := decodeParameterTable18(r)
+	parameters, err := p.decodeParameters(r)
+	if err != nil {
+		if p.debug {
+			fmt.Printf("  [Photon] Skipping malformed request params (code=%d): %v\n", operationCode, err)
+		}
+		return false
+	}
+	defer p.releaseParameters(parameters)
 
 	p.Stats.IncrRequestsDecoded()
 
 	if p.debug {
-		fmt.Printf("  [Photon] Request: code=%d, params=%d\n", operationCode, len(parameters))
+		fmt.Printf("  [Photon] Request: code=%d, params=%d\n", operationCode, parameters.Len())
 	}
 
 	if p.handler != nil {
 		p.handler.OnRequest(operationCode, parameters)
 	}
+	return true
 }
 
 // decodeOperationResponse decodes an operation response
-func (p *Parser) decodeOperationResponse(r *BufferReader) {
+func (p *Parser) decodeOperationResponse(r *BufferReader) bool {
 	if r.Remaining() < 4 {
-		return
+		return false
 	}
 
 	operationCode, _ := r.ReadByte()
@@ -405,35 +496,51 @@ func (p *Parser) decodeOperationResponse(r *BufferReader) {
 		}
 	}
 
-	parameters := decodeParameterTable18(r)
+	parameters, err := p.decodeParameters(r)
+	if err != nil {
+		if p.debug {
+			fmt.Printf("  [Photon] Skipping malformed response params (code=%d): %v\n", operationCode, err)
+		}
+		return false
+	}
+	defer p.releaseParameters(parameters)
 
 	p.Stats.IncrResponsesDecoded()
 
 	if p.debug {
-		fmt.Printf("  [Photon] Response: code=%d, return=%d, params=%d\n", operationCode, returnCode, len(parameters))
+		fmt.Printf("  [Photon] Response: code=%d, return=%d, params=%d\n", operationCode, returnCode, parameters.Len())
 	}
 
 	if p.handler != nil {
 		p.handler.OnResponse(operationCode, returnCode, debugMessage, parameters)
 	}
+	return true
 }
 
 // decodeEventData decodes an event
-func (p *Parser) decodeEventData(r *BufferReader) {
+func (p *Parser) decodeEventData(r *BufferReader) bool {
 	if r.Remaining() < 1 {
-		return
+		return false
 	}
 
 	eventCode, _ := r.ReadByte()
-	parameters := decodeParameterTable18(r)
+	parameters, err := p.decodeParameters(r)
+	if err != nil {
+		if p.debug {
+			fmt.Printf("  [Photon] Skipping malformed event params (code=%d): %v\n", eventCode, err)
+		}
+		return false
+	}
+	defer p.releaseParameters(parameters)
 
 	p.Stats.IncrEventsDecoded()
 
 	if p.debug {
-		fmt.Printf("  [Photon] Event: code=%d, params=%d\n", eventCode, len(parameters))
+		fmt.Printf("  [Photon] Event: code=%d, params=%d\n", eventCode, parameters.Len())
 	}
 
 	if p.handler != nil {
 		p.handler.OnEvent(eventCode, parameters)
 	}
+	return true
 }

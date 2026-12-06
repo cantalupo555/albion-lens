@@ -1,6 +1,10 @@
 package handlers
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
 
 // MapType identifies the kind of map/cluster the local player is currently in,
 // derived by substring matching on the cluster string (param[0] of the
@@ -131,7 +135,7 @@ func (z ZoneInfo) DisplayString() string {
 //	param[3] = DungeonInformation (byte[], presence tracked only)
 //
 // A zero-value ZoneInfo is returned on malformed input without panicking.
-func parseChangeClusterResponse(params map[byte]interface{}) ZoneInfo {
+func parseChangeClusterResponse(params photon.Params) ZoneInfo {
 	info := ZoneInfo{}
 
 	clusterString := getString(params, 0)
@@ -160,8 +164,10 @@ func parseChangeClusterResponse(params map[byte]interface{}) ZoneInfo {
 
 	info.IslandName = getString(params, 2)
 
-	if _, ok := params[3]; ok {
-		info.HasDungeonInfo = true
+	if params != nil {
+		if _, ok := params.GetAny(3); ok {
+			info.HasDungeonInfo = true
+		}
 	}
 
 	return info

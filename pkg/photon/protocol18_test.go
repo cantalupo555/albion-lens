@@ -1,6 +1,7 @@
 package photon
 
 import (
+	"bytes"
 	"math"
 	"testing"
 )
@@ -105,37 +106,6 @@ func TestDeserialize18_String(t *testing.T) {
 	got = deserialize18(r, P18String)
 	if got != "" {
 		t.Errorf("expected '', got %v", got)
-	}
-}
-
-func TestDecodeParameterTable18(t *testing.T) {
-	// 2 params:
-	//   key=1, type=CompressedInt(9), value=varint 0 -> zigzag 0
-	//   key=2, type=String(7), value="ok"
-	data := []byte{
-		0x02,             // 2 entries
-		0x01, 0x09, 0x00, // key=1, CompressedInt, varint 0
-		0x02, 0x07, 0x02, 'o', 'k', // key=2, String, len=2, "ok"
-	}
-	r := NewBufferReader(data)
-	params := decodeParameterTable18(r)
-
-	if len(params) != 2 {
-		t.Fatalf("expected 2 params, got %d", len(params))
-	}
-	if params[1] != int32(0) {
-		t.Errorf("param[1]: expected int32(0), got %v (%T)", params[1], params[1])
-	}
-	if params[2] != "ok" {
-		t.Errorf("param[2]: expected 'ok', got %v", params[2])
-	}
-}
-
-func TestDecodeParameterTable18_Empty(t *testing.T) {
-	r := NewBufferReader([]byte{0x00})
-	params := decodeParameterTable18(r)
-	if len(params) != 0 {
-		t.Errorf("expected 0 params, got %d", len(params))
 	}
 }
 
@@ -525,4 +495,148 @@ func encodeVarint64(v uint64) []byte {
 	}
 	buf = append(buf, byte(v))
 	return buf
+}
+
+type scanEntry struct {
+	id   byte
+	kind byte
+	blob []byte
+}
+
+func buildParameterTable(entries []scanEntry) []byte {
+	data := appendVarint(nil, uint32(len(entries)))
+	for _, e := range entries {
+		data = append(data, e.id, e.kind)
+		data = append(data, e.blob...)
+	}
+	return data
+}
+
+func TestScanParameters18Differential(t *testing.T) {
+	entries := []scanEntry{
+		{1, P18Boolean, []byte{0x01}},
+		{2, P18Byte, []byte{0x42}},
+		{3, P18Short, []byte{0x34, 0x12}},
+		{4, P18Float, []byte{0x00, 0x00, 0x80, 0x3F}},
+		{5, P18Double, []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF0, 0x3F}},
+		{6, P18String, []byte{0x02, 'o', 'k'}},
+		{7, P18Null, nil},
+		{8, P18CompressedInt, []byte{0x02}},
+		{9, P18CompressedLong, []byte{0x02}},
+		{10, P18Int1, []byte{0x2A}},
+		{11, P18Int1Negative, []byte{0x2A}},
+		{12, P18Int2, []byte{0x34, 0x12}},
+		{13, P18Int2Negative, []byte{0x34, 0x12}},
+		{14, P18Long1, []byte{0x07}},
+		{15, P18Long1Negative, []byte{0x07}},
+		{16, P18Long2, []byte{0x34, 0x12}},
+		{17, P18Long2Negative, []byte{0x34, 0x12}},
+		{18, P18Custom, []byte{0x05, 0x02, 0xAA, 0xBB}},
+		{19, P18CustomTypeSlim + 5, []byte{0x02, 0xAA, 0xBB}},
+		{20, P18BooleanFalse, nil},
+		{21, P18BooleanTrue, nil},
+		{22, P18ShortZero, nil},
+		{23, P18IntZero, nil},
+		{24, P18LongZero, nil},
+		{25, P18FloatZero, nil},
+		{26, P18DoubleZero, nil},
+		{27, P18ByteZero, nil},
+		{28, P18Dictionary, []byte{0x09, 0x07, 0x01, 0x02, 0x02, 'o', 'k'}},
+		{29, P18Hashtable, []byte{0x01, 0x09, 0x02, 0x07, 0x02, 'o', 'k'}},
+		{30, P18ObjectArray, []byte{0x02, 0x1E, 0x07, 0x02, 'o', 'k'}},
+		{31, P18Array, []byte{0x02, 0x1E, 0x07, 0x02, 'o', 'k'}},
+		{32, P18BooleanArray, []byte{0x0A, 0xFF, 0x03}},
+		{33, P18ByteArray, []byte{0x03, 0xAA, 0xBB, 0xCC}},
+		{34, P18ShortArray, []byte{0x02, 0x01, 0x00, 0x02, 0x00}},
+		{35, P18FloatArray, append([]byte{0x02}, append(float32LE(1), float32LE(2)...)...)},
+		{36, P18DoubleArray, append([]byte{0x01}, make([]byte, 8)...)},
+		{37, P18StringArray, []byte{0x02, 0x01, 'a', 0x02, 'b', 'c'}},
+		{38, P18CompressedIntArray, []byte{0x02, 0x02, 0x04}},
+		{39, P18CompressedLongArray, []byte{0x01, 0x02}},
+		{40, P18CustomTypeArray, []byte{0x01, 0x05, 0x02, 0xAA, 0xBB}},
+		{41, P18DictionaryArray, []byte{0x09, 0x07, 0x01, 0x01, 0x02, 0x02, 'o', 'k'}},
+		{42, P18HashtableArray, []byte{0x01, 0x01, 0x09, 0x02, 0x07, 0x02, 'o', 'k'}},
+		{43, P18CustomTypeSlim, []byte{0x02, 0xAA, 0xBB}},
+	}
+
+	data := buildParameterTable(entries)
+	r := NewBufferReader(data)
+	params, err := scanParameters18(r, nil)
+	if err != nil {
+		t.Fatalf("scanParameters18: %v", err)
+	}
+	if got := len(params); got != len(entries) {
+		t.Fatalf("len(params) = %d, want %d", got, len(entries))
+	}
+	if got := r.Offset(); got != len(data) {
+		t.Fatalf("scanner offset = %d, want %d", got, len(data))
+	}
+	for i, want := range entries {
+		got := params[i]
+		if got.ID != want.id || got.Kind != want.kind {
+			t.Fatalf("param %d = {ID:%d Kind:%d}, want {ID:%d Kind:%d}", i, got.ID, got.Kind, want.id, want.kind)
+		}
+		if !bytes.Equal(got.Blob, want.blob) {
+			t.Fatalf("param %d blob = %v, want %v", i, got.Blob, want.blob)
+		}
+		dr := NewBufferReader(got.Blob)
+		_ = deserialize18(dr, got.Kind)
+		if dr.Remaining() != 0 {
+			t.Fatalf("param %d (%d) decoder left %d bytes; scanner/decoder disagree", i, got.Kind, dr.Remaining())
+		}
+	}
+}
+
+func TestScanParameters18Truncated(t *testing.T) {
+	// Table claims two parameters but only contains one complete entry.
+	data := appendVarint(nil, 2)
+	data = append(data, 1, P18IntZero)
+	r := NewBufferReader(data)
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 returned nil error for truncated table")
+	}
+}
+
+func TestScanParameters18HugeCount(t *testing.T) {
+	// Varint 0xFFFFFFF with almost no payload must be rejected without a
+	// huge allocation.
+	data := []byte{0xFF, 0xFF, 0xFF, 0x7F}
+	r := NewBufferReader(data)
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 returned nil error for huge count")
+	}
+}
+
+func TestScanParameter18Unsupported(t *testing.T) {
+	r := NewBufferReader([]byte{0x00})
+	if err := scanParameter18(r, 99); err == nil {
+		t.Fatal("scanParameter18 returned nil error for unsupported type")
+	}
+}
+
+func TestScanParameters18MaxParametersBound(t *testing.T) {
+	count := maxParameters + 1
+	data := appendVarint(nil, uint32(count))
+	// Enough bytes to satisfy the remaining/2 bound; only the hard cap can
+	// reject this table.
+	data = append(data, make([]byte, count*2)...)
+
+	r := NewBufferReader(data)
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 accepted a table above maxParameters")
+	}
+}
+
+func TestScanParameters18ZeroProgressDictionary(t *testing.T) {
+	// Zero-width key and value types must not let a crafted count spin
+	// without consuming bytes.
+	const count = 1000
+	data := []byte{1, 1, P18Dictionary, P18BooleanTrue, P18BooleanTrue}
+	data = appendVarint(data, count)
+	data = append(data, make([]byte, count)...) // satisfy the remaining bound
+
+	r := NewBufferReader(data)
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 accepted a zero-progress dictionary")
+	}
 }
