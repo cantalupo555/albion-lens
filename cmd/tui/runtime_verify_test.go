@@ -10,6 +10,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/tui/components"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // TestEventToBucketToPanel is an integration check that the full runtime
@@ -22,7 +23,7 @@ func TestEventToBucketToPanel(t *testing.T) {
 	h.SetLocalPlayer("Hero")
 
 	// Feed a fame event (EventUpdateFame, FixPoint): gained 1000.
-	h.OnEvent(0, map[byte]interface{}{
+	h.OnEvent(0, photon.MapParams{
 		1:                     int64(50000000000), // total fame (FixPoint)
 		2:                     int64(10000000),    // gained 1000 (FixPoint)
 		events.ParamEventCode: int16(events.EventUpdateFame),
@@ -127,7 +128,7 @@ func TestKillDeathLogPersistenceLifecycle(t *testing.T) {
 	h.SetLocalPlayer("Hero")
 
 	// 1. A kill event must land in the in-memory log.
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	h.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Enemy",
 		10: "Hero",
 	})

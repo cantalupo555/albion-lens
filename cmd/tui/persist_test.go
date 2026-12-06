@@ -10,6 +10,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // TestPersistPathsSwitchRegionEndToEnd verifies the full region-switch flow:
@@ -544,7 +545,7 @@ func TestPersistPathsConcurrentSaveAndSwitch(t *testing.T) {
 // to give the handler non-zero persisted state for round-trip testing.
 func seedFame(t *testing.T, h *handlers.AlbionHandler, n int64) {
 	t.Helper()
-	h.OnEvent(0, map[byte]interface{}{
+	h.OnEvent(0, photon.MapParams{
 		1:                     int64(50_000_000_000), // total fame (FixPoint)
 		2:                     n * 10_000,            // gained n (FixPoint = /10000)
 		events.ParamEventCode: int16(events.EventUpdateFame),
