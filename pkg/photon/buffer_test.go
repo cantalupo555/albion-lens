@@ -166,3 +166,38 @@ func TestBufferReaderEmptyBuffer(t *testing.T) {
 		t.Errorf("Expected ErrBufferUnderflow for empty buffer, got %v", err)
 	}
 }
+
+func TestBufferReaderOffsetAndSlice(t *testing.T) {
+	r := NewBufferReader([]byte{10, 20, 30, 40})
+	if got := r.Offset(); got != 0 {
+		t.Fatalf("Offset() = %d, want 0", got)
+	}
+	if err := r.Skip(1); err != nil {
+		t.Fatalf("Skip(1): %v", err)
+	}
+	start := r.Offset()
+	if start != 1 {
+		t.Fatalf("Offset() after Skip = %d, want 1", start)
+	}
+	if err := r.Skip(2); err != nil {
+		t.Fatalf("Skip(2): %v", err)
+	}
+	got := r.Slice(start, r.Offset())
+	if len(got) != 2 || got[0] != 20 || got[1] != 30 {
+		t.Fatalf("Slice(1,3) = %v, want [20 30]", got)
+	}
+}
+
+func TestBufferReaderSliceClamps(t *testing.T) {
+	r := NewBufferReader([]byte{1, 2, 3})
+
+	if got := r.Slice(-1, 2); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("Slice(-1,2) = %v, want [1 2]", got)
+	}
+	if got := r.Slice(0, 99); len(got) != 3 {
+		t.Fatalf("Slice(0,99) = %v, want len 3", got)
+	}
+	if got := r.Slice(2, 1); got != nil {
+		t.Fatalf("Slice(2,1) = %v, want nil", got)
+	}
+}
