@@ -87,9 +87,8 @@ func TestParametersGetAny(t *testing.T) {
 	}
 
 	keys := params.Keys()
-	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	if !reflect.DeepEqual(keys, []byte{1, 2}) {
-		t.Fatalf("Keys() = %v, want [1 2]", keys)
+		t.Fatalf("Keys() = %v, want [1 2] in table order", keys)
 	}
 }
 
@@ -160,6 +159,10 @@ func TestParseEventAllocationBudget(t *testing.T) {
 
 	if err := parser.ParsePacket(packet); err != nil {
 		t.Fatalf("warmup ParsePacket: %v", err)
+	}
+	if handler.events != 1 || handler.lastEventParams != 200 {
+		t.Fatalf("warmup did not deliver 200 params: events=%d params=%d",
+			handler.events, handler.lastEventParams)
 	}
 
 	// Prevent an automatic GC from evicting the warmed pool between runs;

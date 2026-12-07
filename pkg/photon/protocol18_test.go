@@ -557,6 +557,11 @@ func TestScanParameters18Differential(t *testing.T) {
 		{41, P18DictionaryArray, []byte{0x09, 0x07, 0x01, 0x01, 0x02, 0x02, 'o', 'k'}},
 		{42, P18HashtableArray, []byte{0x01, 0x01, 0x09, 0x02, 0x07, 0x02, 'o', 'k'}},
 		{43, P18CustomTypeSlim, []byte{0x02, 0xAA, 0xBB}},
+		// Zero-width top-level type: P18Unknown consumes no value bytes.
+		{44, P18Unknown, nil},
+		// Dictionary with omitted key/value types; each entry carries an
+		// inline type byte that the scanner and decoder must consume.
+		{45, P18Dictionary, []byte{0x00, 0x00, 0x01, P18Byte, 0x42, P18Short, 0x34, 0x12}},
 	}
 
 	data := buildParameterTable(entries)
@@ -594,6 +599,30 @@ func TestScanParameters18Truncated(t *testing.T) {
 	r := NewBufferReader(data)
 	if _, err := scanParameters18(r, nil); err == nil {
 		t.Fatal("scanParameters18 returned nil error for truncated table")
+	}
+}
+
+func TestScanParameters18ValueTruncated(t *testing.T) {
+	// These tables pass the count guard and fail inside the value scanner,
+	// covering scanSized18, readCount18 and scanFixedArray18 overruns.
+	cases := []struct {
+		name string
+		blob []byte
+	}{
+		{name: "string_size_overrun", blob: []byte{1, P18String, 0x05, 0xAA}},
+		{name: "string_array_count_overrun", blob: []byte{1, P18StringArray, 0x05, 0x01, 0xAA}},
+		{name: "byte_array_count_overrun", blob: []byte{1, P18ByteArray, 0x05, 0xAA}},
+		{name: "short_array_element_overrun", blob: []byte{1, P18ShortArray, 0x05, 0x01, 0x00}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := appendVarint(nil, 1)
+			data = append(data, tc.blob...)
+			r := NewBufferReader(data)
+			if _, err := scanParameters18(r, nil); err == nil {
+				t.Fatalf("scanParameters18 accepted truncated value for %s", tc.name)
+			}
+		})
 	}
 }
 
