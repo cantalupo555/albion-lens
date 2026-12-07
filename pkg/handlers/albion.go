@@ -898,9 +898,6 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 // trackDiscoveredEvent records event details in discovery mode
 func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, handled bool) {
-	if params == nil {
-		return
-	}
 	h.discoveryMu.Lock()
 	defer h.discoveryMu.Unlock()
 
@@ -921,17 +918,20 @@ func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, h
 
 	// Store sample data and types (only first occurrence or if new params appear).
 	// GetAny returns decoded, copied values, so SampleData does not alias the
-	// parser's packet buffer.
-	for _, key := range params.Keys() {
-		if _, exists := event.ParamTypes[key]; exists {
-			continue
+	// parser's packet buffer. Params may be nil when a frontend reports an event
+	// without decoded parameters; the event is still counted.
+	if params != nil {
+		for _, key := range params.Keys() {
+			if _, exists := event.ParamTypes[key]; exists {
+				continue
+			}
+			val, ok := params.GetAny(key)
+			if !ok {
+				continue
+			}
+			event.ParamTypes[key] = fmt.Sprintf("%T", val)
+			event.SampleData[key] = val
 		}
-		val, ok := params.GetAny(key)
-		if !ok {
-			continue
-		}
-		event.ParamTypes[key] = fmt.Sprintf("%T", val)
-		event.SampleData[key] = val
 	}
 }
 

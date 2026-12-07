@@ -469,6 +469,27 @@ func TestDiscoveryModeTracking(t *testing.T) {
 	}
 }
 
+// TestDiscoveryModeNilParamsCounts tests that discovery still counts an event
+// when the caller passes nil params, as exported frontends and tests can do.
+func TestDiscoveryModeNilParamsCounts(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	handler.OnEvent(51, nil)
+
+	discovered := handler.GetDiscoveredEvents()
+	event, exists := discovered[51]
+	if !exists {
+		t.Fatal("event code 51 not found in discovered events")
+	}
+	if event.Count != 1 {
+		t.Errorf("expected count 1 with nil params, got %d", event.Count)
+	}
+	if len(event.SampleData) != 0 {
+		t.Errorf("expected no sample data with nil params, got %v", event.SampleData)
+	}
+}
+
 // TestDiscoveryModeParamTypes tests that param types are recorded correctly
 func TestDiscoveryModeParamTypes(t *testing.T) {
 	handler := NewAlbionHandler()
