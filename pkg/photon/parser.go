@@ -263,18 +263,21 @@ commandLoop:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
 			if !p.handleSendReliable(commandData) {
 				malformed = true
+				break commandLoop
 			}
 
 		case CommandTypeSendReliable:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
 			if !p.handleSendReliable(commandData) {
 				malformed = true
+				break commandLoop
 			}
 
 		case CommandTypeSendFragment:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
 			if !p.handleSendFragment(commandData, sequenceNumber) {
 				malformed = true
+				break commandLoop
 			}
 
 		default:

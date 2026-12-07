@@ -311,7 +311,7 @@ func TestParsePacket_ValidUnknownCommand_Processed(t *testing.T) {
 // TestParsePacket_Disconnect_Processed verifies that a well-formed packet
 // carrying a Disconnect command is counted as processed. This guards the
 // IncrPacketsProcessed() call before the early return in the Disconnect
-// case (parser.go:248): if that line is accidentally removed, the processed
+// case (parser.go:249): if that line is accidentally removed, the processed
 // counter would silently under-count disconnect packets.
 func TestParsePacket_Disconnect_Processed(t *testing.T) {
 	handler := &mockHandler{}
@@ -417,31 +417,56 @@ func TestParsePacket_InvalidSignature(t *testing.T) {
 				t.Fatalf("handler called for invalid signature: events=%d requests=%d responses=%d",
 					handler.events, handler.requests, handler.responses)
 			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 0 {
+				t.Fatalf("PacketsMalformed = %d, want 0 (non-reliable signatures are skipped, not malformed)", got)
+			}
+			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
+				t.Fatalf("PacketsProcessed = %d, want 1", got)
+			}
 		})
 	}
 }
 
 // TestParsePacket_SkipsInternalRequestType6 verifies that type 6 is not
-// decoded as an operation request. Albion's OnRequest is a no-op, and the
-// payload belongs to the internal key-exchange path.
+// decoded as an operation request, and that the skip does not widen to a
+// handled type. The switch has no type-6 case, so the early return documents
+// intent and the default branch would also return processed; the type-2
+// companion is what catches an over-broad skip.
 func TestParsePacket_SkipsInternalRequestType6(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	// Operation code 0x01 plus a valid empty parameter table: without the
-	// type-6 skip this reaches OnRequest, so the test is mutation-catching.
-	body := []byte{0xF3, MessageTypeInternalRequest, 0x01, 0x00}
-	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
-
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
+	cases := []struct {
+		name         string
+		messageType  byte
+		wantRequests int
+	}{
+		{name: "type6_skipped", messageType: MessageTypeInternalRequest, wantRequests: 0},
+		{name: "type2_decoded", messageType: MessageTypeOperationRequest, wantRequests: 1},
 	}
-	if handler.requests != 0 {
-		t.Fatalf("requests = %d, want 0 (type 6 must be skipped)", handler.requests)
-	}
-	if got := parser.Stats.GetRequestsDecoded(); got != 0 {
-		t.Fatalf("RequestsDecoded = %d, want 0 for a skipped type 6", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &mockHandler{}
+			parser := NewParser(handler)
+			defer parser.Close()
+
+			// Operation code 0x01 plus a valid empty parameter table.
+			body := []byte{0xF3, tc.messageType, 0x01, 0x00}
+			packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
+
+			if err := parser.ParsePacket(packet); err != nil {
+				t.Fatalf("ParsePacket: %v", err)
+			}
+			if handler.requests != tc.wantRequests {
+				t.Fatalf("requests = %d, want %d", handler.requests, tc.wantRequests)
+			}
+			if got := parser.Stats.GetRequestsDecoded(); got != uint64(tc.wantRequests) {
+				t.Fatalf("RequestsDecoded = %d, want %d", got, tc.wantRequests)
+			}
+			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
+				t.Fatalf("PacketsProcessed = %d, want 1", got)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 0 {
+				t.Fatalf("PacketsMalformed = %d, want 0", got)
+			}
+		})
 	}
 }
 
@@ -467,13 +492,15 @@ func TestParsePacket_KeepsType7Response(t *testing.T) {
 // concurrentHandler is race-free by construction: its only mutable state is
 // an atomic error counter and its expected map is read-only.
 type concurrentHandler struct {
-	expected map[byte]string
-	errors   atomic.Int64
+	expected  map[byte]string
+	delivered atomic.Int64
+	errors    atomic.Int64
 }
 
 func (h *concurrentHandler) OnRequest(byte, Params)                 {}
 func (h *concurrentHandler) OnResponse(byte, int16, string, Params) {}
 func (h *concurrentHandler) OnEvent(code byte, params Params) {
+	h.delivered.Add(1)
 	want, ok := h.expected[code]
 	if !ok || params.Len() != 1 {
 		h.errors.Add(1)
@@ -533,13 +560,18 @@ func TestParserConcurrentParsePackets(t *testing.T) {
 	if got := handler.errors.Load(); got != 0 {
 		t.Fatalf("concurrent parse errors = %d, want 0", got)
 	}
+	if want := int64(goroutines * iterations); handler.delivered.Load() != want {
+		t.Fatalf("delivered events = %d, want %d", handler.delivered.Load(), want)
+	}
 }
 
 func TestReleaseParametersDropsOversized(t *testing.T) {
 	parser := NewParser(&mockHandler{})
 	defer parser.Close()
 
-	buf := make(Parameters, maxPooledParameters+1)
+	// len != cap pins the capacity-based check: a len-based check would keep
+	// this buffer even though its capacity exceeds the pool limit.
+	buf := make(Parameters, 1, maxPooledParameters+1)
 	buf[0].Blob = []byte{0x01}
 	parser.releaseParameters(&buf)
 	if buf != nil {
@@ -606,12 +638,16 @@ func TestParsePacket_UnreliableLengthTooShort(t *testing.T) {
 }
 
 func buildFragmentPacket(body []byte) []byte {
+	return buildFragmentPacketWithTotalLength(body, uint32(len(body)))
+}
+
+func buildFragmentPacketWithTotalLength(body []byte, totalLength uint32) []byte {
 	frag := make([]byte, FragmentHeaderLength)
-	binary.BigEndian.PutUint32(frag[0:4], 1)                   // start sequence
-	binary.BigEndian.PutUint32(frag[4:8], 1)                   // fragment count
-	binary.BigEndian.PutUint32(frag[8:12], 0)                  // fragment number
-	binary.BigEndian.PutUint32(frag[12:16], uint32(len(body))) // total length
-	binary.BigEndian.PutUint32(frag[16:20], 0)                 // fragment offset
+	binary.BigEndian.PutUint32(frag[0:4], 1)             // start sequence
+	binary.BigEndian.PutUint32(frag[4:8], 1)             // fragment count
+	binary.BigEndian.PutUint32(frag[8:12], 0)            // fragment number
+	binary.BigEndian.PutUint32(frag[12:16], totalLength) // total length
+	binary.BigEndian.PutUint32(frag[16:20], 0)           // fragment offset
 	data := append(frag, body...)
 	packet := append(photonHeader(0, 1), commandHeader(CommandTypeSendFragment, uint32(CommandHeaderLength+len(data)))...)
 	return append(packet, data...)
@@ -619,12 +655,20 @@ func buildFragmentPacket(body []byte) []byte {
 
 func TestParsePacket_FragmentReachesHandler(t *testing.T) {
 	cases := []struct {
-		name      string
-		signature byte
-		want      int
+		name          string
+		signature     byte
+		body          []byte
+		want          int
+		wantMalformed uint64
 	}{
 		{name: "valid", signature: 0xF3, want: 1},
 		{name: "invalid_signature", signature: 0x00, want: 0},
+		{
+			name:          "malformed_reliable_body",
+			body:          []byte{0xF3, MessageTypeEventData, 1, 0x01, 0x01, P18Float},
+			want:          0,
+			wantMalformed: 1,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -632,12 +676,18 @@ func TestParsePacket_FragmentReachesHandler(t *testing.T) {
 			parser := NewParser(handler)
 			defer parser.Close()
 
-			body := reliableEventPayload(1, tc.signature, MessageTypeEventData, 1)
+			body := tc.body
+			if body == nil {
+				body = reliableEventPayload(1, tc.signature, MessageTypeEventData, 1)
+			}
 			if err := parser.ParsePacket(buildFragmentPacket(body)); err != nil {
 				t.Fatalf("ParsePacket: %v", err)
 			}
 			if handler.events != tc.want {
 				t.Fatalf("events = %d, want %d", handler.events, tc.want)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != tc.wantMalformed {
+				t.Fatalf("PacketsMalformed = %d, want %d", got, tc.wantMalformed)
 			}
 		})
 	}
@@ -647,32 +697,93 @@ func TestReleaseParametersKeepsCapAtLimit(t *testing.T) {
 	parser := NewParser(&mockHandler{})
 	defer parser.Close()
 
-	buf := make(Parameters, maxPooledParameters)
+	buf := make(Parameters, 1, maxPooledParameters)
 	parser.releaseParameters(&buf)
 	if buf == nil {
 		t.Fatal("buffer at the retention limit was dropped")
 	}
-
-	got := parser.paramPool.Get().(*Parameters)
-	if cap(*got) != maxPooledParameters {
-		t.Fatalf("pool returned cap=%d, want %d", cap(*got), maxPooledParameters)
+	// Assert the retained buffer directly: sync.Pool may discard an entry at
+	// GC, so a later Get is not guaranteed to return this buffer.
+	if cap(buf) != maxPooledParameters {
+		t.Fatalf("retained cap=%d, want %d", cap(buf), maxPooledParameters)
 	}
 }
 
 func TestParsePacket_ShortReliableBodyCountsMalformed(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
+	cases := []struct {
+		name string
+		body []byte
+	}{
+		{name: "missing_message_type", body: []byte{0xF3}},
+		{name: "event_without_code", body: []byte{0xF3, MessageTypeEventData}},
+		{name: "request_without_code", body: []byte{0xF3, MessageTypeOperationRequest}},
+		{name: "response_too_short", body: []byte{0xF3, MessageTypeInternalResponse, 0x01}},
+		{name: "operation_response_too_short", body: []byte{0xF3, MessageTypeOperationResponse, 0x01}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &mockHandler{}
+			parser := NewParser(handler)
+			defer parser.Close()
 
-	packet := buildCommandPacket(CommandTypeSendReliable, nil, []byte{0xF3})
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
+			packet := buildCommandPacket(CommandTypeSendReliable, nil, tc.body)
+			if err := parser.ParsePacket(packet); err != nil {
+				t.Fatalf("ParsePacket: %v", err)
+			}
+			if handler.events != 0 || handler.requests != 0 || handler.responses != 0 {
+				t.Fatalf("handler called for a truncated body: events=%d requests=%d responses=%d",
+					handler.events, handler.requests, handler.responses)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+				t.Fatalf("PacketsMalformed = %d, want 1", got)
+			}
+		})
 	}
-	if handler.events != 0 || handler.requests != 0 || handler.responses != 0 {
-		t.Fatalf("handler called for a short reliable body")
+}
+
+// TestParsePacket_MalformedCommandBeforeDisconnectCountsMalformed verifies
+// that a malformed reliable, unreliable or fragmented command ends the loop
+// instead of letting a later Disconnect count the whole packet as processed.
+func TestParsePacket_MalformedCommandBeforeDisconnectCountsMalformed(t *testing.T) {
+	malformedFragment := make([]byte, FragmentHeaderLength)
+	binary.BigEndian.PutUint32(malformedFragment[0:4], 1)   // start sequence
+	binary.BigEndian.PutUint32(malformedFragment[4:8], 1)   // fragment count
+	binary.BigEndian.PutUint32(malformedFragment[8:12], 0)  // fragment number
+	binary.BigEndian.PutUint32(malformedFragment[12:16], 1) // total length
+	binary.BigEndian.PutUint32(malformedFragment[16:20], 0) // fragment offset
+	// Completes the fragment, but the 1-byte reliable body is malformed.
+	malformedFragment = append(malformedFragment, 0xF3)
+
+	cases := []struct {
+		name        string
+		commandType byte
+		data        []byte
+	}{
+		{name: "reliable", commandType: CommandTypeSendReliable, data: []byte{0xF3}},
+		{name: "unreliable", commandType: CommandTypeSendUnreliable, data: append(make([]byte, 4), 0xF3)},
+		{name: "fragment", commandType: CommandTypeSendFragment, data: malformedFragment},
 	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &mockHandler{}
+			parser := NewParser(handler)
+			defer parser.Close()
+
+			packet := photonHeader(0, 2)
+			packet = append(packet, commandHeader(tc.commandType, uint32(CommandHeaderLength+len(tc.data)))...)
+			packet = append(packet, tc.data...)
+			packet = append(packet, commandHeader(CommandTypeDisconnect, CommandHeaderLength)...)
+
+			if err := parser.ParsePacket(packet); err != nil {
+				t.Fatalf("ParsePacket: %v", err)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+				t.Fatalf("PacketsMalformed = %d, want 1", got)
+			}
+			if got := parser.Stats.GetPacketsProcessed(); got != 0 {
+				t.Fatalf("PacketsProcessed = %d, want 0 (later Disconnect must not override malformed)", got)
+			}
+		})
 	}
 }
 
@@ -681,7 +792,12 @@ func TestParsePacket_FragmentHeaderTooShortCountsMalformed(t *testing.T) {
 	parser := NewParser(handler)
 	defer parser.Close()
 
-	packet := buildCommandPacket(CommandTypeSendFragment, nil, make([]byte, FragmentHeaderLength-1))
+	// One byte short of a full header, but with a positive totalLength so the
+	// length guard is the only reason the fragment is rejected.
+	short := make([]byte, FragmentHeaderLength-1)
+	binary.BigEndian.PutUint32(short[12:16], 1)
+
+	packet := buildCommandPacket(CommandTypeSendFragment, nil, short)
 	if err := parser.ParsePacket(packet); err != nil {
 		t.Fatalf("ParsePacket: %v", err)
 	}
@@ -691,16 +807,30 @@ func TestParsePacket_FragmentHeaderTooShortCountsMalformed(t *testing.T) {
 }
 
 func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	// An empty fragment body yields totalLength=0, which is rejected.
-	if err := parser.ParsePacket(buildFragmentPacket(nil)); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
+	cases := []struct {
+		name        string
+		totalLength uint32
+	}{
+		{name: "zero", totalLength: 0},
+		{name: "negative", totalLength: ^uint32(0)},
+		{name: "over_10MiB", totalLength: 10*1024*1024 + 1},
 	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &mockHandler{}
+			parser := NewParser(handler)
+			defer parser.Close()
+
+			if err := parser.ParsePacket(buildFragmentPacketWithTotalLength(nil, tc.totalLength)); err != nil {
+				t.Fatalf("ParsePacket: %v", err)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+				t.Fatalf("PacketsMalformed = %d, want 1 for totalLength %d", got, tc.totalLength)
+			}
+			if got := parser.Stats.GetFragmentsCompleted(); got != 0 {
+				t.Fatalf("FragmentsCompleted = %d, want 0 for totalLength %d", got, tc.totalLength)
+			}
+		})
 	}
 }
 
