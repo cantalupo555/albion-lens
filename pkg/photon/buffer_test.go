@@ -186,6 +186,9 @@ func TestBufferReaderOffsetAndSlice(t *testing.T) {
 	if len(got) != 2 || got[0] != 20 || got[1] != 30 {
 		t.Fatalf("Slice(1,3) = %v, want [20 30]", got)
 	}
+	if got := r.Offset(); got != 3 {
+		t.Fatalf("Offset() after Slice = %d, want 3 (Slice must not advance)", got)
+	}
 }
 
 func TestBufferReaderSliceClamps(t *testing.T) {
@@ -199,5 +202,14 @@ func TestBufferReaderSliceClamps(t *testing.T) {
 	}
 	if got := r.Slice(2, 1); got != nil {
 		t.Fatalf("Slice(2,1) = %v, want nil", got)
+	}
+	if got := r.Slice(5, 5); got == nil || len(got) != 0 {
+		t.Fatalf("Slice(5,5) = %v, want non-nil empty after clamping start to len", got)
+	}
+	if got := r.Slice(4, 4); got == nil || len(got) != 0 {
+		t.Fatalf("Slice(4,4) = %v, want non-nil empty after clamping start to len", got)
+	}
+	if got := r.Offset(); got != 0 {
+		t.Fatalf("Offset() after Slice calls = %d, want 0", got)
 	}
 }

@@ -142,6 +142,9 @@ func (r *BufferReader) Slice(start, end int) []byte {
 	if start < 0 {
 		start = 0
 	}
+	if start > len(r.data) {
+		start = len(r.data)
+	}
 	if end > len(r.data) {
 		end = len(r.data)
 	}
