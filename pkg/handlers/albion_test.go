@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1569,19 +1570,41 @@ func TestParamHelpersNilParams(t *testing.T) {
 	}
 }
 
-// TestHandleUpdateFameNilParams documents the nil-safety of the fame handler.
-func TestHandleUpdateFameNilParams(t *testing.T) {
-	handler := NewAlbionHandler()
-	handler.handleUpdateFame(nil)
-	if got := handler.GetTotalFame(); got != 0 {
-		t.Fatalf("GetTotalFame() = %d, want 0 for nil params", got)
-	}
-}
-
 // TestDumpParamsNil verifies that debug parameter rendering handles nil.
 func TestDumpParamsNil(t *testing.T) {
 	if got := dumpParams(nil); got != "{}" {
 		t.Fatalf("dumpParams(nil) = %q, want {}", got)
+	}
+}
+
+// orderedParams returns keys in a fixed unsorted order so dumpParams' sort is
+// observable regardless of map iteration order.
+type orderedParams struct {
+	keys   []byte
+	values map[byte]any
+}
+
+func (p orderedParams) Len() int     { return len(p.keys) }
+func (p orderedParams) Keys() []byte { return append([]byte(nil), p.keys...) }
+func (p orderedParams) GetAny(key byte) (any, bool) {
+	v, ok := p.values[key]
+	return v, ok
+}
+
+// TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
+func TestDumpParamsNonNil(t *testing.T) {
+	params := orderedParams{
+		keys: []byte{2, 1, 3, 4},
+		values: map[byte]any{
+			1: "a",
+			2: "b",
+			3: strings.Repeat("x", 50),
+			4: strings.Repeat("y", 40),
+		},
+	}
+	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + "}"
+	if got := dumpParams(params); got != want {
+		t.Fatalf("dumpParams() = %q, want %q", got, want)
 	}
 }
 

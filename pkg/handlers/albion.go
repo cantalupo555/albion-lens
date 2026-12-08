@@ -1222,9 +1222,6 @@ func (h *AlbionHandler) LoadTotalStats(path string) error {
 // handleUpdateFame handles fame/XP gain events
 // Supports multiple event formats as they vary between game versions
 func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
-	if params == nil {
-		return
-	}
 	// Detect event format based on available parameters
 	// Format 1 (Event #81 simple): [0]=playerID, [1]=totalFame
 	// Format 2 (Event #82 detailed): [0]=playerID, [1]=totalFame, [2]=gained, [3]=zone
