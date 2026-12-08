@@ -172,6 +172,9 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		if info.ClusterIndex != "4000" {
 			t.Errorf("expected ClusterIndex '4000', got %q", info.ClusterIndex)
 		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false without param 3")
+		}
 	})
 
 	t.Run("empty params", func(t *testing.T) {
@@ -179,12 +182,18 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		if info.MapType != MapTypeUnknown {
 			t.Errorf("expected MapTypeUnknown for empty params, got %v", info.MapType)
 		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false for empty params")
+		}
 	})
 
 	t.Run("nil params", func(t *testing.T) {
 		info := parseChangeClusterResponse(nil)
 		if info.MapType != MapTypeUnknown {
 			t.Errorf("expected MapTypeUnknown for nil params, got %v", info.MapType)
+		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false for nil params")
 		}
 	})
 
@@ -431,7 +440,7 @@ func TestResolveOperationCode(t *testing.T) {
 	tests := []struct {
 		name       string
 		headerCode byte
-		params     photon.MapParams
+		params     photon.Params
 		want       byte
 	}{
 		{

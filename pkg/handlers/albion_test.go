@@ -485,6 +485,9 @@ func TestDiscoveryModeNilParamsCounts(t *testing.T) {
 	if event.Count != 1 {
 		t.Errorf("expected count 1 with nil params, got %d", event.Count)
 	}
+	if event.LastSeen.IsZero() {
+		t.Error("LastSeen not updated for nil params")
+	}
 	if len(event.SampleData) != 0 {
 		t.Errorf("expected no sample data with nil params, got %v", event.SampleData)
 	}
@@ -1543,6 +1546,42 @@ func TestGetFloatPair(t *testing.T) {
 	// Missing key
 	if _, _, ok := getFloatPair(photon.MapParams{}, 1); ok {
 		t.Error("expected ok=false for missing key")
+	}
+}
+
+// TestParamHelpersNilParams verifies the untyped-nil guard in every typed
+// parameter helper, not only the typed-nil MapParams path.
+func TestParamHelpersNilParams(t *testing.T) {
+	if got := getInt64(nil, 1); got != 0 {
+		t.Errorf("getInt64(nil) = %d, want 0", got)
+	}
+	if got := getInt32(nil, 1); got != 0 {
+		t.Errorf("getInt32(nil) = %d, want 0", got)
+	}
+	if got := getString(nil, 1); got != "" {
+		t.Errorf("getString(nil) = %q, want empty", got)
+	}
+	if got := getBool(nil, 1); got != false {
+		t.Errorf("getBool(nil) = %v, want false", got)
+	}
+	if x, y, ok := getFloatPair(nil, 1); ok || x != 0 || y != 0 {
+		t.Errorf("getFloatPair(nil) = (%v, %v, %v), want (0, 0, false)", x, y, ok)
+	}
+}
+
+// TestHandleUpdateFameNilParams documents the nil-safety of the fame handler.
+func TestHandleUpdateFameNilParams(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.handleUpdateFame(nil)
+	if got := handler.GetTotalFame(); got != 0 {
+		t.Fatalf("GetTotalFame() = %d, want 0 for nil params", got)
+	}
+}
+
+// TestDumpParamsNil verifies that debug parameter rendering handles nil.
+func TestDumpParamsNil(t *testing.T) {
+	if got := dumpParams(nil); got != "{}" {
+		t.Fatalf("dumpParams(nil) = %q, want {}", got)
 	}
 }
 
