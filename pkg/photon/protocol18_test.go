@@ -631,6 +631,33 @@ func TestScanParameters18ValueTruncated(t *testing.T) {
 	}
 }
 
+func TestScanNestedValueTruncated(t *testing.T) {
+	// Nested collection scanners must propagate element errors instead of
+	// accepting a truncated body.
+	cases := []struct {
+		name string
+		blob []byte
+	}{
+		{name: "compressed_int_array", blob: []byte{1, P18CompressedIntArray, 0x02, 0x80, 0x80}},
+		{name: "compressed_long_array", blob: []byte{1, P18CompressedLongArray, 0x01, 0x80}},
+		{name: "object_array_element", blob: []byte{1, P18ObjectArray, 0x01, P18Float, 0x00}},
+		// The extra zero-width value slot ensures only the key error can
+		// reject the entry; swallowing it would let the scan succeed.
+		{name: "hashtable_key", blob: []byte{1, P18Hashtable, 0x01, P18Float, 0x00, P18Null}},
+		{name: "custom_type_array", blob: []byte{1, P18CustomTypeArray, 0x01, P18CustomTypeSlim + 1, 0x05, 0xAA}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := appendVarint(nil, 1)
+			data = append(data, tc.blob...)
+			r := NewBufferReader(data)
+			if _, err := scanParameters18(r, nil); err == nil {
+				t.Fatalf("scanParameters18 accepted truncated nested value for %s", tc.name)
+			}
+		})
+	}
+}
+
 func TestScanParameters18HugeCount(t *testing.T) {
 	// Varint 0xFFFFFFF with almost no payload must be rejected without a
 	// huge allocation.

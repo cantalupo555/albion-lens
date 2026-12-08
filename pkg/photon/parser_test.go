@@ -839,10 +839,13 @@ func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) 
 	cases := []struct {
 		name        string
 		totalLength uint32
+		body        []byte
 	}{
 		{name: "zero", totalLength: 0},
 		{name: "negative", totalLength: ^uint32(0)},
-		{name: "over_10MiB", totalLength: 10*1024*1024 + 1},
+		// Non-empty body so only the upper-bound check can reject it; the
+		// zero-length guard would otherwise mask a removed range check.
+		{name: "over_10MiB", totalLength: 10*1024*1024 + 1, body: []byte{0xF3}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -850,7 +853,7 @@ func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) 
 			parser := NewParser(handler)
 			defer parser.Close()
 
-			if err := parser.ParsePacket(buildFragmentPacketWithTotalLength(nil, tc.totalLength)); err != nil {
+			if err := parser.ParsePacket(buildFragmentPacketWithTotalLength(tc.body, tc.totalLength)); err != nil {
 				t.Fatalf("ParsePacket: %v", err)
 			}
 			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
