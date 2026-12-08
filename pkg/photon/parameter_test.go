@@ -69,8 +69,8 @@ func TestParameterGetAnyCustomSlim(t *testing.T) {
 
 func TestParametersGetAny(t *testing.T) {
 	params := Parameters{
-		{ID: 1, Kind: P18IntZero},
 		{ID: 2, Kind: P18String, Blob: []byte{0x02, 'o', 'k'}},
+		{ID: 1, Kind: P18IntZero},
 	}
 
 	if got := params.Len(); got != 2 {
@@ -87,8 +87,8 @@ func TestParametersGetAny(t *testing.T) {
 	}
 
 	keys := params.Keys()
-	if !reflect.DeepEqual(keys, []byte{1, 2}) {
-		t.Fatalf("Keys() = %v, want [1 2] in table order", keys)
+	if !reflect.DeepEqual(keys, []byte{2, 1}) {
+		t.Fatalf("Keys() = %v, want [2 1] in table order", keys)
 	}
 }
 
@@ -224,6 +224,32 @@ func TestParameterBufferReuseClearsBlobs(t *testing.T) {
 	full := (*params)[:cap(*params)]
 	if len(full) == 0 || full[0].Blob != nil {
 		t.Fatalf("released buffer still references the previous payload")
+	}
+}
+
+// TestReleaseParametersClearsWholeCapacity verifies that release clears every
+// entry through cap, not only the entries in the current length. A stale Blob
+// in the unused tail would otherwise alias a previous packet.
+func TestReleaseParametersClearsWholeCapacity(t *testing.T) {
+	parser := NewParser(&captureParamsHandler{})
+	defer parser.Close()
+
+	buf := make(Parameters, 1, maxPooledParameters)
+	full := buf[:cap(buf)]
+	for i := range full {
+		full[i].Blob = []byte{0x09}
+	}
+
+	parser.releaseParameters(&buf)
+	if buf == nil {
+		t.Fatal("buffer at the retention limit was dropped")
+	}
+
+	full = buf[:cap(buf)]
+	for i := range full {
+		if full[i].Blob != nil {
+			t.Fatalf("entry %d Blob not cleared after release", i)
+		}
 	}
 }
 

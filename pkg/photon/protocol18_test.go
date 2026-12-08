@@ -562,6 +562,10 @@ func TestScanParameters18Differential(t *testing.T) {
 		// Dictionary with omitted key/value types; each entry carries an
 		// inline type byte that the scanner and decoder must consume.
 		{45, P18Dictionary, []byte{0x00, 0x00, 0x01, P18Byte, 0x42, P18Short, 0x34, 0x12}},
+		// Boolean-array boundary counts: empty and a multiple of 8, where the
+		// packed-byte ceil division must not over-skip.
+		{46, P18BooleanArray, []byte{0x00}},
+		{47, P18BooleanArray, []byte{0x08, 0xFF}},
 	}
 
 	data := buildParameterTable(entries)
@@ -593,12 +597,13 @@ func TestScanParameters18Differential(t *testing.T) {
 }
 
 func TestScanParameters18Truncated(t *testing.T) {
-	// Table claims two parameters but only contains one complete entry.
+	// Table claims two parameters but contains one complete entry with a
+	// payload, so the count guard passes and the second entry read underflows.
 	data := appendVarint(nil, 2)
-	data = append(data, 1, P18IntZero)
+	data = append(data, 1, P18String, 0x01, 'a')
 	r := NewBufferReader(data)
-	if _, err := scanParameters18(r, nil); err == nil {
-		t.Fatal("scanParameters18 returned nil error for truncated table")
+	if _, err := scanParameters18(r, nil); err != ErrBufferUnderflow {
+		t.Fatalf("scanParameters18 error = %v, want ErrBufferUnderflow", err)
 	}
 }
 
