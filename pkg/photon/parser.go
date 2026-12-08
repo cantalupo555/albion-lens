@@ -374,11 +374,30 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		return false
 	}
 
+	// Validate the fragment fits the destination before creating a pending
+	// entry: a corrupt offset or length must count as malformed instead of
+	// being kept until the TTL. A zero-length fragment contributes no bytes
+	// and cannot complete a message.
+	fragOff := int(fragmentOffset)
+	if fragmentLength == 0 || fragmentOffset >= uint32(totalLength) || fragmentLength > int(totalLength)-fragOff {
+		if p.debug {
+			fmt.Printf("  [Photon] Fragment out of bounds: offset=%d length=%d total=%d\n",
+				fragmentOffset, fragmentLength, totalLength)
+		}
+		return false
+	}
+
 	// Lock for concurrent access to pendingFragments
 	p.fragmentsMu.Lock()
 
 	// Get or create pending fragment
 	frag, exists := p.pendingFragments[startSequenceNumber]
+	if exists && frag.totalLength != totalLength {
+		// All fragments of one message must agree on the total length; a
+		// mismatch would index past the payload allocated by the first one.
+		p.fragmentsMu.Unlock()
+		return false
+	}
 	if !exists {
 		frag = &fragmentedPacket{
 			totalLength: totalLength,
@@ -388,13 +407,10 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		p.pendingFragments[startSequenceNumber] = frag
 	}
 
-	// Copy fragment data (with bounds check for destination)
-	fragOff := int(fragmentOffset)
-	if fragOff >= 0 && fragOff+fragmentLength <= int(totalLength) {
-		fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
-		copy(frag.payload[fragOff:], fragmentData)
-		frag.bytesWritten += fragmentLength
-	}
+	// Copy fragment data; the destination bounds were validated above.
+	fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
+	copy(frag.payload[fragOff:], fragmentData)
+	frag.bytesWritten += fragmentLength
 
 	// Check if complete
 	if frag.bytesWritten >= int(frag.totalLength) {

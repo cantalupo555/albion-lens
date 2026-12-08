@@ -390,6 +390,25 @@ func TestParsePacket_VarintParameterCount(t *testing.T) {
 	}
 }
 
+// TestParsePacket_UnreliablePrefix verifies that the 4-byte unreliable
+// sequence is skipped exactly: a non-zero prefix must not be decoded as the
+// reliable signature.
+func TestParsePacket_UnreliablePrefix(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 7)
+	packet := buildCommandPacket(CommandTypeSendUnreliable, []byte{0xAA, 0xBB, 0xCC, 0xDD}, body)
+
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if handler.events != 1 || handler.lastEventParams != 1 {
+		t.Fatalf("events=%d params=%d, want 1/1 after the unreliable prefix", handler.events, handler.lastEventParams)
+	}
+}
+
 // TestParsePacket_InvalidSignature verifies that a non-0xF3 reliable signature
 // is rejected on both the reliable and unreliable command paths.
 func TestParsePacket_InvalidSignature(t *testing.T) {
@@ -627,13 +646,19 @@ func TestParsePacket_UnreliableLengthTooShort(t *testing.T) {
 	parser := NewParser(handler)
 	defer parser.Close()
 
-	// commandLength 12 leaves no room for the 4-byte unreliable sequence.
-	packet := append(photonHeader(0, 1), commandHeader(CommandTypeSendUnreliable, 12)...)
+	// commandLength 12 leaves no room for the 4-byte unreliable sequence,
+	// followed by a Disconnect in the same packet.
+	packet := photonHeader(0, 2)
+	packet = append(packet, commandHeader(CommandTypeSendUnreliable, 12)...)
+	packet = append(packet, commandHeader(CommandTypeDisconnect, CommandHeaderLength)...)
 	if err := parser.ParsePacket(packet); err != nil {
 		t.Fatalf("ParsePacket: %v", err)
 	}
 	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
 		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	}
+	if got := parser.Stats.GetPacketsProcessed(); got != 0 {
+		t.Fatalf("PacketsProcessed = %d, want 0 (later Disconnect must not override malformed)", got)
 	}
 }
 
@@ -642,12 +667,16 @@ func buildFragmentPacket(body []byte) []byte {
 }
 
 func buildFragmentPacketWithTotalLength(body []byte, totalLength uint32) []byte {
+	return buildFragmentPacketWithOffset(body, totalLength, 0)
+}
+
+func buildFragmentPacketWithOffset(body []byte, totalLength, offset uint32) []byte {
 	frag := make([]byte, FragmentHeaderLength)
 	binary.BigEndian.PutUint32(frag[0:4], 1)             // start sequence
 	binary.BigEndian.PutUint32(frag[4:8], 1)             // fragment count
 	binary.BigEndian.PutUint32(frag[8:12], 0)            // fragment number
 	binary.BigEndian.PutUint32(frag[12:16], totalLength) // total length
-	binary.BigEndian.PutUint32(frag[16:20], 0)           // fragment offset
+	binary.BigEndian.PutUint32(frag[16:20], offset)      // fragment offset
 	data := append(frag, body...)
 	packet := append(photonHeader(0, 1), commandHeader(CommandTypeSendFragment, uint32(CommandHeaderLength+len(data)))...)
 	return append(packet, data...)
@@ -831,6 +860,109 @@ func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) 
 				t.Fatalf("FragmentsCompleted = %d, want 0 for totalLength %d", got, tc.totalLength)
 			}
 		})
+	}
+}
+
+// TestParsePacket_FragmentOffsetOutOfBoundsCountsMalformed verifies that a
+// fragment whose payload does not fit totalLength is malformed, not silently
+// kept pending: totalLength 10 with a 20-byte fragment at offset 0.
+func TestParsePacket_FragmentOffsetOutOfBoundsCountsMalformed(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	packet := buildFragmentPacketWithTotalLength(make([]byte, 20), 10)
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	}
+	if got := parser.Stats.GetPacketsProcessed(); got != 0 {
+		t.Fatalf("PacketsProcessed = %d, want 0", got)
+	}
+	if got := parser.PendingFragmentsCount(); got != 0 {
+		t.Fatalf("PendingFragmentsCount = %d, want 0", got)
+	}
+}
+
+// TestParsePacket_FragmentReassemblyAtOffset verifies the positive multi-
+// fragment path: the second fragment is copied at its offset and the completed
+// payload reaches the handler.
+func TestParsePacket_FragmentReassemblyAtOffset(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 7)
+	const split = 2
+	total := uint32(len(body))
+
+	if err := parser.ParsePacket(buildFragmentPacketWithOffset(body[:split], total, 0)); err != nil {
+		t.Fatalf("first fragment: %v", err)
+	}
+	if handler.events != 0 {
+		t.Fatalf("events = %d, want 0 before completion", handler.events)
+	}
+	if err := parser.ParsePacket(buildFragmentPacketWithOffset(body[split:], total, split)); err != nil {
+		t.Fatalf("second fragment: %v", err)
+	}
+
+	if handler.events != 1 || handler.lastEventParams != 1 {
+		t.Fatalf("events=%d params=%d, want 1/1 after reassembly", handler.events, handler.lastEventParams)
+	}
+	if got := parser.Stats.GetFragmentsCompleted(); got != 1 {
+		t.Fatalf("FragmentsCompleted = %d, want 1", got)
+	}
+	if got := parser.PendingFragmentsCount(); got != 0 {
+		t.Fatalf("PendingFragmentsCount = %d, want 0 after completion", got)
+	}
+}
+
+// TestParsePacket_FragmentTotalLengthMismatchCountsMalformed verifies that a
+// second fragment for the same sequence cannot change totalLength and index
+// past the payload allocated by the first fragment.
+func TestParsePacket_FragmentTotalLengthMismatchCountsMalformed(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	// First fragment establishes a 5-byte pending payload.
+	first := buildFragmentPacketWithTotalLength([]byte{0xF3}, 5)
+	if err := parser.ParsePacket(first); err != nil {
+		t.Fatalf("first ParsePacket: %v", err)
+	}
+	if got := parser.PendingFragmentsCount(); got != 1 {
+		t.Fatalf("PendingFragmentsCount = %d, want 1", got)
+	}
+
+	// Second fragment claims totalLength 10 at offset 8; without a mismatch
+	// check it copies past the 5-byte payload.
+	second := buildFragmentPacketWithOffset([]byte{0xF3}, 10, 8)
+	if err := parser.ParsePacket(second); err != nil {
+		t.Fatalf("second ParsePacket: %v", err)
+	}
+	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	}
+}
+
+// TestParsePacket_FragmentZeroLengthCountsMalformed verifies that a header-only
+// fragment cannot allocate a totalLength-sized pending payload.
+func TestParsePacket_FragmentZeroLengthCountsMalformed(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	packet := buildFragmentPacketWithTotalLength(nil, 10)
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	}
+	if got := parser.PendingFragmentsCount(); got != 0 {
+		t.Fatalf("PendingFragmentsCount = %d, want 0", got)
 	}
 }
 
