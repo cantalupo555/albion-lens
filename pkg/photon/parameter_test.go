@@ -253,6 +253,152 @@ func TestReleaseParametersClearsWholeCapacity(t *testing.T) {
 	}
 }
 
+// TestParameterValueUnhashableDictKey verifies that a dictionary whose key
+// type decodes to an unhashable value ([]byte) does not panic in Value():
+// the entry is skipped instead of crashing the capture goroutine.
+func TestParameterValueUnhashableDictKey(t *testing.T) {
+	// Dictionary: keyType=ByteArray, valueType=Byte, count=1,
+	// key = len 2 {0xAA,0xBB}, value = 0x42.
+	blob := []byte{P18ByteArray, P18Byte, 0x01, 0x02, 0xAA, 0xBB, 0x42}
+	got := (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+	m, ok := got.(map[interface{}]interface{})
+	if !ok {
+		t.Fatalf("Value() = %#v (%T), want empty dict map", got, got)
+	}
+	if len(m) != 0 {
+		t.Fatalf("Value() = %v, want unhashable-key entry skipped (empty map)", m)
+	}
+}
+
+// TestParameterValueUnhashableHashtableKey verifies the same guard on the
+// hashtable decode path, where the key type is inline per entry.
+func TestParameterValueUnhashableHashtableKey(t *testing.T) {
+	// Hashtable: count=1, keyType=ByteArray, key = len 1 {0xAA},
+	// valueType=Byte, value = 0x42.
+	blob := []byte{0x01, P18ByteArray, 0x01, 0xAA, P18Byte, 0x42}
+	got := (Parameter{Kind: P18Hashtable, Blob: blob}).Value()
+	m, ok := got.(map[interface{}]interface{})
+	if !ok {
+		t.Fatalf("Value() = %#v (%T), want empty hashtable map", got, got)
+	}
+	if len(m) != 0 {
+		t.Fatalf("Value() = %v, want unhashable-key entry skipped (empty map)", m)
+	}
+}
+
+// TestParametersLenKeysUseLengthNotCapacity verifies that Len/Keys/GetAny
+// observe the slice length, not the pooled capacity retained after a larger
+// earlier packet shrinks the table.
+func TestParametersLenKeysUseLengthNotCapacity(t *testing.T) {
+	params := make(Parameters, 1, 4)
+	params[0] = Parameter{ID: 7, Kind: P18IntZero}
+
+	if got := params.Len(); got != 1 {
+		t.Fatalf("Len() = %d, want 1 (cap is %d)", got, cap(params))
+	}
+	if keys := params.Keys(); !reflect.DeepEqual(keys, []byte{7}) {
+		t.Fatalf("Keys() = %v, want [7]", keys)
+	}
+	got, ok := params.GetAny(7)
+	if !ok || got != int32(0) {
+		t.Fatalf("GetAny(7) = %v, %v; want 0, true", got, ok)
+	}
+}
+
+// TestParametersGetAnyPresentNull verifies that a present parameter decoding
+// to nil reports ok=true, distinguishing it from a missing key.
+func TestParametersGetAnyPresentNull(t *testing.T) {
+	params := Parameters{{ID: 3, Kind: P18Null}}
+
+	got, ok := params.GetAny(3)
+	if !ok || got != nil {
+		t.Fatalf("GetAny(3) = %v, %v; want nil, true", got, ok)
+	}
+	if _, ok := params.GetAny(99); ok {
+		t.Fatal("GetAny(99) ok = true, want false for missing key")
+	}
+}
+
+// TestParameterValueUnhashableKeySkipsAndContinues verifies that an
+// unhashable entry is skipped without losing later hashable entries in the
+// same collection (dictionary Unknown inline types and hashtable).
+func TestParameterValueUnhashableKeySkipsAndContinues(t *testing.T) {
+	t.Run("dictionary_unknown_inline", func(t *testing.T) {
+		// keyType/valueType both Unknown (inline per entry), count=2.
+		// Entry 1: ByteArray key (unhashable) -> skipped.
+		// Entry 2: Byte key 0x07 -> Byte value 0x09 -> kept.
+		blob := []byte{P18Unknown, P18Unknown, 0x02,
+			P18ByteArray, 0x01, 0xAA, P18Byte, 0x01,
+			P18Byte, 0x07, P18Byte, 0x09}
+		got := (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 1 || m[byte(0x07)] != byte(0x09) {
+			t.Fatalf("Value() = %#v, want map[7:9] with unhashable entry skipped", got)
+		}
+	})
+
+	t.Run("hashtable", func(t *testing.T) {
+		// count=2; entry 1 ByteArray key -> skipped; entry 2 Byte key kept.
+		blob := []byte{0x02,
+			P18ByteArray, 0x01, 0xAA, P18Byte, 0x01,
+			P18Byte, 0x07, P18Byte, 0x09}
+		got := (Parameter{Kind: P18Hashtable, Blob: blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 1 || m[byte(0x07)] != byte(0x09) {
+			t.Fatalf("Value() = %#v, want map[7:9] with unhashable entry skipped", got)
+		}
+	})
+}
+
+// TestParameterValueNullDictKey verifies that a present-but-null key is
+// skipped without panicking (the nil conjunct guards reflect on nil).
+func TestParameterValueNullDictKey(t *testing.T) {
+	t.Run("dictionary", func(t *testing.T) {
+		// keyType=Null, valueType=Byte, count=1; the null key consumes no
+		// bytes and the byte value keeps the entry non-zero-width.
+		blob := []byte{P18Null, P18Byte, 0x01, 0x42}
+		got := (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 0 {
+			t.Fatalf("Value() = %#v, want empty map (null key skipped)", got)
+		}
+	})
+
+	t.Run("hashtable", func(t *testing.T) {
+		blob := []byte{0x01, P18Null, P18Byte, 0x42}
+		got := (Parameter{Kind: P18Hashtable, Blob: blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 0 {
+			t.Fatalf("Value() = %#v, want empty map (null key skipped)", got)
+		}
+	})
+}
+
+// TestParameterValueUnhashableArrayWrappers verifies the unhashable-key
+// skip on the DictionaryArray/HashtableArray decode surfaces (which share
+// the dictionary/hashtable entry decoders).
+func TestParameterValueUnhashableArrayWrappers(t *testing.T) {
+	t.Run("dictionary_array", func(t *testing.T) {
+		// keyType=ByteArray, valueType=Byte, one dict, one entry.
+		blob := []byte{P18ByteArray, P18Byte, 0x01, 0x01, 0x01, 0xAA, 0x42}
+		got := (Parameter{Kind: P18DictionaryArray, Blob: blob}).Value()
+		arr, ok := got.([]map[interface{}]interface{})
+		if !ok || len(arr) != 1 || len(arr[0]) != 0 {
+			t.Fatalf("Value() = %#v, want one empty dict (unhashable entry skipped)", got)
+		}
+	})
+
+	t.Run("hashtable_array", func(t *testing.T) {
+		// count=1 outer, entry count=1, ByteArray key, Byte value.
+		blob := []byte{0x01, 0x01, P18ByteArray, 0x01, 0xAA, P18Byte, 0x42}
+		got := (Parameter{Kind: P18HashtableArray, Blob: blob}).Value()
+		arr, ok := got.([]map[interface{}]interface{})
+		if !ok || len(arr) != 1 || len(arr[0]) != 0 {
+			t.Fatalf("Value() = %#v, want one empty map (unhashable entry skipped)", got)
+		}
+	})
+}
+
 func TestParametersGetAnyLastDuplicate(t *testing.T) {
 	params := Parameters{
 		{ID: 1, Kind: P18String, Blob: []byte{1, 'a'}},

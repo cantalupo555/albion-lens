@@ -311,7 +311,7 @@ func TestParsePacket_ValidUnknownCommand_Processed(t *testing.T) {
 // TestParsePacket_Disconnect_Processed verifies that a well-formed packet
 // carrying a Disconnect command is counted as processed. This guards the
 // IncrPacketsProcessed() call before the early return in the Disconnect
-// case (parser.go:249): if that line is accidentally removed, the processed
+// case: if that call is accidentally removed, the processed
 // counter would silently under-count disconnect packets.
 func TestParsePacket_Disconnect_Processed(t *testing.T) {
 	handler := &mockHandler{}
@@ -671,23 +671,33 @@ func TestParsePacket_CommandLengthTooShort(t *testing.T) {
 }
 
 func TestParsePacket_UnreliableLengthTooShort(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
+	// dataLength 0..3 leaves no room for the 4-byte unreliable sequence.
+	// The dataLength=0 case is followed by a Disconnect in the same
+	// packet, which must not override the malformed count.
+	for _, dataLength := range []uint32{0, 1, 2, 3} {
+		t.Run(fmt.Sprintf("dataLength_%d", dataLength), func(t *testing.T) {
+			handler := &mockHandler{}
+			parser := NewParser(handler)
+			defer parser.Close()
 
-	// commandLength 12 leaves no room for the 4-byte unreliable sequence,
-	// followed by a Disconnect in the same packet.
-	packet := photonHeader(0, 2)
-	packet = append(packet, commandHeader(CommandTypeSendUnreliable, 12)...)
-	packet = append(packet, commandHeader(CommandTypeDisconnect, CommandHeaderLength)...)
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
-	}
-	if got := parser.Stats.GetPacketsProcessed(); got != 0 {
-		t.Fatalf("PacketsProcessed = %d, want 0 (later Disconnect must not override malformed)", got)
+			commandLength := uint32(CommandHeaderLength) + dataLength
+			packet := photonHeader(0, 2)
+			packet = append(packet, commandHeader(CommandTypeSendUnreliable, commandLength)...)
+			packet = append(packet, make([]byte, dataLength)...)
+			packet = append(packet, commandHeader(CommandTypeDisconnect, CommandHeaderLength)...)
+			if err := parser.ParsePacket(packet); err != nil {
+				t.Fatalf("ParsePacket: %v", err)
+			}
+			if handler.events != 0 {
+				t.Fatalf("events = %d, want 0 (unreliable body must not reach handler)", handler.events)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+				t.Fatalf("PacketsMalformed = %d, want 1", got)
+			}
+			if got := parser.Stats.GetPacketsProcessed(); got != 0 {
+				t.Fatalf("PacketsProcessed = %d, want 0 (later Disconnect must not override malformed)", got)
+			}
+		})
 	}
 }
 
@@ -699,9 +709,9 @@ func buildFragmentPacketWithTotalLength(body []byte, totalLength uint32) []byte 
 	return buildFragmentPacketWithOffset(body, totalLength, 0)
 }
 
-func buildFragmentPacketWithOffset(body []byte, totalLength, offset uint32) []byte {
+func buildFragmentPacketWithSeq(body []byte, totalLength, offset, startSeq uint32) []byte {
 	frag := make([]byte, FragmentHeaderLength)
-	binary.BigEndian.PutUint32(frag[0:4], 1)             // start sequence
+	binary.BigEndian.PutUint32(frag[0:4], startSeq)      // start sequence
 	binary.BigEndian.PutUint32(frag[4:8], 1)             // fragment count
 	binary.BigEndian.PutUint32(frag[8:12], 0)            // fragment number
 	binary.BigEndian.PutUint32(frag[12:16], totalLength) // total length
@@ -709,6 +719,67 @@ func buildFragmentPacketWithOffset(body []byte, totalLength, offset uint32) []by
 	data := append(frag, body...)
 	packet := append(photonHeader(0, 1), commandHeader(CommandTypeSendFragment, uint32(CommandHeaderLength+len(data)))...)
 	return append(packet, data...)
+}
+
+func buildFragmentPacketWithOffset(body []byte, totalLength, offset uint32) []byte {
+	return buildFragmentPacketWithSeq(body, totalLength, offset, 1)
+}
+
+// TestParserConcurrentFragmentPackets exercises handleSendFragment under
+// concurrency: each goroutine reassembles its own two-fragment message on
+// its own start sequence, so unlocked pendingFragments access races under
+// -race (and can hit concurrent map writes without it).
+func TestParserConcurrentFragmentPackets(t *testing.T) {
+	const goroutines = 8
+	const iterations = 50
+
+	expected := make(map[byte]string, goroutines)
+	bodies := make([][]byte, goroutines)
+	for i := 0; i < goroutines; i++ {
+		code := byte(i + 1)
+		value := fmt.Sprintf("g%d", i)
+		expected[code] = value
+		body := []byte{0xF3, MessageTypeEventData, code}
+		body = appendVarint(body, 1)
+		body = append(body, 1, P18String)
+		body = appendVarint(body, uint32(len(value)))
+		body = append(body, value...)
+		bodies[i] = body
+	}
+
+	handler := &concurrentHandler{expected: expected}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func(slot int) {
+			defer wg.Done()
+			body := bodies[slot]
+			half := uint32(len(body) / 2)
+			total := uint32(len(body))
+			for j := 0; j < iterations; j++ {
+				seq := uint32(slot*10000 + j + 1)
+				first := buildFragmentPacketWithSeq(body[:half], total, 0, seq)
+				second := buildFragmentPacketWithSeq(body[half:], total, half, seq)
+				if err := parser.ParsePacket(first); err != nil {
+					handler.errors.Add(1)
+				}
+				if err := parser.ParsePacket(second); err != nil {
+					handler.errors.Add(1)
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	if got := handler.errors.Load(); got != 0 {
+		t.Fatalf("concurrent fragment parse errors = %d, want 0", got)
+	}
+	if want := int64(goroutines * iterations); handler.delivered.Load() != want {
+		t.Fatalf("delivered events = %d, want %d", handler.delivered.Load(), want)
+	}
 }
 
 func TestParsePacket_FragmentReachesHandler(t *testing.T) {
@@ -1096,6 +1167,19 @@ func TestParsePacket_FragmentTotalLengthMismatchCountsMalformed(t *testing.T) {
 			// the mismatched second packet must not add another.
 			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
 				t.Fatalf("PacketsProcessed = %d, want 1 (first fragment only)", got)
+			}
+			// The mismatch branch releases fragmentsMu: counting pending
+			// fragments afterwards must return instead of blocking on a
+			// still-locked mutex (and still report the first fragment).
+			counts := make(chan int, 1)
+			go func() { counts <- parser.PendingFragmentsCount() }()
+			select {
+			case got := <-counts:
+				if got != 1 {
+					t.Fatalf("PendingFragmentsCount = %d, want 1 after mismatch", got)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("PendingFragmentsCount blocked after mismatch: fragmentsMu left locked")
 			}
 		})
 	}
