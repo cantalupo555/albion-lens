@@ -490,6 +490,12 @@ func TestResolveOperationCode(t *testing.T) {
 			want:       41,
 		},
 		{
+			name:       "param 253 overrides header (int)",
+			headerCode: 99,
+			params:     photon.MapParams{253: int(41)},
+			want:       41,
+		},
+		{
 			name:       "fallback to header when param 253 absent",
 			headerCode: 2,
 			params:     photon.MapParams{0: "data"},
