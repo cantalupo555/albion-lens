@@ -599,9 +599,14 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte, depth in
 		return make(map[interface{}]interface{})
 	}
 
-	dict := make(map[interface{}]interface{}, size)
+	// Cap the hint: size is bounded only by remaining bytes (padding
+	// included), so a hint-sized allocation per invocation multiplies
+	// across nested dictionaries. Maps grow amortizedly to the entries
+	// actually decoded.
+	dict := make(map[interface{}]interface{}, min(size, 16))
 
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
+		start := r.Offset()
 		var key, val interface{}
 		if keyType == P18Unknown {
 			if r.IsEmpty() {
@@ -624,6 +629,12 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte, depth in
 		if isHashableKey(key) {
 			dict[key] = val
 		}
+		// Zero-width key/value types (for example BooleanTrue) consume no
+		// bytes; without this break a crafted size loops without progress,
+		// and nested dictionaries multiply that into quadratic work.
+		if r.Offset() == start {
+			break
+		}
 	}
 
 	return dict
@@ -635,7 +646,10 @@ func deserializeHashtable18(r *BufferReader, depth int) map[interface{}]interfac
 		return make(map[interface{}]interface{})
 	}
 
-	dict := make(map[interface{}]interface{}, size)
+	// Cap the hint for the same reason as deserializeDictEntries18:
+	// declared size can be padding-driven, and nested hashtables would
+	// multiply hint-sized allocations per outer entry.
+	dict := make(map[interface{}]interface{}, min(size, 16))
 
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
 		if r.IsEmpty() {
@@ -662,10 +676,13 @@ func deserializeObjectArray18(r *BufferReader, depth int) []interface{} {
 		return nil
 	}
 
-	arr := make([]interface{}, size)
+	// Grow amortizedly: a hint-sized slice per nesting level would
+	// multiply declared-size allocations down the descent path before
+	// the corresponding input is consumed.
+	arr := make([]interface{}, 0, min(size, 16))
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
 		elemType, _ := r.ReadByte()
-		arr[i] = deserialize18Depth(r, elemType, depth+1)
+		arr = append(arr, deserialize18Depth(r, elemType, depth+1))
 	}
 	return arr
 }
@@ -852,9 +869,9 @@ func deserializeDictionaryArray18(r *BufferReader, depth int) []map[interface{}]
 	if err != nil || arrLen > uint32(r.Remaining()) {
 		return nil
 	}
-	arr := make([]map[interface{}]interface{}, arrLen)
+	arr := make([]map[interface{}]interface{}, 0, min(arrLen, 16))
 	for i := uint32(0); i < arrLen && !r.IsEmpty(); i++ {
-		arr[i] = deserializeDictEntries18(r, keyType, valueType, depth+1)
+		arr = append(arr, deserializeDictEntries18(r, keyType, valueType, depth+1))
 	}
 	return arr
 }
@@ -864,9 +881,9 @@ func deserializeHashtableArray18(r *BufferReader, depth int) []map[interface{}]i
 	if err != nil || arrLen > uint32(r.Remaining()) {
 		return nil
 	}
-	arr := make([]map[interface{}]interface{}, arrLen)
+	arr := make([]map[interface{}]interface{}, 0, min(arrLen, 16))
 	for i := uint32(0); i < arrLen && !r.IsEmpty(); i++ {
-		arr[i] = deserializeHashtable18(r, depth+1)
+		arr = append(arr, deserializeHashtable18(r, depth+1))
 	}
 	return arr
 }

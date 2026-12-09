@@ -632,6 +632,19 @@ func TestScanParameters18ValueTruncated(t *testing.T) {
 		// Count 9 packs into two bytes; only one is present.
 		{name: "boolean_array_overrun", blob: []byte{1, P18BooleanArray, 0x09, 0xFF}},
 		{name: "short_array_element_overrun", blob: []byte{1, P18ShortArray, 0x05, 0x01, 0x00}},
+		// Sole-parameter branches with no nested collection: discarding
+		// any one branch's error would accept these truncated values.
+		{name: "slim_size_overrun", blob: []byte{1, P18CustomTypeSlim + 1, 0x05, 0xAA}},
+		{name: "custom_missing_type", blob: []byte{1, P18Custom}},
+		{name: "custom_size_overrun", blob: []byte{1, P18Custom, 0x7F, 0x05, 0xAA}},
+		{name: "compressed_int_unterminated", blob: []byte{1, P18CompressedInt, 0x80}},
+		{name: "compressed_long_unterminated", blob: []byte{1, P18CompressedLong, 0x80}},
+		{name: "byte_missing", blob: []byte{1, P18Byte}},
+		{name: "short_missing_byte", blob: []byte{1, P18Short, 0xAA}},
+		{name: "float_missing_bytes", blob: []byte{1, P18Float, 0xAA}},
+		{name: "double_missing_bytes", blob: []byte{1, P18Double, 0xAA, 0xBB, 0xCC, 0xDD}},
+		{name: "float_array_overrun", blob: []byte{1, P18FloatArray, 0x02, 0xAA}},
+		{name: "double_array_overrun", blob: []byte{1, P18DoubleArray, 0x02, 0xAA}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

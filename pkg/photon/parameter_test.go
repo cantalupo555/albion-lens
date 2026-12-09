@@ -4,9 +4,11 @@ import (
 	"encoding/binary"
 	"math"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"sort"
 	"testing"
+	"time"
 )
 
 func float32LE(v float32) []byte {
@@ -184,10 +186,14 @@ type captureParamsHandler struct {
 	params  Params
 	length  int
 	hadBlob bool
+	req     Params
+	resp    Params
 }
 
-func (h *captureParamsHandler) OnRequest(byte, Params)                 {}
-func (h *captureParamsHandler) OnResponse(byte, int16, string, Params) {}
+func (h *captureParamsHandler) OnRequest(_ byte, params Params) { h.req = params }
+func (h *captureParamsHandler) OnResponse(_ byte, _ int16, _ string, params Params) {
+	h.resp = params
+}
 func (h *captureParamsHandler) OnEvent(_ byte, params Params) {
 	h.params = params
 	h.length = params.Len()
@@ -224,6 +230,55 @@ func TestParameterBufferReuseClearsBlobs(t *testing.T) {
 	full := (*params)[:cap(*params)]
 	if len(full) == 0 || full[0].Blob != nil {
 		t.Fatalf("released buffer still references the previous payload")
+	}
+}
+
+// TestParameterBufferReuseClearsBlobsOnRequest pins the request-path
+// release: deleting the deferred release in decodeOperationRequest must
+// leave the retained Params blobs populated after ParsePacket returns.
+func TestParameterBufferReuseClearsBlobsOnRequest(t *testing.T) {
+	handler := &captureParamsHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	body := []byte{0xF3, MessageTypeOperationRequest, 99}
+	body = appendVarint(body, 1)
+	body = append(body, 1, P18String, 2, 'o', 'k')
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	params, ok := handler.req.(*Parameters)
+	if !ok || params.Len() != 0 {
+		t.Fatalf("retained request params = %#v, want cleared after release", handler.req)
+	}
+	full := (*params)[:cap(*params)]
+	if len(full) == 0 || full[0].Blob != nil {
+		t.Fatalf("released request buffer still references the previous payload")
+	}
+}
+
+// TestParameterBufferReuseClearsBlobsOnResponse pins the response-path
+// release the same way for decodeOperationResponse.
+func TestParameterBufferReuseClearsBlobsOnResponse(t *testing.T) {
+	handler := &captureParamsHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	// Op code 7, return code 0, empty debug string (type + zero length),
+	// then one string parameter.
+	body := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x00}
+	body = appendVarint(body, 1)
+	body = append(body, 1, P18String, 2, 'o', 'k')
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	params, ok := handler.resp.(*Parameters)
+	if !ok || params.Len() != 0 {
+		t.Fatalf("retained response params = %#v, want cleared after release", handler.resp)
+	}
+	full := (*params)[:cap(*params)]
+	if len(full) == 0 || full[0].Blob != nil {
+		t.Fatalf("released response buffer still references the previous payload")
 	}
 }
 
@@ -594,6 +649,218 @@ func TestParameterValueDeepNestingBounded(t *testing.T) {
 		if !ok || len(m) != 0 {
 			t.Fatalf("200-deep %s Value() = %#v, want empty map (key entry skipped)", tc.name, got)
 		}
+	}
+
+	// Key-hop depth boundary: the ObjectArray key chain starts at
+	// depth 1 (the dict/hashtable entry hop). At the acceptance level
+	// the chain reaches its leaf and the whole value is consumed; one
+	// level deeper the bound stops the key mid-chain. A key hop that
+	// forgot depth+1 would accept one level deeper. Trailing sentinel
+	// bytes pin the exact consumption point.
+	sentinel := []byte{0xAA, 0xBB, 0xCC}
+	buildTypedDictKey := func(levels int) []byte {
+		blob := []byte{P18ObjectArray, P18Byte, 0x02}
+		blob = append(blob, buildObjectArrayChain(levels)...)
+		blob = append(blob, 0x11, 0x01, P18Byte, 0x07, 0x09)
+		return append(blob, sentinel...)
+	}
+	buildUnknownDictKey := func(levels int) []byte {
+		blob := []byte{P18Unknown, P18Byte, 0x02, P18ObjectArray}
+		blob = append(blob, buildObjectArrayChain(levels)...)
+		blob = append(blob, 0x11, P18Byte, 0x07, 0x09)
+		return append(blob, sentinel...)
+	}
+	buildHashtableKey := func(levels int) []byte {
+		blob := []byte{0x02, P18ObjectArray}
+		blob = append(blob, buildObjectArrayChain(levels)...)
+		blob = append(blob, P18Byte, 0x11, P18Byte, 0x07, P18Byte, 0x09)
+		return append(blob, sentinel...)
+	}
+	// accept is the deepest chain the hop fully consumes (Remaining
+	// stays at the sentinel); trunc is one level past the bound for
+	// that hop's byte alignment, leaving the calibrated tail. Dropping
+	// the hop's depth+1 shifts acceptance by one level and changes
+	// the trunc Remaining.
+	for _, tc := range []struct {
+		name           string
+		kind           byte
+		blob           func(int) []byte
+		accept         int
+		trunc          int
+		truncRemaining int
+		trailing       bool // trailing hashable entry {7:9} survives at accept
+	}{
+		{name: "typed_dict_key", kind: P18Dictionary, blob: buildTypedDictKey, accept: 126, trunc: 127, truncRemaining: 6},
+		{name: "unknown_dict_key", kind: P18Dictionary, blob: buildUnknownDictKey, accept: 126, trunc: 128, truncRemaining: 6, trailing: true},
+		{name: "hashtable_key", kind: P18Hashtable, blob: buildHashtableKey, accept: 127, trunc: 128, truncRemaining: 7, trailing: true},
+	} {
+		r := NewBufferReader(tc.blob(tc.accept))
+		got := deserialize18(r, tc.kind)
+		if r.Remaining() != len(sentinel) {
+			t.Fatalf("%s %d-level key Remaining = %d, want %d (fully consumed)", tc.name, tc.accept, r.Remaining(), len(sentinel))
+		}
+		if tc.trailing {
+			m, ok := got.(map[interface{}]interface{})
+			if !ok || len(m) != 1 || m[byte(0x07)] != byte(0x09) {
+				t.Fatalf("%s %d-level Value = %#v, want trailing entry {7:9}", tc.name, tc.accept, got)
+			}
+		}
+
+		r = NewBufferReader(tc.blob(tc.trunc))
+		_ = deserialize18(r, tc.kind)
+		if r.Remaining() != tc.truncRemaining {
+			t.Fatalf("%s %d-level key Remaining = %d, want %d (truncated at bound)", tc.name, tc.trunc, r.Remaining(), tc.truncRemaining)
+		}
+	}
+}
+
+// TestParameterValueZeroProgressDictionary verifies that a dictionary with
+// zero-width key/value types breaks on zero progress instead of looping its
+// full declared size per entry: nested as a value, each outer entry would
+// otherwise multiply the inner loop count into quadratic work.
+func TestParameterValueZeroProgressDictionary(t *testing.T) {
+	blob := []byte{P18BooleanTrue, P18BooleanTrue}
+	blob = appendVarint(blob, 1000)
+	blob = append(blob, make([]byte, 1000)...)
+	got := (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+	m, ok := got.(map[interface{}]interface{})
+	if !ok || len(m) != 1 || m[true] != true {
+		t.Fatalf("zero-progress dict Value() = %#v, want map[true:true]", got)
+	}
+
+	// Nested amplification: 300 outer entries each carry an inner
+	// zero-progress dictionary declaring 200000 entries. Without the
+	// zero-progress break the inner loops multiply to ~6e7 iterations.
+	const entries = 300
+	nested := []byte{P18Byte, P18Dictionary}
+	nested = appendVarint(nested, entries)
+	for i := 0; i < entries; i++ {
+		nested = append(nested, 0x01, P18BooleanTrue, P18BooleanTrue)
+		nested = appendVarint(nested, 200000)
+	}
+	nested = append(nested, make([]byte, 300000)...)
+
+	done := make(chan interface{}, 1)
+	go func() {
+		done <- (Parameter{Kind: P18Dictionary, Blob: nested}).Value()
+	}()
+	select {
+	case got := <-done:
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 1 {
+			t.Fatalf("nested zero-progress dict Value() = %#v, want one outer entry", got)
+		}
+		inner, ok := m[byte(0x01)].(map[interface{}]interface{})
+		if !ok || len(inner) != 1 || inner[true] != true {
+			t.Fatalf("inner zero-progress dict = %#v, want map[true:true]", m[byte(0x01)])
+		}
+	case <-time.After(400 * time.Millisecond):
+		t.Fatal("nested zero-progress dictionary decode did not terminate promptly")
+	}
+}
+
+// TestParameterValueDeepObjectArrayAllocationBounded verifies that a
+// deeply nested ObjectArray chain does not allocate a declared-size slice
+// per descent level: 128 levels declaring 100000 elements each must not
+// multiply into ~128 hint-sized allocations before input is consumed.
+func TestParameterValueDeepObjectArrayAllocationBounded(t *testing.T) {
+	const levels = 128
+	const size = 100000
+	blob := []byte{}
+	for i := 0; i < levels; i++ {
+		blob = appendVarint(blob, size)
+		blob = append(blob, P18ObjectArray)
+	}
+	// One shared padding tail of Null element types: every level's size
+	// guard passes against it, but only the deepest level's loop
+	// consumes it during unwind.
+	blob = append(blob, make([]byte, size)...)
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_ = (Parameter{Kind: P18ObjectArray, Blob: blob}).Value()
+	runtime.ReadMemStats(&after)
+
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 16<<20 {
+		t.Fatalf("deep ObjectArray decode allocated %d bytes, want <= %d (per-level declared-size slices)", delta, 16<<20)
+	}
+}
+
+// TestParameterValueNestedHashtableHintBounded verifies that a nested
+// hashtable value does not allocate its declared-size hint map: the
+// inner hashtable declares 100000 entries against a padding tail, and
+// a single restored hint-sized allocation alone would exceed the bound
+// (the first inner decode drains the blob, so one hint is exercised).
+func TestParameterValueNestedHashtableHintBounded(t *testing.T) {
+	const entries = 300
+	blob := []byte{P18Byte, P18Hashtable}
+	blob = appendVarint(blob, entries)
+	for i := 0; i < entries; i++ {
+		blob = append(blob, 0x01)
+		blob = appendVarint(blob, 100000)
+		blob = append(blob, P18Byte, 0x01, P18Byte, 0x42)
+	}
+	blob = append(blob, make([]byte, 100000)...)
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_ = (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+	runtime.ReadMemStats(&after)
+
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 2<<20 {
+		t.Fatalf("nested hashtable decode allocated %d bytes, want <= %d (declared-size hint maps)", delta, 2<<20)
+	}
+}
+
+// TestParameterValueDeepArrayWrapperAllocationBounded verifies that
+// DictionaryArray/HashtableArray descent does not allocate a
+// declared-size slice per nesting level: each level declares 100000
+// elements against one shared padding tail that only the deepest
+// level's loop consumes during unwind.
+func TestParameterValueDeepArrayWrapperAllocationBounded(t *testing.T) {
+	const levels = 64
+	const size = 100000
+
+	buildDictArrayChain := func() []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Byte, P18DictionaryArray)
+			blob = appendVarint(blob, size)
+			blob = appendVarint(blob, 1) // one dictionary entry
+			blob = append(blob, 0x01)    // entry key; value is the next level
+		}
+		return append(blob, make([]byte, size)...)
+	}
+	buildHashtableArrayChain := func() []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = appendVarint(blob, size)
+			blob = appendVarint(blob, 1) // one hashtable entry
+			blob = append(blob, P18Byte, 0x01, P18HashtableArray)
+		}
+		return append(blob, make([]byte, size)...)
+	}
+
+	for _, tc := range []struct {
+		name string
+		kind byte
+		blob []byte
+	}{
+		{name: "dictionary_array", kind: P18DictionaryArray, blob: buildDictArrayChain()},
+		{name: "hashtable_array", kind: P18HashtableArray, blob: buildHashtableArrayChain()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_ = (Parameter{Kind: tc.kind, Blob: tc.blob}).Value()
+			runtime.ReadMemStats(&after)
+			if delta := after.TotalAlloc - before.TotalAlloc; delta > 16<<20 {
+				t.Fatalf("deep %s decode allocated %d bytes, want <= %d (per-level declared-size slices)", tc.name, delta, 16<<20)
+			}
+		})
 	}
 }
 
