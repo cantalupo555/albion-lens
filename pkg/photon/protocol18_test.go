@@ -574,6 +574,8 @@ func TestScanParameters18Differential(t *testing.T) {
 		// readCount18 (string/compressed/object/dict/hashtable collections)
 		// must also read the multi-byte count, not a single byte.
 		{51, P18StringArray, append(appendVarint(nil, 128), bytes.Repeat([]byte{0x01, 'a'}, 128)...)},
+		// Two-byte CompressedInt varint: a single-byte read would desync.
+		{52, P18CompressedInt, appendVarint(nil, 300)},
 	}
 
 	data := buildParameterTable(entries)
@@ -625,6 +627,8 @@ func TestScanParameters18ValueTruncated(t *testing.T) {
 		{name: "string_size_overrun", blob: []byte{1, P18String, 0x05, 0xAA}},
 		{name: "string_array_count_overrun", blob: []byte{1, P18StringArray, 0x05, 0x01, 0xAA}},
 		{name: "byte_array_count_overrun", blob: []byte{1, P18ByteArray, 0x05, 0xAA}},
+		// Count 9 packs into two bytes; only one is present.
+		{name: "boolean_array_overrun", blob: []byte{1, P18BooleanArray, 0x09, 0xFF}},
 		{name: "short_array_element_overrun", blob: []byte{1, P18ShortArray, 0x05, 0x01, 0x00}},
 	}
 	for _, tc := range cases {
@@ -663,7 +667,9 @@ func TestScanNestedValueTruncated(t *testing.T) {
 		// Key byte consumes the only byte; only the value error can reject.
 		{name: "dict_value_error", blob: []byte{1, P18Dictionary, P18Byte, P18Float, 0x01, 0xAA}},
 		// Inner dictionary value fails; the array wrapper must propagate it.
-		{name: "dict_array_inner", blob: []byte{1, P18DictionaryArray, P18Byte, P18Float, 0x01, 0xAA}},
+		// Dict-array count=1, inner entry count=1, key byte present, then
+		// the inner Float value is missing.
+		{name: "dict_array_inner", blob: []byte{1, P18DictionaryArray, P18Byte, P18Float, 0x01, 0x01, 0xAA}},
 		// Inner hashtable value fails; the array wrapper must propagate it.
 		{name: "hashtable_array_inner", blob: []byte{1, P18HashtableArray, 0x01, 0x01, P18Byte, 0xAA, P18Float}},
 	}
@@ -689,10 +695,213 @@ func TestScanParameters18HugeCount(t *testing.T) {
 	}
 }
 
+// TestScanParameters18DepthLimit verifies that deeply nested values are
+// rejected: a crafted ObjectArray chain costs two wire bytes per level, so
+// an unbounded recursive scan could exhaust the goroutine stack.
+func TestScanParameters18DepthLimit(t *testing.T) {
+	buildChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18ObjectArray)
+		for i := 0; i < levels; i++ {
+			data = append(data, 0x01, P18ObjectArray)
+		}
+		data = append(data, 0x01, P18Byte, 0x42)
+		return data
+	}
+
+	r := NewBufferReader(buildChain(200))
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 accepted a 200-deep nested ObjectArray chain")
+	}
+
+	// Exact boundary: the leaf Byte sits at depth levels+1, so 127 levels
+	// land at depth 128 (accepted) and 128 levels at depth 129 (rejected).
+	r = NewBufferReader(buildChain(127))
+	if _, err := scanParameters18(r, nil); err != nil {
+		t.Fatalf("scanParameters18 rejected the at-limit 127-level chain: %v", err)
+	}
+	r = NewBufferReader(buildChain(128))
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 accepted the over-limit 128-level chain")
+	}
+
+	// Moderately nested values stay accepted.
+	r = NewBufferReader(buildChain(32))
+	params, err := scanParameters18(r, nil)
+	if err != nil {
+		t.Fatalf("scanParameters18 rejected a 32-deep chain: %v", err)
+	}
+	if len(params) != 1 {
+		t.Fatalf("len(params) = %d, want 1", len(params))
+	}
+}
+
+// TestScanParameters18DepthLimitNested rewrites the depth bound through the
+// hashtable-value and dictionary-value hops: dropping depth+1 on either hop
+// must let a 200-deep chain through and go red here.
+func TestScanParameters18DepthLimitNested(t *testing.T) {
+	// Hashtable chain: each level is count=1, keyType=Byte key=0x01,
+	// valueType=Hashtable with the next level as the value. The innermost
+	// value is a plain Byte.
+	buildHashtableChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18Hashtable)
+		for i := 0; i < levels; i++ {
+			data = append(data, 0x01, P18Byte, 0x01, P18Hashtable)
+		}
+		data = append(data, 0x01, P18Byte, 0x01, P18Byte, 0x42)
+		return data
+	}
+
+	// Dictionary chain: the outermost dictionary declares
+	// keyType=Byte/valueType=Dictionary; each nested value carries its own
+	// keyType/valueType header. The innermost value is a plain Byte.
+	buildDictChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18Dictionary, P18Byte, P18Dictionary, 0x01, 0x01)
+		for i := 0; i < levels; i++ {
+			data = append(data, P18Byte, P18Dictionary, 0x01, 0x01)
+		}
+		data = append(data, P18Byte, P18Byte, 0x01, 0x01, 0x42)
+		return data
+	}
+
+	// Hashtable-as-key chain: depth increments only at the key hop.
+	buildHashtableKeyChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18Hashtable)
+		for i := 0; i < levels; i++ {
+			data = append(data, 0x01, P18Hashtable)
+		}
+		data = append(data, 0x01, P18Byte, 0x01, P18Byte, 0x42)
+		for i := 0; i < levels; i++ {
+			data = append(data, P18Byte, 0x42)
+		}
+		return data
+	}
+
+	// Dictionary-as-key chain: depth increments only at the key hop.
+	buildDictKeyChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18Dictionary, P18Dictionary, P18Byte, 0x01)
+		for i := 0; i < levels; i++ {
+			data = append(data, P18Dictionary, P18Byte, 0x01)
+		}
+		data = append(data, P18Byte, P18Byte, 0x01, 0x01, 0x42)
+		for i := 0; i <= levels; i++ {
+			data = append(data, 0x42)
+		}
+		return data
+	}
+
+	// Unknown-typed dictionary value chain: the inline type passthrough
+	// forwards the incremented depth to each nested dictionary.
+	buildUnknownChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18Dictionary, P18Byte, P18Unknown, 0x01, 0x01)
+		for i := 0; i < levels; i++ {
+			data = append(data, P18Dictionary, P18Byte, P18Unknown, 0x01, 0x01)
+		}
+		data = append(data, P18Byte, 0x42)
+		return data
+	}
+
+	// DictionaryArray chain: two increments per level (array hop plus
+	// dictionary value hop), so 100 levels exceed the bound only when
+	// both increments happen.
+	buildDictArrayChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18DictionaryArray, P18Byte, P18DictionaryArray, 0x01, 0x01, 0x01)
+		for i := 0; i < levels; i++ {
+			data = append(data, P18Byte, P18DictionaryArray, 0x01, 0x01, 0x01)
+		}
+		data = append(data, P18Byte, P18Byte, 0x01, 0x01, 0x01, 0x42)
+		return data
+	}
+
+	// HashtableArray chain: two increments per level (array hop plus
+	// hashtable value hop).
+	buildHashtableArrayChain := func(levels int) []byte {
+		data := appendVarint(nil, 1)
+		data = append(data, 1, P18HashtableArray)
+		for i := 0; i < levels; i++ {
+			data = append(data, 0x01, 0x01, P18Byte, 0x01, P18HashtableArray)
+		}
+		data = append(data, 0x01, 0x01, P18Byte, 0x01, P18Byte, 0x42)
+		return data
+	}
+
+	cases := []struct {
+		name   string
+		build  func(int) []byte
+		levels int
+	}{
+		{name: "hashtable_value_chain", build: buildHashtableChain, levels: 200},
+		{name: "dictionary_value_chain", build: buildDictChain, levels: 200},
+		{name: "hashtable_key_chain", build: buildHashtableKeyChain, levels: 200},
+		{name: "dictionary_key_chain", build: buildDictKeyChain, levels: 200},
+		{name: "dictionary_unknown_chain", build: buildUnknownChain, levels: 200},
+		{name: "dictionary_array_chain", build: buildDictArrayChain, levels: 100},
+		{name: "hashtable_array_chain", build: buildHashtableArrayChain, levels: 100},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewBufferReader(tc.build(tc.levels))
+			if _, err := scanParameters18(r, nil); err == nil {
+				t.Fatalf("scanParameters18 accepted a %d-deep %s chain", tc.levels, tc.name)
+			}
+			// A shallow chain stays accepted and consumes the whole table.
+			data := tc.build(32)
+			r = NewBufferReader(data)
+			if _, err := scanParameters18(r, nil); err != nil {
+				t.Fatalf("scanParameters18 rejected a 32-deep %s chain: %v", tc.name, err)
+			}
+			if got := r.Offset(); got != len(data) {
+				t.Fatalf("scanner offset = %d, want %d", got, len(data))
+			}
+		})
+	}
+}
+
 func TestScanParameter18Unsupported(t *testing.T) {
 	r := NewBufferReader([]byte{0x00})
-	if err := scanParameter18(r, 99); err == nil {
+	if err := scanParameter18(r, 99, 0); err == nil {
 		t.Fatal("scanParameter18 returned nil error for unsupported type")
+	}
+}
+
+// TestScanParameters18ExactFitBoundaries verifies that counts exactly equal
+// to the remaining bytes are accepted (the guards reject only strictly
+// greater counts), for each bounded collection scanner as the sole (last)
+// parameter, where no trailing bytes inflate Remaining.
+func TestScanParameters18ExactFitBoundaries(t *testing.T) {
+	cases := []struct {
+		name string
+		blob []byte
+	}{
+		// CompressedIntArray count=2, two 1-byte varints fill the buffer.
+		{name: "read_count_exact", blob: []byte{1, P18CompressedIntArray, 0x02, 0x02, 0x04}},
+		// ByteArray count=3, three payload bytes fill the buffer.
+		{name: "fixed_array_exact", blob: []byte{1, P18ByteArray, 0x03, 0xAA, 0xBB, 0xCC}},
+		// BooleanArray count=8 packs into exactly one byte.
+		{name: "boolean_array_exact", blob: []byte{1, P18BooleanArray, 0x08, 0xFF}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := appendVarint(nil, 1)
+			data = append(data, tc.blob...)
+			r := NewBufferReader(data)
+			params, err := scanParameters18(r, nil)
+			if err != nil {
+				t.Fatalf("scanParameters18 rejected exact-fit value: %v", err)
+			}
+			if len(params) != 1 {
+				t.Fatalf("len(params) = %d, want 1", len(params))
+			}
+			if got := r.Offset(); got != len(data) {
+				t.Fatalf("scanner offset = %d, want %d", got, len(data))
+			}
+		})
 	}
 }
 
