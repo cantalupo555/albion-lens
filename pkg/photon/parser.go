@@ -80,26 +80,33 @@ type writtenRange struct {
 // covered. Overlapping or duplicate fragments therefore cannot complete a
 // message before every byte is present.
 func (f *fragmentedPacket) addWritten(start, end int) int {
-	previous := f.bytesWritten
-	f.written = append(f.written, writtenRange{start: start, end: end})
-	sort.Slice(f.written, func(i, j int) bool { return f.written[i].start < f.written[j].start })
-
-	merged := f.written[:0]
-	covered := 0
-	for _, r := range f.written {
-		if len(merged) == 0 || r.start > merged[len(merged)-1].end {
-			merged = append(merged, r)
-			covered += r.end - r.start
-			continue
+	// f.written stays sorted and merged, so the merge point is found by
+	// binary search and only overlapping/adjacent ranges are re-merged.
+	// Re-sorting and re-scanning the whole list per fragment made spaced
+	// 1-byte fragments quadratic under fragmentsMu.
+	i := sort.Search(len(f.written), func(i int) bool { return f.written[i].end >= start })
+	newly := end - start
+	ns, ne := start, end
+	j := i
+	for j < len(f.written) && f.written[j].start <= ne {
+		r := f.written[j]
+		if overlap := min(end, r.end) - max(start, r.start); overlap > 0 {
+			newly -= overlap
 		}
-		last := &merged[len(merged)-1]
-		if r.end > last.end {
-			covered += r.end - last.end
-			last.end = r.end
+		if r.start < ns {
+			ns = r.start
 		}
+		if r.end > ne {
+			ne = r.end
+		}
+		j++
 	}
+	merged := make([]writtenRange, 0, len(f.written)-(j-i)+1)
+	merged = append(merged, f.written[:i]...)
+	merged = append(merged, writtenRange{start: ns, end: ne})
+	merged = append(merged, f.written[j:]...)
 	f.written = merged
-	return covered - previous
+	return newly
 }
 
 // NewParser creates a new Photon parser

@@ -3,6 +3,7 @@ package photon
 import (
 	"encoding/binary"
 	"fmt"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -782,6 +783,44 @@ func TestParserConcurrentFragmentPackets(t *testing.T) {
 	}
 }
 
+// TestFragmentedPacketAddWrittenInvariant pins the maintained sorted,
+// disjoint, merged range invariant directly, including adjacency merging,
+// left overlap, disjoint inserts, and duplicate-after-merge recounting.
+func TestFragmentedPacketAddWrittenInvariant(t *testing.T) {
+	f := &fragmentedPacket{}
+	add := func(start, end, wantNewly int, want []writtenRange) {
+		t.Helper()
+		if got := f.addWritten(start, end); got != wantNewly {
+			t.Fatalf("addWritten(%d,%d) newly = %d, want %d (written=%v)", start, end, got, wantNewly, f.written)
+		}
+		if !reflect.DeepEqual(f.written, want) {
+			t.Fatalf("after addWritten(%d,%d) written = %v, want %v", start, end, f.written, want)
+		}
+	}
+
+	add(10, 12, 2, []writtenRange{{10, 12}})
+	add(0, 2, 2, []writtenRange{{0, 2}, {10, 12}})
+	add(4, 6, 2, []writtenRange{{0, 2}, {4, 6}, {10, 12}})
+	add(2, 4, 2, []writtenRange{{0, 6}, {10, 12}})
+	add(5, 8, 2, []writtenRange{{0, 8}, {10, 12}})
+	add(8, 10, 2, []writtenRange{{0, 12}})
+	add(0, 12, 0, []writtenRange{{0, 12}})
+
+	g := &fragmentedPacket{}
+	if got := g.addWritten(2, 6); got != 4 {
+		t.Fatalf("left-overlap setup newly = %d, want 4", got)
+	}
+	if got := g.addWritten(0, 3); got != 2 {
+		t.Fatalf("left-overlap newly = %d, want 2 (bytes 0-1)", got)
+	}
+	if want := []writtenRange{{0, 6}}; !reflect.DeepEqual(g.written, want) {
+		t.Fatalf("left-overlap written = %v, want %v", g.written, want)
+	}
+	if got := g.addWritten(1, 2); got != 0 {
+		t.Fatalf("contained duplicate newly = %d, want 0", got)
+	}
+}
+
 func TestParsePacket_FragmentReachesHandler(t *testing.T) {
 	cases := []struct {
 		name          string
@@ -964,6 +1003,32 @@ func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) 
 				t.Fatalf("FragmentsCompleted = %d, want 0 for totalLength %d", got, tc.totalLength)
 			}
 		})
+	}
+}
+
+// TestParsePacket_FragmentTotalLengthAtLimitAccepted verifies that a
+// fragment whose totalLength is exactly the 10MiB cap is accepted (pending),
+// not counted malformed: the range guard rejects only strictly greater.
+func TestParsePacket_FragmentTotalLengthAtLimitAccepted(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	packet := buildFragmentPacketWithTotalLength([]byte{0xF3}, 10*1024*1024)
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if got := parser.Stats.GetPacketsMalformed(); got != 0 {
+		t.Fatalf("PacketsMalformed = %d, want 0 at exactly 10MiB totalLength", got)
+	}
+	if got := parser.Stats.GetPacketsProcessed(); got != 1 {
+		t.Fatalf("PacketsProcessed = %d, want 1", got)
+	}
+	if got := parser.PendingFragmentsCount(); got != 1 {
+		t.Fatalf("PendingFragmentsCount = %d, want 1 (at-limit fragment held pending)", got)
+	}
+	if handler.events != 0 {
+		t.Fatalf("events = %d, want 0 (incomplete fragment not delivered)", handler.events)
 	}
 }
 
