@@ -1222,6 +1222,9 @@ func (h *AlbionHandler) LoadTotalStats(path string) error {
 // handleUpdateFame handles fame/XP gain events
 // Supports multiple event formats as they vary between game versions
 func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
+	if params == nil {
+		return
+	}
 	// Detect event format based on available parameters
 	// Format 1 (Event #81 simple): [0]=playerID, [1]=totalFame
 	// Format 2 (Event #82 detailed): [0]=playerID, [1]=totalFame, [2]=gained, [3]=zone
@@ -1773,7 +1776,12 @@ func dumpParams(params photon.Params) string {
 	keys := params.Keys()
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
+	for i, k := range keys {
+		// Duplicate IDs keep only the last value (GetAny), so render each
+		// unique key once instead of repeating it per occurrence.
+		if i > 0 && k == keys[i-1] {
+			continue
+		}
 		v, _ := params.GetAny(k)
 		s := fmt.Sprintf("%v", v)
 		if len(s) > 40 {

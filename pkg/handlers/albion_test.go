@@ -1609,6 +1609,30 @@ func TestDumpParamsNonNil(t *testing.T) {
 	}
 }
 
+// TestDumpParamsDuplicateKeys verifies that duplicate parameter IDs render
+// once with the last value, matching the old map decoder's overwrite
+// semantics instead of repeating the last value per occurrence.
+func TestDumpParamsDuplicateKeys(t *testing.T) {
+	params := photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
+}
+
+// TestHandleUpdateFameNilParams verifies that a nil parameter table is a
+// no-op instead of a panic.
+func TestHandleUpdateFameNilParams(t *testing.T) {
+	h := NewAlbionHandler()
+	h.handleUpdateFame(nil)
+	if got := h.totalFame.Load(); got != 0 {
+		t.Fatalf("totalFame = %d, want 0 after nil params", got)
+	}
+}
+
 func TestOnResponseOpJoinCreatesDungeonRun(t *testing.T) {
 	h := NewAlbionHandler()
 	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)

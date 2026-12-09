@@ -150,6 +150,28 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		}
 	})
 
+	t.Run("dungeon info present but null", func(t *testing.T) {
+		// Presence-only semantics: param 3 decoded to nil (P18Null) still
+		// reports HasDungeonInfo, matching zone.go's GetAny ok check.
+		info := parseChangeClusterResponse(photon.Parameters{
+			{ID: 0, Kind: photon.P18String, Blob: append([]byte{0x16}, "@RANDOMDUNGEON@dungeon"...)},
+			{ID: 3, Kind: photon.P18Null},
+		})
+		if !info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=true for present-but-null param 3")
+		}
+	})
+
+	t.Run("dungeon info present but empty", func(t *testing.T) {
+		info := parseChangeClusterResponse(photon.MapParams{
+			0: "@RANDOMDUNGEON@dungeon-guid",
+			3: []byte{},
+		})
+		if !info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=true for present-but-empty param 3")
+		}
+	})
+
 	t.Run("hideout with main cluster index", func(t *testing.T) {
 		info := parseChangeClusterResponse(photon.MapParams{
 			0: "@HIDEOUT@4001@hideout-guid",
@@ -453,6 +475,18 @@ func TestResolveOperationCode(t *testing.T) {
 			name:       "param 253 overrides header (int16)",
 			headerCode: 99,
 			params:     photon.MapParams{253: int16(41)},
+			want:       41,
+		},
+		{
+			name:       "param 253 overrides header (int32)",
+			headerCode: 99,
+			params:     photon.MapParams{253: int32(41)},
+			want:       41,
+		},
+		{
+			name:       "param 253 overrides header (int64)",
+			headerCode: 99,
+			params:     photon.MapParams{253: int64(41)},
 			want:       41,
 		},
 		{
