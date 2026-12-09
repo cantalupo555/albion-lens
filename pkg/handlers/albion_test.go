@@ -1594,15 +1594,16 @@ func (p orderedParams) GetAny(key byte) (any, bool) {
 // TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
 func TestDumpParamsNonNil(t *testing.T) {
 	params := orderedParams{
-		keys: []byte{2, 1, 3, 4},
+		keys: []byte{2, 1, 3, 4, 5},
 		values: map[byte]any{
 			1: "a",
 			2: "b",
 			3: strings.Repeat("x", 50),
 			4: strings.Repeat("y", 40),
+			5: strings.Repeat("z", 41),
 		},
 	}
-	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + "}"
+	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + " [5]=" + strings.Repeat("z", 37) + "...}"
 	if got := dumpParams(params); got != want {
 		t.Fatalf("dumpParams() = %q, want %q", got, want)
 	}

@@ -566,6 +566,14 @@ func TestScanParameters18Differential(t *testing.T) {
 		// packed-byte ceil division must not over-skip.
 		{46, P18BooleanArray, []byte{0x00}},
 		{47, P18BooleanArray, []byte{0x08, 0xFF}},
+		// Multi-byte varint counts (128 encodes as two bytes): a single-byte
+		// read would desynchronize every later parameter.
+		{48, P18String, append(appendVarint(nil, 128), bytes.Repeat([]byte{'a'}, 128)...)},
+		{49, P18ByteArray, append(appendVarint(nil, 128), bytes.Repeat([]byte{0xAB}, 128)...)},
+		{50, P18BooleanArray, append(appendVarint(nil, 128), make([]byte, 16)...)},
+		// readCount18 (string/compressed/object/dict/hashtable collections)
+		// must also read the multi-byte count, not a single byte.
+		{51, P18StringArray, append(appendVarint(nil, 128), bytes.Repeat([]byte{0x01, 'a'}, 128)...)},
 	}
 
 	data := buildParameterTable(entries)
@@ -644,7 +652,20 @@ func TestScanNestedValueTruncated(t *testing.T) {
 		// The extra zero-width value slot ensures only the key error can
 		// reject the entry; swallowing it would let the scan succeed.
 		{name: "hashtable_key", blob: []byte{1, P18Hashtable, 0x01, P18Float, 0x00, P18Null}},
+		// Only the value scan fails; swallowing it would accept the entry.
+		{name: "hashtable_value", blob: []byte{1, P18Hashtable, 0x01, P18Byte, 0xAA, P18Float}},
 		{name: "custom_type_array", blob: []byte{1, P18CustomTypeArray, 0x01, P18CustomTypeSlim + 1, 0x05, 0xAA}},
+		// Count passes readCount18, then the single string overruns.
+		{name: "string_array_element", blob: []byte{1, P18StringArray, 0x01, 0x05, 0xAA}},
+		// Key float underruns but the value byte still advances the offset,
+		// so only the key error can reject the entry (no progress-guard mask).
+		{name: "dict_key_error", blob: []byte{1, P18Dictionary, P18Float, P18Byte, 0x01, 0xAA}},
+		// Key byte consumes the only byte; only the value error can reject.
+		{name: "dict_value_error", blob: []byte{1, P18Dictionary, P18Byte, P18Float, 0x01, 0xAA}},
+		// Inner dictionary value fails; the array wrapper must propagate it.
+		{name: "dict_array_inner", blob: []byte{1, P18DictionaryArray, P18Byte, P18Float, 0x01, 0xAA}},
+		// Inner hashtable value fails; the array wrapper must propagate it.
+		{name: "hashtable_array_inner", blob: []byte{1, P18HashtableArray, 0x01, 0x01, P18Byte, 0xAA, P18Float}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -685,6 +706,23 @@ func TestScanParameters18MaxParametersBound(t *testing.T) {
 	r := NewBufferReader(data)
 	if _, err := scanParameters18(r, nil); err == nil {
 		t.Fatal("scanParameters18 accepted a table above maxParameters")
+	}
+
+	// Exactly maxParameters zero-width entries must still be accepted.
+	data = appendVarint(nil, maxParameters)
+	for i := 0; i < maxParameters; i++ {
+		data = append(data, byte(i), P18IntZero)
+	}
+	r = NewBufferReader(data)
+	params, err := scanParameters18(r, nil)
+	if err != nil {
+		t.Fatalf("scanParameters18 rejected exactly maxParameters entries: %v", err)
+	}
+	if len(params) != maxParameters {
+		t.Fatalf("len(params) = %d, want %d", len(params), maxParameters)
+	}
+	if got := r.Offset(); got != len(data) {
+		t.Fatalf("scanner offset = %d, want %d", got, len(data))
 	}
 }
 
