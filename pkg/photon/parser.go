@@ -4,6 +4,7 @@ package photon
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 )
@@ -64,8 +65,41 @@ const maxPooledParameters = 1024
 type fragmentedPacket struct {
 	totalLength  int32
 	payload      []byte
+	written      []writtenRange
 	bytesWritten int
 	createdAt    time.Time // When the fragment was first received
+}
+
+// writtenRange is a half-open interval already copied into the payload.
+type writtenRange struct {
+	start int
+	end   int
+}
+
+// addWritten records [start, end) and returns how many bytes were not already
+// covered. Overlapping or duplicate fragments therefore cannot complete a
+// message before every byte is present.
+func (f *fragmentedPacket) addWritten(start, end int) int {
+	previous := f.bytesWritten
+	f.written = append(f.written, writtenRange{start: start, end: end})
+	sort.Slice(f.written, func(i, j int) bool { return f.written[i].start < f.written[j].start })
+
+	merged := f.written[:0]
+	covered := 0
+	for _, r := range f.written {
+		if len(merged) == 0 || r.start > merged[len(merged)-1].end {
+			merged = append(merged, r)
+			covered += r.end - r.start
+			continue
+		}
+		last := &merged[len(merged)-1]
+		if r.end > last.end {
+			covered += r.end - last.end
+			last.end = r.end
+		}
+	}
+	f.written = merged
+	return covered - previous
 }
 
 // NewParser creates a new Photon parser
@@ -410,7 +444,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 	// Copy fragment data; the destination bounds were validated above.
 	fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
 	copy(frag.payload[fragOff:], fragmentData)
-	frag.bytesWritten += fragmentLength
+	frag.bytesWritten += frag.addWritten(fragOff, fragOff+fragmentLength)
 
 	// Check if complete
 	if frag.bytesWritten >= int(frag.totalLength) {
