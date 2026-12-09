@@ -4,7 +4,6 @@ package photon
 
 import (
 	"fmt"
-	"sort"
 	"sync"
 	"time"
 )
@@ -61,51 +60,55 @@ type Parser struct {
 // buffers keeps every later parse from clearing a huge capacity.
 const maxPooledParameters = 1024
 
+// Pending reassembly retention is bounded in aggregate: each new entry
+// allocates a totalLength-sized payload (up to the 10MiB per-message cap)
+// held until completion or the TTL, so uncapped distinct sequence numbers
+// would let a peer force unbounded retained memory with tiny fragments.
+// The caps are generous for real captures, which keep only a handful of
+// fragmented messages in flight.
+const (
+	maxPendingFragments     = 1024
+	maxPendingFragmentBytes = 128 << 20 // aggregate admission cost over pending entries
+)
+
+// pendingCost is the retained memory one pending entry charges against
+// maxPendingFragmentBytes: its payload plus its coverage bitset.
+func pendingCost(totalLength int32) int64 {
+	return int64(totalLength) + int64((totalLength+7)/8)
+}
+
 // fragmentedPacket holds data for reassembling fragmented packets
 type fragmentedPacket struct {
 	totalLength  int32
 	payload      []byte
-	written      []writtenRange
+	covered      []byte // bitset over payload offsets already copied in
 	bytesWritten int
 	createdAt    time.Time // When the fragment was first received
 }
 
-// writtenRange is a half-open interval already copied into the payload.
-type writtenRange struct {
-	start int
-	end   int
+func newFragmentedPacket(totalLength int32) *fragmentedPacket {
+	return &fragmentedPacket{
+		totalLength: totalLength,
+		payload:     make([]byte, totalLength),
+		covered:     make([]byte, (int(totalLength)+7)/8),
+		createdAt:   time.Now(),
+	}
 }
 
-// addWritten records [start, end) and returns how many bytes were not already
-// covered. Overlapping or duplicate fragments therefore cannot complete a
-// message before every byte is present.
+// addWritten records [start, end) in the coverage bitset and returns how
+// many bytes were not already covered. Overlapping or duplicate fragments
+// therefore cannot complete a message before every byte is present. Update
+// cost is proportional to the fragment length, not to previously received
+// ranges.
 func (f *fragmentedPacket) addWritten(start, end int) int {
-	// f.written stays sorted and merged, so the merge point is found by
-	// binary search and only overlapping/adjacent ranges are re-merged.
-	// Re-sorting and re-scanning the whole list per fragment made spaced
-	// 1-byte fragments quadratic under fragmentsMu.
-	i := sort.Search(len(f.written), func(i int) bool { return f.written[i].end >= start })
-	newly := end - start
-	ns, ne := start, end
-	j := i
-	for j < len(f.written) && f.written[j].start <= ne {
-		r := f.written[j]
-		if overlap := min(end, r.end) - max(start, r.start); overlap > 0 {
-			newly -= overlap
+	newly := 0
+	for i := start; i < end; i++ {
+		mask := byte(1 << (uint(i) & 7))
+		if f.covered[i>>3]&mask == 0 {
+			f.covered[i>>3] |= mask
+			newly++
 		}
-		if r.start < ns {
-			ns = r.start
-		}
-		if r.end > ne {
-			ne = r.end
-		}
-		j++
 	}
-	merged := make([]writtenRange, 0, len(f.written)-(j-i)+1)
-	merged = append(merged, f.written[:i]...)
-	merged = append(merged, writtenRange{start: ns, end: ne})
-	merged = append(merged, f.written[j:]...)
-	f.written = merged
 	return newly
 }
 
@@ -440,11 +443,19 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		return false
 	}
 	if !exists {
-		frag = &fragmentedPacket{
-			totalLength: totalLength,
-			payload:     make([]byte, totalLength),
-			createdAt:   time.Now(),
+		if len(p.pendingFragments) >= maxPendingFragments {
+			p.fragmentsMu.Unlock()
+			return false
 		}
+		var pendingBytes int64
+		for _, pending := range p.pendingFragments {
+			pendingBytes += pendingCost(pending.totalLength)
+		}
+		if pendingBytes+pendingCost(totalLength) > maxPendingFragmentBytes {
+			p.fragmentsMu.Unlock()
+			return false
+		}
+		frag = newFragmentedPacket(totalLength)
 		p.pendingFragments[startSequenceNumber] = frag
 	}
 
