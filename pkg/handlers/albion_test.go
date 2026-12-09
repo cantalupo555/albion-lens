@@ -470,6 +470,39 @@ func TestDiscoveryModeTracking(t *testing.T) {
 	}
 }
 
+// TestDiscoveryRetainsFirstSample verifies that discovery keeps the first
+// occurrence's sample data and param types when the same event recurs with
+// different values, while still recording newly appearing params.
+func TestDiscoveryRetainsFirstSample(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	handler.OnEvent(52, photon.MapParams{1: int32(100), 2: "test"})
+	handler.OnEvent(52, photon.MapParams{1: "other", 2: int32(999), 3: true})
+	// Same types as the first event, different values: still retained.
+	handler.OnEvent(52, photon.MapParams{1: int32(200), 2: "other2"})
+
+	event := handler.GetDiscoveredEvents()[52]
+	if event == nil {
+		t.Fatal("event code 52 not found in discovered events")
+	}
+	if event.Count != 3 {
+		t.Errorf("Count = %d, want 3", event.Count)
+	}
+	if got := event.SampleData[1]; got != int32(100) {
+		t.Errorf("SampleData[1] = %#v, want first value int32(100) retained", got)
+	}
+	if got := event.ParamTypes[1]; got != "int32" {
+		t.Errorf("ParamTypes[1] = %q, want first type int32 retained", got)
+	}
+	if got := event.SampleData[2]; got != "test" {
+		t.Errorf("SampleData[2] = %#v, want first value test retained", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("SampleData[3] = %#v, want newly appearing param recorded", got)
+	}
+}
+
 // TestDiscoveryModeNilParamsCounts tests that discovery still counts an event
 // when the caller passes nil params, as exported frontends and tests can do.
 func TestDiscoveryModeNilParamsCounts(t *testing.T) {
