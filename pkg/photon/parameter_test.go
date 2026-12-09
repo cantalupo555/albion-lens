@@ -303,6 +303,10 @@ func TestParametersLenKeysUseLengthNotCapacity(t *testing.T) {
 	if !ok || got != int32(0) {
 		t.Fatalf("GetAny(7) = %v, %v; want 0, true", got, ok)
 	}
+	// Zero-value tail entries beyond len (ID 0) must not be found.
+	if got, ok := params.GetAny(0); ok || got != nil {
+		t.Fatalf("GetAny(0) = %v, %v; want nil, false for tail beyond len", got, ok)
+	}
 }
 
 // TestParametersGetAnyPresentNull verifies that a present parameter decoding
@@ -397,6 +401,255 @@ func TestParameterValueUnhashableArrayWrappers(t *testing.T) {
 			t.Fatalf("Value() = %#v, want one empty map (unhashable entry skipped)", got)
 		}
 	})
+}
+
+// TestParameterValueDeepNestingBounded verifies that decoding a deeply
+// nested value directly (bypassing the scanner) returns nil at the depth
+// bound instead of recursing until the goroutine stack overflows.
+func TestParameterValueDeepNestingBounded(t *testing.T) {
+	buildObjectArrayChain := func(levels int) []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, 0x01, P18ObjectArray)
+		}
+		return append(blob, 0x01, P18Byte, 0x42)
+	}
+	buildHashtableChain := func(levels int) []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, 0x01, P18Byte, 0x01, P18Hashtable)
+		}
+		return append(blob, 0x01, P18Byte, 0x01, P18Byte, 0x42)
+	}
+
+	// At the bound the innermost elements decode to nil instead of the
+	// chain continuing to its leaf: descent stops near maxScanDepth.
+	oaDepth := func(v interface{}) int {
+		depth := 0
+		for {
+			arr, ok := v.([]interface{})
+			if !ok || len(arr) == 0 {
+				return depth
+			}
+			v = arr[0]
+			depth++
+		}
+	}
+	if d := oaDepth((Parameter{Kind: P18ObjectArray, Blob: buildObjectArrayChain(200)}).Value()); d > 129 {
+		t.Fatalf("200-deep ObjectArray decoded %d levels, want bounded at %d", d, maxScanDepth)
+	}
+	if d := oaDepth((Parameter{Kind: P18ObjectArray, Blob: buildObjectArrayChain(32)}).Value()); d != 33 {
+		t.Fatalf("32-deep ObjectArray decoded %d levels, want 33 (32 + leaf array)", d)
+	}
+
+	htDepth := func(v interface{}) int {
+		depth := 0
+		for {
+			m, ok := v.(map[interface{}]interface{})
+			if !ok {
+				return depth
+			}
+			next, present := m[byte(0x01)]
+			if !present {
+				return depth
+			}
+			v = next
+			depth++
+		}
+	}
+	if d := htDepth((Parameter{Kind: P18Hashtable, Blob: buildHashtableChain(200)}).Value()); d > 129 {
+		t.Fatalf("200-deep Hashtable decoded %d levels, want bounded at %d", d, maxScanDepth)
+	}
+	if d := htDepth((Parameter{Kind: P18Hashtable, Blob: buildHashtableChain(32)}).Value()); d != 33 {
+		t.Fatalf("32-deep Hashtable decoded %d levels, want 33 (32 + leaf table)", d)
+	}
+
+	// Exact ObjectArray boundary: 127 levels reach the leaf byte, 128 stop
+	// one level earlier with a nil leaf.
+	leaf := func(v interface{}) interface{} {
+		for {
+			arr, ok := v.([]interface{})
+			if !ok || len(arr) == 0 {
+				return v
+			}
+			v = arr[0]
+		}
+	}
+	if got := leaf((Parameter{Kind: P18ObjectArray, Blob: buildObjectArrayChain(127)}).Value()); got != byte(0x42) {
+		t.Fatalf("127-deep ObjectArray leaf = %#v, want byte(0x42)", got)
+	}
+	if got := leaf((Parameter{Kind: P18ObjectArray, Blob: buildObjectArrayChain(128)}).Value()); got != nil {
+		t.Fatalf("128-deep ObjectArray leaf = %#v, want nil at depth bound", got)
+	}
+
+	// Dictionary value chain (typed and Unknown-inline) mirrors the scanner.
+	buildDictChain := func(levels int) []byte {
+		blob := []byte{P18Byte, P18Dictionary, 0x01, 0x01}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Byte, P18Dictionary, 0x01, 0x01)
+		}
+		return append(blob, P18Byte, P18Byte, 0x01, 0x01, 0x42)
+	}
+	buildUnknownDictChain := func(levels int) []byte {
+		blob := []byte{P18Byte, P18Unknown, 0x01, 0x01}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Dictionary, P18Byte, P18Unknown, 0x01, 0x01)
+		}
+		return append(blob, P18Byte, 0x42)
+	}
+	for _, tc := range []struct {
+		name string
+		blob []byte
+	}{
+		{name: "dictionary_value", blob: buildDictChain(200)},
+		{name: "dictionary_unknown_value", blob: buildUnknownDictChain(200)},
+	} {
+		if d := htDepth((Parameter{Kind: P18Dictionary, Blob: tc.blob}).Value()); d > 129 {
+			t.Fatalf("200-deep %s decoded %d levels, want bounded at %d", tc.name, d, maxScanDepth)
+		}
+	}
+	if d := htDepth((Parameter{Kind: P18Dictionary, Blob: buildDictChain(32)}).Value()); d != 34 {
+		t.Fatalf("32-deep Dictionary decoded %d levels, want 34 (32 + outer + leaf)", d)
+	}
+
+	// Array-wrapper chains gain depth at both the wrapper and inner hops:
+	// 100 levels cross the bound, dropping either increment lands within it.
+	buildDictArrayChain := func(levels int) []byte {
+		blob := []byte{P18Byte, P18DictionaryArray, 0x01, 0x01, 0x01}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Byte, P18DictionaryArray, 0x01, 0x01, 0x01)
+		}
+		return append(blob, P18Byte, P18Byte, 0x01, 0x01, 0x01, 0x42)
+	}
+	buildHashtableArrayChain := func(levels int) []byte {
+		blob := []byte{0x01, 0x01, P18Byte, 0x01, P18HashtableArray}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, 0x01, 0x01, P18Byte, 0x01, P18HashtableArray)
+		}
+		return append(blob, 0x01, 0x01, P18Byte, 0x01, P18Byte, 0x42)
+	}
+	arrayDepth := func(v interface{}) int {
+		depth := 0
+		for {
+			arr, ok := v.([]map[interface{}]interface{})
+			if !ok || len(arr) == 0 {
+				return depth
+			}
+			next, present := arr[0][byte(0x01)]
+			if !present {
+				return depth
+			}
+			v = next
+			depth++
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		kind byte
+		blob []byte
+	}{
+		{name: "dictionary_array", kind: P18DictionaryArray, blob: buildDictArrayChain(100)},
+		{name: "hashtable_array", kind: P18HashtableArray, blob: buildHashtableArrayChain(100)},
+	} {
+		if d := arrayDepth((Parameter{Kind: tc.kind, Blob: tc.blob}).Value()); d > 70 {
+			t.Fatalf("100-deep %s decoded %d levels, want bounded near %d (both hops increment)", tc.name, d, maxScanDepth/2)
+		}
+	}
+
+	// Key-nested chains: the nested key decodes to a map (or nil at the
+	// bound), so the entry is skipped either way; assert the skip outcome
+	// and that decode terminates instead of recursing unbounded.
+	buildDictKeyChain := func(levels int) []byte {
+		blob := []byte{P18Dictionary, P18Byte, 0x01}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Dictionary, P18Byte, 0x01)
+		}
+		blob = append(blob, P18Byte, P18Byte, 0x01, 0x01, 0x42)
+		for i := 0; i <= levels; i++ {
+			blob = append(blob, 0x42)
+		}
+		return blob
+	}
+	buildHashtableKeyChain := func(levels int) []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, 0x01, P18Hashtable)
+		}
+		blob = append(blob, 0x01, P18Byte, 0x01, P18Byte, 0x42)
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Byte, 0x42)
+		}
+		return blob
+	}
+	for _, tc := range []struct {
+		name string
+		kind byte
+		blob []byte
+	}{
+		{name: "dictionary_key", kind: P18Dictionary, blob: buildDictKeyChain(200)},
+		{name: "hashtable_key", kind: P18Hashtable, blob: buildHashtableKeyChain(200)},
+	} {
+		got := (Parameter{Kind: tc.kind, Blob: tc.blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 0 {
+			t.Fatalf("200-deep %s Value() = %#v, want empty map (key entry skipped)", tc.name, got)
+		}
+	}
+}
+
+// TestMapParamsGetAnyPresentNull verifies that a MapParams entry stored
+// with a nil value reports ok=true, matching Parameters presence semantics.
+func TestMapParamsGetAnyPresentNull(t *testing.T) {
+	params := MapParams{3: nil}
+
+	got, ok := params.GetAny(3)
+	if !ok || got != nil {
+		t.Fatalf("GetAny(3) = %v, %v; want nil, true", got, ok)
+	}
+	if _, ok := params.GetAny(99); ok {
+		t.Fatal("GetAny(99) ok = true, want false for missing key")
+	}
+}
+
+// TestParameterValueUnhashableMapKey verifies that dictionary/hashtable
+// entries whose key decodes to a map (nested dictionary key) are skipped
+// instead of panicking on map insertion.
+func TestParameterValueUnhashableMapKey(t *testing.T) {
+	// Nested dictionary key encoding: kt=Byte, vt=Byte, count=1,
+	// key=0x01, val=0x42 — decodes to map[interface{}]interface{}.
+	nestedDictKey := []byte{P18Byte, P18Byte, 0x01, 0x01, 0x42}
+
+	t.Run("dictionary", func(t *testing.T) {
+		blob := append([]byte{P18Dictionary, P18Byte, 0x01}, nestedDictKey...)
+		blob = append(blob, 0x07)
+		got := (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 0 {
+			t.Fatalf("Value() = %#v, want empty map (map key skipped)", got)
+		}
+	})
+
+	t.Run("hashtable", func(t *testing.T) {
+		blob := append([]byte{0x01, P18Dictionary}, nestedDictKey...)
+		blob = append(blob, P18Byte, 0x07)
+		got := (Parameter{Kind: P18Hashtable, Blob: blob}).Value()
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 0 {
+			t.Fatalf("Value() = %#v, want empty map (map key skipped)", got)
+		}
+	})
+}
+
+// TestParameterValueCompressedLongArrayLarge verifies that a six-byte
+// varint element decodes to the full 64-bit zigzag value, not a truncated
+// 32-bit result.
+func TestParameterValueCompressedLongArrayLarge(t *testing.T) {
+	blob := append([]byte{0x01}, encodeVarint64(100000000000)...)
+	got := (Parameter{Kind: P18CompressedLongArray, Blob: blob}).Value()
+	want := []int64{DecodeZigZag64(100000000000)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Value() = %#v, want %v", got, want)
+	}
 }
 
 func TestParametersGetAnyLastDuplicate(t *testing.T) {

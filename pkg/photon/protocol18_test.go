@@ -295,7 +295,7 @@ func TestDeserializeDictionary18(t *testing.T) {
 		0x01, 'y', // value: string len=1 "y"
 	}
 	r := NewBufferReader(data)
-	dict := deserializeDictionary18(r)
+	dict := deserializeDictionary18(r, 0)
 	if dict == nil {
 		t.Fatal("expected non-nil dictionary")
 	}
@@ -320,7 +320,7 @@ func TestDeserializeHashtable18(t *testing.T) {
 		0x07, 0x01, 'B', // valueType=String, "B"
 	}
 	r := NewBufferReader(data)
-	dict := deserializeHashtable18(r)
+	dict := deserializeHashtable18(r, 0)
 	if dict == nil {
 		t.Fatal("expected non-nil hashtable")
 	}
@@ -337,7 +337,7 @@ func TestDeserializeObjectArray18(t *testing.T) {
 		0x07, 0x02, 'h', 'i', // String, len=2 "hi"
 	}
 	r := NewBufferReader(data)
-	arr := deserializeObjectArray18(r)
+	arr := deserializeObjectArray18(r, 0)
 	if len(arr) != 2 {
 		t.Fatalf("expected 2 elements, got %d", len(arr))
 	}
@@ -393,7 +393,7 @@ func TestDeserializeHashtableArray18(t *testing.T) {
 		0x00, // hashtable 1: empty (size=0)
 	}
 	r := NewBufferReader(data)
-	arr := deserializeHashtableArray18(r)
+	arr := deserializeHashtableArray18(r, 0)
 	if arr == nil {
 		t.Fatal("expected non-nil array")
 	}
@@ -410,7 +410,7 @@ func TestDeserializeDictionaryArray18(t *testing.T) {
 		0x00, // value: varint 0
 	}
 	r := NewBufferReader(data)
-	arr := deserializeDictionaryArray18(r)
+	arr := deserializeDictionaryArray18(r, 0)
 	if arr == nil {
 		t.Fatal("expected non-nil array")
 	}
@@ -576,6 +576,8 @@ func TestScanParameters18Differential(t *testing.T) {
 		{51, P18StringArray, append(appendVarint(nil, 128), bytes.Repeat([]byte{0x01, 'a'}, 128)...)},
 		// Two-byte CompressedInt varint: a single-byte read would desync.
 		{52, P18CompressedInt, appendVarint(nil, 300)},
+		// Six-byte CompressedLongArray element: a 32-bit read would overflow.
+		{53, P18CompressedLongArray, append([]byte{0x01}, encodeVarint64(100000000000)...)},
 	}
 
 	data := buildParameterTable(entries)
