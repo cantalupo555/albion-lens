@@ -454,7 +454,24 @@ func TestParsePacket_InvalidSignature(t *testing.T) {
 				t.Fatalf("handler called for invalid signature: events=%d requests=%d responses=%d",
 					handler.events, handler.requests, handler.responses)
 			}
+			if got := parser.Stats.GetMessagesSignatureRejected(); got != 1 {
+				t.Fatalf("MessagesSignatureRejected = %d, want 1", got)
+			}
 		})
+	}
+
+	// A valid signature must not count as rejected.
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, reliableEventPayload(1, 0xF3, MessageTypeEventData, 1))); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if handler.events != 1 {
+		t.Fatalf("events = %d, want 1 for valid signature", handler.events)
+	}
+	if got := parser.Stats.GetMessagesSignatureRejected(); got != 0 {
+		t.Fatalf("MessagesSignatureRejected = %d, want 0 for valid signature", got)
 	}
 }
 
@@ -1745,7 +1762,7 @@ func TestReleaseParametersDropLogsInDebug(t *testing.T) {
 	capture := func(debug bool, buf *Parameters) string {
 		parser := NewParser(&mockHandler{})
 		defer parser.Close()
-		parser.debug = debug
+		parser.debug.Store(debug)
 
 		old := os.Stdout
 		r, w, _ := os.Pipe()
@@ -1782,7 +1799,7 @@ func TestFragmentRejectionLogsInDebug(t *testing.T) {
 	t.Run("pending_count_cap", func(t *testing.T) {
 		parser := NewParser(&mockHandler{})
 		defer parser.Close()
-		parser.debug = true
+		parser.debug.Store(true)
 		for i := 0; i < maxPendingFragments; i++ {
 			parser.pendingFragments[int32(1000+i)] = &fragmentedPacket{
 				totalLength: 100,
@@ -1799,7 +1816,7 @@ func TestFragmentRejectionLogsInDebug(t *testing.T) {
 	t.Run("total_length_mismatch", func(t *testing.T) {
 		parser := NewParser(&mockHandler{})
 		defer parser.Close()
-		parser.debug = true
+		parser.debug.Store(true)
 		parser.pendingFragments[555] = &fragmentedPacket{
 			totalLength: 100,
 			payload:     make([]byte, 100),
@@ -1814,7 +1831,7 @@ func TestFragmentRejectionLogsInDebug(t *testing.T) {
 	t.Run("pending_bytes_cap", func(t *testing.T) {
 		parser := NewParser(&mockHandler{})
 		defer parser.Close()
-		parser.debug = true
+		parser.debug.Store(true)
 		for i := 0; i < 2; i++ {
 			parser.pendingFragments[int32(2000+i)] = &fragmentedPacket{
 				totalLength: 56 * 1024 * 1024,
@@ -1918,7 +1935,7 @@ func TestSubPendingCostClampReportsCharge(t *testing.T) {
 	t.Run("cleanup_logs_clamp", func(t *testing.T) {
 		p := NewParser(&mockHandler{})
 		defer p.Close()
-		p.debug = true
+		p.debug.Store(true)
 		p.pendingFragments[42] = &fragmentedPacket{
 			totalLength: 100,
 			payload:     make([]byte, 100),
@@ -1937,7 +1954,7 @@ func TestSubPendingCostClampReportsCharge(t *testing.T) {
 		handler := &mockHandler{}
 		p := NewParser(handler)
 		defer p.Close()
-		p.debug = true
+		p.debug.Store(true)
 		body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 7)
 		total := uint32(len(body))
 		p.pendingFragments[777] = newFragmentedPacket(int32(total))
@@ -2107,5 +2124,73 @@ func TestParsePacket_UnknownCommandSkippedThenValidDelivered(t *testing.T) {
 	}
 	if got := parser.Stats.GetPacketsMalformed(); got != 0 {
 		t.Fatalf("PacketsMalformed = %d, want 0", got)
+	}
+}
+
+// TestParserSetDebugConcurrentWithParse toggles debug output while packets
+// are parsed on other goroutines; run with -race it catches unsynchronized
+// access to the debug flag. The sequential tail pins the Store/Load wiring:
+// the signature-skip log appears only while debug is enabled.
+func TestParserSetDebugConcurrentWithParse(t *testing.T) {
+	handler := &concurrentHandler{expected: map[byte]string{1: "x"}}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	packet := buildStringEventPacket(1, "x")
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				_ = parser.ParsePacket(packet)
+			}
+		}()
+	}
+	for i := 0; i < 200; i++ {
+		parser.SetDebug(i%2 == 0)
+	}
+	wg.Wait()
+	if handler.delivered.Load() == 0 {
+		t.Fatal("no events delivered during concurrent SetDebug toggling")
+	}
+
+	capture := func() string {
+		old := os.Stdout
+		r, w, _ := os.Pipe()
+		os.Stdout = w
+		_ = parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, reliableEventPayload(1, 0x00, MessageTypeEventData, 1)))
+		_ = w.Close()
+		os.Stdout = old
+		out, _ := io.ReadAll(r)
+		return string(out)
+	}
+	parser.SetDebug(true)
+	if out := capture(); !strings.Contains(out, "Skipping non-reliable signature") {
+		t.Fatalf("debug=true output = %q, want signature-skip log", out)
+	}
+	parser.SetDebug(false)
+	if out := capture(); strings.Contains(out, "Skipping non-reliable signature") {
+		t.Fatalf("debug=false output = %q, want silence", out)
+	}
+
+	// The decodeEventData debug guard must fire only while debug is on.
+	captureEvent := func() string {
+		old := os.Stdout
+		r, w, _ := os.Pipe()
+		os.Stdout = w
+		_ = parser.ParsePacket(buildStringEventPacket(1, "x"))
+		_ = w.Close()
+		os.Stdout = old
+		out, _ := io.ReadAll(r)
+		return string(out)
+	}
+	parser.SetDebug(true)
+	if out := captureEvent(); !strings.Contains(out, "[Photon] Event:") {
+		t.Fatalf("debug=true event output = %q, want Event log", out)
+	}
+	parser.SetDebug(false)
+	if out := captureEvent(); strings.Contains(out, "[Photon] Event:") {
+		t.Fatalf("debug=false event output = %q, want silence", out)
 	}
 }

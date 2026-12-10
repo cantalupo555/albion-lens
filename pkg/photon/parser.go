@@ -5,6 +5,7 @@ package photon
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,7 +49,7 @@ type Parser struct {
 	pendingFragments map[int32]*fragmentedPacket
 	pendingBytes     int64        // Aggregate pendingCost over pendingFragments; fragmentsMu
 	fragmentsMu      sync.RWMutex // Protects pendingFragments and pendingBytes
-	debug            bool
+	debug            atomic.Bool
 	stopCleanup      chan struct{}  // Signal to stop cleanup goroutine
 	closeOnce        sync.Once      // Ensures Close is idempotent
 	wg               sync.WaitGroup // Tracks cleanupLoop goroutine
@@ -135,7 +136,6 @@ func NewParser(handler PhotonHandler) *Parser {
 	p := &Parser{
 		handler:          handler,
 		pendingFragments: make(map[int32]*fragmentedPacket),
-		debug:            false,
 		stopCleanup:      make(chan struct{}),
 		Stats:            NewStats(),
 	}
@@ -153,7 +153,7 @@ func NewParser(handler PhotonHandler) *Parser {
 
 // SetDebug enables or disables debug output
 func (p *Parser) SetDebug(debug bool) {
-	p.debug = debug
+	p.debug.Store(debug)
 }
 
 // Close stops the cleanup goroutine and releases resources.
@@ -207,7 +207,7 @@ func (p *Parser) cleanupExpiredFragments() {
 	// every other fragment path behind fragmentsMu.
 	p.fragmentsMu.Unlock()
 
-	if p.debug {
+	if p.debug.Load() {
 		if clampEntries > 0 {
 			fmt.Printf("  [Photon] Pending fragment bytes underflow clamped: entries=%d charge=%d\n",
 				clampEntries, clampCharge)
@@ -252,7 +252,7 @@ func (p *Parser) ParsePacket(payload []byte) error {
 
 	if isEncrypted {
 		p.Stats.IncrPacketsEncrypted()
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Println("  [Photon] Skipping encrypted packet")
 		}
 		return nil
@@ -263,7 +263,7 @@ func (p *Parser) ParsePacket(payload []byte) error {
 		// Skip CRC field and validate (for now, just skip)
 		// In a full implementation, we'd validate the CRC
 		_ = r.Skip(4)
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Println("  [Photon] Packet has CRC enabled (skipping validation)")
 		}
 	}
@@ -284,7 +284,7 @@ commandLoop:
 	for i := 0; i < int(commandCount); i++ {
 		if r.Remaining() < CommandHeaderLength {
 			malformed = true
-			if p.debug {
+			if p.debug.Load() {
 				fmt.Printf("  [Photon] Command header truncated: remaining=%d, need=%d\n",
 					r.Remaining(), CommandHeaderLength)
 			}
@@ -301,7 +301,7 @@ commandLoop:
 
 		if commandLength < CommandHeaderLength {
 			malformed = true
-			if p.debug {
+			if p.debug.Load() {
 				fmt.Printf("  [Photon] Command length %d is smaller than header %d\n", commandLength, CommandHeaderLength)
 			}
 			break
@@ -310,7 +310,7 @@ commandLoop:
 
 		if r.Remaining() < dataLength {
 			malformed = true
-			if p.debug {
+			if p.debug.Load() {
 				fmt.Printf("  [Photon] Command data truncated: remaining=%d, need=%d\n", r.Remaining(), dataLength)
 			}
 			break
@@ -318,7 +318,7 @@ commandLoop:
 
 		switch commandType {
 		case CommandTypeDisconnect:
-			if p.debug {
+			if p.debug.Load() {
 				fmt.Println("  [Photon] Disconnect command")
 			}
 			// Disconnect is an intentional successful termination: count
@@ -330,7 +330,7 @@ commandLoop:
 			// Four bytes of unreliable sequence precede the reliable body.
 			if dataLength < 4 {
 				malformed = true
-				if p.debug {
+				if p.debug.Load() {
 					fmt.Printf("  [Photon] Unreliable command too short: data=%d\n", dataLength)
 				}
 				break commandLoop
@@ -386,7 +386,8 @@ func (p *Parser) handleSendReliable(data []byte) bool {
 	// unreliable and reassembled fragments because they all reach this entry.
 	signature, _ := r.ReadByte()
 	if signature != 0xF3 {
-		if p.debug {
+		p.Stats.IncrMessagesSignatureRejected()
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Skipping non-reliable signature 0x%02X\n", signature)
 		}
 		return true
@@ -437,7 +438,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 
 	// Validate totalLength to prevent OOM from corrupted packets
 	if totalLength <= 0 || totalLength > 10*1024*1024 {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Fragment totalLength out of range: %d\n", totalLength)
 		}
 		return false
@@ -445,7 +446,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 
 	// Validate we have enough data
 	if r.Remaining() < fragmentLength {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Fragment data exceeds buffer: remaining=%d, fragLen=%d\n", r.Remaining(), fragmentLength)
 		}
 		return false
@@ -457,7 +458,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 	// and cannot complete a message.
 	fragOff := int(fragmentOffset)
 	if fragmentLength == 0 || fragmentOffset >= uint32(totalLength) || fragmentLength > int(totalLength)-fragOff {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Fragment out of bounds: offset=%d length=%d total=%d\n",
 				fragmentOffset, fragmentLength, totalLength)
 		}
@@ -476,7 +477,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		// every other fragment path behind fragmentsMu.
 		existingTotal := frag.totalLength
 		p.fragmentsMu.Unlock()
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Fragment totalLength mismatch: seq=%d existing=%d incoming=%d\n",
 				startSequenceNumber, existingTotal, totalLength)
 		}
@@ -488,7 +489,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		if len(p.pendingFragments) >= maxPendingFragments {
 			pending := len(p.pendingFragments)
 			p.fragmentsMu.Unlock()
-			if p.debug {
+			if p.debug.Load() {
 				fmt.Printf("  [Photon] Fragment pending cap reached: pending=%d limit=%d seq=%d\n",
 					pending, maxPendingFragments, startSequenceNumber)
 			}
@@ -497,7 +498,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		if cost := pendingCost(totalLength); p.pendingBytes+cost > maxPendingFragmentBytes {
 			pendingBytes := p.pendingBytes
 			p.fragmentsMu.Unlock()
-			if p.debug {
+			if p.debug.Load() {
 				fmt.Printf("  [Photon] Fragment pending bytes cap reached: pendingBytes=%d cost=%d limit=%d seq=%d\n",
 					pendingBytes, cost, maxPendingFragmentBytes, startSequenceNumber)
 			}
@@ -521,7 +522,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 
 		p.Stats.IncrFragmentsCompleted()
 
-		if p.debug {
+		if p.debug.Load() {
 			if clampedCharge != 0 {
 				fmt.Printf("  [Photon] Pending fragment bytes underflow clamped: charge=%d totalLength=%d\n",
 					clampedCharge, frag.totalLength)
@@ -565,7 +566,7 @@ func (p *Parser) releaseParameters(buf *Parameters) {
 	// Check the cap before clearing: an oversized buffer is dropped, so the
 	// expensive clear would buy nothing. It is left to the GC.
 	if cap(*buf) > maxPooledParameters {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Dropping oversized pooled parameter buffer: cap=%d (limit %d)\n",
 				cap(*buf), maxPooledParameters)
 		}
@@ -590,7 +591,7 @@ func (p *Parser) decodeOperationRequest(r *BufferReader) bool {
 	operationCode, _ := r.ReadByte()
 	parameters, err := p.decodeParameters(r)
 	if err != nil {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Skipping malformed request params (code=%d): %v\n", operationCode, err)
 		}
 		return false
@@ -599,7 +600,7 @@ func (p *Parser) decodeOperationRequest(r *BufferReader) bool {
 
 	p.Stats.IncrRequestsDecoded()
 
-	if p.debug {
+	if p.debug.Load() {
 		fmt.Printf("  [Photon] Request: code=%d, params=%d\n", operationCode, parameters.Len())
 	}
 
@@ -630,7 +631,7 @@ func (p *Parser) decodeOperationResponse(r *BufferReader) bool {
 
 	parameters, err := p.decodeParameters(r)
 	if err != nil {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Skipping malformed response params (code=%d): %v\n", operationCode, err)
 		}
 		return false
@@ -639,7 +640,7 @@ func (p *Parser) decodeOperationResponse(r *BufferReader) bool {
 
 	p.Stats.IncrResponsesDecoded()
 
-	if p.debug {
+	if p.debug.Load() {
 		fmt.Printf("  [Photon] Response: code=%d, return=%d, params=%d\n", operationCode, returnCode, parameters.Len())
 	}
 
@@ -658,7 +659,7 @@ func (p *Parser) decodeEventData(r *BufferReader) bool {
 	eventCode, _ := r.ReadByte()
 	parameters, err := p.decodeParameters(r)
 	if err != nil {
-		if p.debug {
+		if p.debug.Load() {
 			fmt.Printf("  [Photon] Skipping malformed event params (code=%d): %v\n", eventCode, err)
 		}
 		return false
@@ -667,7 +668,7 @@ func (p *Parser) decodeEventData(r *BufferReader) bool {
 
 	p.Stats.IncrEventsDecoded()
 
-	if p.debug {
+	if p.debug.Load() {
 		fmt.Printf("  [Photon] Event: code=%d, params=%d\n", eventCode, parameters.Len())
 	}
 

@@ -26,11 +26,11 @@ func TestNewAlbionHandler(t *testing.T) {
 		t.Error("discoveredEvents map not initialized")
 	}
 
-	if handler.debug != false {
+	if handler.debug.Load() != false {
 		t.Error("debug should default to false")
 	}
 
-	if handler.discovery != false {
+	if handler.discovery.Load() != false {
 		t.Error("discovery should default to false")
 	}
 }
@@ -40,12 +40,12 @@ func TestSetDebug(t *testing.T) {
 	handler := NewAlbionHandler()
 
 	handler.SetDebug(true)
-	if handler.debug != true {
+	if handler.debug.Load() != true {
 		t.Error("SetDebug(true) failed")
 	}
 
 	handler.SetDebug(false)
-	if handler.debug != false {
+	if handler.debug.Load() != false {
 		t.Error("SetDebug(false) failed")
 	}
 }
@@ -55,12 +55,12 @@ func TestSetDiscoveryMode(t *testing.T) {
 	handler := NewAlbionHandler()
 
 	handler.SetDiscoveryMode(true)
-	if handler.discovery != true {
+	if handler.discovery.Load() != true {
 		t.Error("SetDiscoveryMode(true) failed")
 	}
 
 	handler.SetDiscoveryMode(false)
-	if handler.discovery != false {
+	if handler.discovery.Load() != false {
 		t.Error("SetDiscoveryMode(false) failed")
 	}
 }
@@ -470,6 +470,77 @@ func TestDiscoveryModeTracking(t *testing.T) {
 	}
 }
 
+// TestDiscoveryRetainsFirstSample verifies that discovery keeps the first
+// occurrence's sample data and param types when the same event recurs with
+// different values, while still recording newly appearing params.
+func TestDiscoveryRetainsFirstSample(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	assertRetained := func(stage string) {
+		t.Helper()
+		event := handler.GetDiscoveredEvents()[52]
+		if event == nil {
+			t.Fatal("event code 52 not found in discovered events")
+		}
+		if got := event.SampleData[1]; got != int32(100) {
+			t.Errorf("%s: SampleData[1] = %#v, want first value int32(100) retained", stage, got)
+		}
+		if got := event.ParamTypes[1]; got != "int32" {
+			t.Errorf("%s: ParamTypes[1] = %q, want first type int32 retained", stage, got)
+		}
+		if got := event.SampleData[2]; got != "test" {
+			t.Errorf("%s: SampleData[2] = %#v, want first value test retained", stage, got)
+		}
+		if got := event.ParamTypes[2]; got != "string" {
+			t.Errorf("%s: ParamTypes[2] = %q, want first type string retained", stage, got)
+		}
+	}
+
+	// Ordered Parameters (not MapParams) so key iteration is deterministic:
+	// existing keys 1,2 are visited before new key 3 on recurrence.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0xC8, 0x01}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x04, 't', 'e', 's', 't'}},
+	})
+	assertRetained("after first event")
+
+	// Differing types for existing params plus a new param: types and
+	// samples for params 1-2 stay at their first occurrence, param 3 is
+	// recorded now. Asserting here (before the same-type third event)
+	// pins ParamTypes retention against overwrite-on-recurrence.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x05, 'o', 't', 'h', 'e', 'r'}},
+		{ID: 2, Kind: photon.P18CompressedInt, Blob: []byte{0xCE, 0x0F}},
+		{ID: 3, Kind: photon.P18Boolean, Blob: []byte{0x01}},
+	})
+	assertRetained("after differing-type recurrence")
+	event := handler.GetDiscoveredEvents()[52]
+	if got := event.ParamTypes[3]; got != "bool" {
+		t.Errorf("after differing-type recurrence: ParamTypes[3] = %q, want bool recorded", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("after differing-type recurrence: SampleData[3] = %#v, want newly appearing param recorded", got)
+	}
+
+	// Same types as the first event, different values: still retained.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0x90, 0x03}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x06, 'o', 't', 'h', 'e', 'r', '2'}},
+	})
+	assertRetained("after same-type recurrence")
+	event = handler.GetDiscoveredEvents()[52]
+	if event.Count != 3 {
+		t.Errorf("Count = %d, want 3", event.Count)
+	}
+	if got := event.ParamTypes[3]; got != "bool" {
+		t.Errorf("after same-type recurrence: ParamTypes[3] = %q, want bool retained", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("after same-type recurrence: SampleData[3] = %#v, want recorded param retained", got)
+	}
+}
+
 // TestDiscoveryModeNilParamsCounts tests that discovery still counts an event
 // when the caller passes nil params, as exported frontends and tests can do.
 func TestDiscoveryModeNilParamsCounts(t *testing.T) {
@@ -485,6 +556,9 @@ func TestDiscoveryModeNilParamsCounts(t *testing.T) {
 	}
 	if event.Count != 1 {
 		t.Errorf("expected count 1 with nil params, got %d", event.Count)
+	}
+	if event.LastSeen.IsZero() {
+		t.Error("LastSeen not updated for nil params")
 	}
 	if len(event.SampleData) != 0 {
 		t.Errorf("expected no sample data with nil params, got %v", event.SampleData)
@@ -1435,6 +1509,9 @@ func TestDebugNotifySuppressedWhenDebugOff(t *testing.T) {
 		2: "Hero",
 	})
 	handler.OnEvent(byte(events.EventKilledPlayer), photon.MapParams{})
+	// Unknown (unhandled) codes take the default-branch debug
+	// notification, guarded by the same debug flag.
+	handler.OnEvent(200, photon.MapParams{1: int32(1)})
 
 	if debugCount != 0 {
 		t.Errorf("expected no debug events when debug off, got %d", debugCount)
@@ -1544,6 +1621,94 @@ func TestGetFloatPair(t *testing.T) {
 	// Missing key
 	if _, _, ok := getFloatPair(photon.MapParams{}, 1); ok {
 		t.Error("expected ok=false for missing key")
+	}
+}
+
+// TestParamHelpersNilParams verifies the untyped-nil guard in every typed
+// parameter helper, not only the typed-nil MapParams path.
+func TestParamHelpersNilParams(t *testing.T) {
+	if got := getInt64(nil, 1); got != 0 {
+		t.Errorf("getInt64(nil) = %d, want 0", got)
+	}
+	if got := getInt32(nil, 1); got != 0 {
+		t.Errorf("getInt32(nil) = %d, want 0", got)
+	}
+	if got := getString(nil, 1); got != "" {
+		t.Errorf("getString(nil) = %q, want empty", got)
+	}
+	if got := getBool(nil, 1); got != false {
+		t.Errorf("getBool(nil) = %v, want false", got)
+	}
+	if x, y, ok := getFloatPair(nil, 1); ok || x != 0 || y != 0 {
+		t.Errorf("getFloatPair(nil) = (%v, %v, %v), want (0, 0, false)", x, y, ok)
+	}
+}
+
+// TestDumpParamsNil verifies that debug parameter rendering handles nil.
+func TestDumpParamsNil(t *testing.T) {
+	if got := dumpParams(nil); got != "{}" {
+		t.Fatalf("dumpParams(nil) = %q, want {}", got)
+	}
+}
+
+// orderedParams returns keys in a fixed unsorted order so dumpParams' sort is
+// observable regardless of map iteration order.
+type orderedParams struct {
+	keys   []byte
+	values map[byte]any
+}
+
+func (p orderedParams) Len() int     { return len(p.keys) }
+func (p orderedParams) Keys() []byte { return append([]byte(nil), p.keys...) }
+func (p orderedParams) GetAny(key byte) (any, bool) {
+	v, ok := p.values[key]
+	return v, ok
+}
+func (p orderedParams) Range(fn func(id byte, value any)) {
+	for _, k := range p.keys {
+		fn(k, p.values[k])
+	}
+}
+
+// TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
+func TestDumpParamsNonNil(t *testing.T) {
+	params := orderedParams{
+		keys: []byte{2, 1, 3, 4, 5},
+		values: map[byte]any{
+			1: "a",
+			2: "b",
+			3: strings.Repeat("x", 50),
+			4: strings.Repeat("y", 40),
+			5: strings.Repeat("z", 41),
+		},
+	}
+	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + " [5]=" + strings.Repeat("z", 37) + "...}"
+	if got := dumpParams(params); got != want {
+		t.Fatalf("dumpParams() = %q, want %q", got, want)
+	}
+}
+
+// TestDumpParamsDuplicateKeys verifies that duplicate parameter IDs render
+// once with the last value, matching the old map decoder's overwrite
+// semantics instead of repeating the last value per occurrence.
+func TestDumpParamsDuplicateKeys(t *testing.T) {
+	params := photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
+}
+
+// TestHandleUpdateFameNilParams verifies that a nil parameter table is a
+// no-op instead of a panic.
+func TestHandleUpdateFameNilParams(t *testing.T) {
+	h := NewAlbionHandler()
+	h.handleUpdateFame(nil)
+	if got := h.totalFame.Load(); got != 0 {
+		t.Fatalf("totalFame = %d, want 0 after nil params", got)
 	}
 }
 
@@ -2479,91 +2644,6 @@ func TestDiscoverySampleDataDoesNotAliasPacket(t *testing.T) {
 	}
 }
 
-// TestParamHelpersNilParams verifies the untyped-nil guard in every typed
-// parameter helper, not only the typed-nil MapParams path.
-func TestParamHelpersNilParams(t *testing.T) {
-	if got := getInt64(nil, 1); got != 0 {
-		t.Errorf("getInt64(nil) = %d, want 0", got)
-	}
-	if got := getInt32(nil, 1); got != 0 {
-		t.Errorf("getInt32(nil) = %d, want 0", got)
-	}
-	if got := getString(nil, 1); got != "" {
-		t.Errorf("getString(nil) = %q, want empty", got)
-	}
-	if got := getBool(nil, 1); got != false {
-		t.Errorf("getBool(nil) = %v, want false", got)
-	}
-	if x, y, ok := getFloatPair(nil, 1); ok || x != 0 || y != 0 {
-		t.Errorf("getFloatPair(nil) = (%v, %v, %v), want (0, 0, false)", x, y, ok)
-	}
-}
-
-// TestDumpParamsNil verifies that debug parameter rendering handles nil.
-func TestDumpParamsNil(t *testing.T) {
-	if got := dumpParams(nil); got != "{}" {
-		t.Fatalf("dumpParams(nil) = %q, want {}", got)
-	}
-}
-
-// orderedParams returns keys in a fixed unsorted order so dumpParams' sort is
-// observable regardless of map iteration order.
-type orderedParams struct {
-	keys   []byte
-	values map[byte]any
-}
-
-func (p orderedParams) Len() int     { return len(p.keys) }
-func (p orderedParams) Keys() []byte { return append([]byte(nil), p.keys...) }
-func (p orderedParams) GetAny(key byte) (any, bool) {
-	v, ok := p.values[key]
-	return v, ok
-}
-
-// TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
-func TestDumpParamsNonNil(t *testing.T) {
-	params := orderedParams{
-		keys: []byte{2, 1, 3, 4, 5},
-		values: map[byte]any{
-			1: "a",
-			2: "b",
-			3: strings.Repeat("x", 50),
-			4: strings.Repeat("y", 40),
-			5: strings.Repeat("z", 41),
-		},
-	}
-	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + " [5]=" + strings.Repeat("z", 37) + "...}"
-	if got := dumpParams(params); got != want {
-		t.Fatalf("dumpParams() = %q, want %q", got, want)
-	}
-}
-
-// TestDumpParamsDuplicateKeys verifies that duplicate parameter IDs render
-// once with the last value, matching the old map decoder's overwrite
-// semantics instead of repeating the last value per occurrence.
-func TestDumpParamsDuplicateKeys(t *testing.T) {
-	params := photon.Parameters{
-		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
-		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
-		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
-	}
-	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
-		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
-	}
-
-	// Non-adjacent duplicate of a non-first key: after sorting, keys are
-	// [1 2 2], so dedupe must skip only the second 2 (keeping its last
-	// value) and still render key 1 once.
-	params = photon.Parameters{
-		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
-		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
-		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
-	}
-	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
-		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
-	}
-}
-
 func TestNilParamsEntryPointsNoPanic(t *testing.T) {
 	handler := NewAlbionHandler()
 
@@ -2574,77 +2654,6 @@ func TestNilParamsEntryPointsNoPanic(t *testing.T) {
 	handler.handleUpdateFame(nil)
 	handler.handleUpdateReSpecPoints(nil)
 	handler.handleNewMob(nil)
-}
-
-// TestDiscoveryRetainsFirstSample verifies that discovery keeps the first
-// occurrence's sample data and param types when the same event recurs with
-// different values, while still recording newly appearing params.
-func TestDiscoveryRetainsFirstSample(t *testing.T) {
-	handler := NewAlbionHandler()
-	handler.SetDiscoveryMode(true)
-
-	assertRetained := func(stage string) {
-		t.Helper()
-		event := handler.GetDiscoveredEvents()[52]
-		if event == nil {
-			t.Fatal("event code 52 not found in discovered events")
-		}
-		if got := event.SampleData[1]; got != int32(100) {
-			t.Errorf("%s: SampleData[1] = %#v, want first value int32(100) retained", stage, got)
-		}
-		if got := event.ParamTypes[1]; got != "int32" {
-			t.Errorf("%s: ParamTypes[1] = %q, want first type int32 retained", stage, got)
-		}
-		if got := event.SampleData[2]; got != "test" {
-			t.Errorf("%s: SampleData[2] = %#v, want first value test retained", stage, got)
-		}
-		if got := event.ParamTypes[2]; got != "string" {
-			t.Errorf("%s: ParamTypes[2] = %q, want first type string retained", stage, got)
-		}
-	}
-
-	// Ordered Parameters (not MapParams) so key iteration is deterministic:
-	// existing keys 1,2 are visited before new key 3 on recurrence.
-	handler.OnEvent(52, photon.Parameters{
-		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0xC8, 0x01}},
-		{ID: 2, Kind: photon.P18String, Blob: []byte{0x04, 't', 'e', 's', 't'}},
-	})
-	assertRetained("after first event")
-
-	// Differing types for existing params plus a new param: types and
-	// samples for params 1-2 stay at their first occurrence, param 3 is
-	// recorded now. Asserting here (before the same-type third event)
-	// pins ParamTypes retention against overwrite-on-recurrence.
-	handler.OnEvent(52, photon.Parameters{
-		{ID: 1, Kind: photon.P18String, Blob: []byte{0x05, 'o', 't', 'h', 'e', 'r'}},
-		{ID: 2, Kind: photon.P18CompressedInt, Blob: []byte{0xCE, 0x0F}},
-		{ID: 3, Kind: photon.P18Boolean, Blob: []byte{0x01}},
-	})
-	assertRetained("after differing-type recurrence")
-	event := handler.GetDiscoveredEvents()[52]
-	if got := event.ParamTypes[3]; got != "bool" {
-		t.Errorf("after differing-type recurrence: ParamTypes[3] = %q, want bool recorded", got)
-	}
-	if got := event.SampleData[3]; got != true {
-		t.Errorf("after differing-type recurrence: SampleData[3] = %#v, want newly appearing param recorded", got)
-	}
-
-	// Same types as the first event, different values: still retained.
-	handler.OnEvent(52, photon.Parameters{
-		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0x90, 0x03}},
-		{ID: 2, Kind: photon.P18String, Blob: []byte{0x06, 'o', 't', 'h', 'e', 'r', '2'}},
-	})
-	assertRetained("after same-type recurrence")
-	event = handler.GetDiscoveredEvents()[52]
-	if event.Count != 3 {
-		t.Errorf("Count = %d, want 3", event.Count)
-	}
-	if got := event.ParamTypes[3]; got != "bool" {
-		t.Errorf("after same-type recurrence: ParamTypes[3] = %q, want bool retained", got)
-	}
-	if got := event.SampleData[3]; got != true {
-		t.Errorf("after same-type recurrence: SampleData[3] = %#v, want recorded param retained", got)
-	}
 }
 
 // TestDiscoveryResolvesParamEventCode pins discovery keying on the resolved
@@ -2671,5 +2680,373 @@ func TestDiscoveryResolvesParamEventCode(t *testing.T) {
 	}
 	if _, ok := discovered[0]; ok {
 		t.Fatal("header code 0 tracked instead of the resolved code")
+	}
+}
+
+// countingParams wraps Parameters and records how handlers read it, so
+// tests can prove dumpParams uses a single Range pass and never GetAny.
+type countingParams struct {
+	inner       photon.Parameters
+	rangeCalls  int
+	keysCalls   int
+	getAnyCalls int
+	getAnyKeys  []byte
+}
+
+func (c *countingParams) Len() int { return c.inner.Len() }
+func (c *countingParams) Keys() []byte {
+	c.keysCalls++
+	return c.inner.Keys()
+}
+func (c *countingParams) GetAny(key byte) (any, bool) {
+	c.getAnyCalls++
+	c.getAnyKeys = append(c.getAnyKeys, key)
+	return c.inner.GetAny(key)
+}
+func (c *countingParams) Range(fn func(id byte, value any)) {
+	c.rangeCalls++
+	c.inner.Range(fn)
+}
+
+func TestDumpParamsUsesRangeOnce(t *testing.T) {
+	params := &countingParams{inner: photon.Parameters{
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
+	if params.rangeCalls != 1 {
+		t.Fatalf("Range calls = %d, want 1", params.rangeCalls)
+	}
+	if params.getAnyCalls != 0 {
+		t.Fatalf("GetAny calls = %d, want 0 (single-pass Range)", params.getAnyCalls)
+	}
+}
+
+// TestDiscoverySamplesCappedAtLimit pins the sampled-parameter cap: a wide
+// first event stores at most maxSampledParams samples for its code.
+func TestDiscoverySamplesCappedAtLimit(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	params := make(photon.MapParams, 100)
+	for i := 0; i < 100; i++ {
+		params[byte(i)] = int32(i)
+	}
+	handler.OnEvent(50, params)
+
+	event := handler.GetDiscoveredEvents()[50]
+	if event == nil {
+		t.Fatal("event code 50 not discovered")
+	}
+	if got := len(event.ParamTypes); got != 64 {
+		t.Fatalf("sampled ParamTypes = %d, want literal cap 64", got)
+	}
+	if got := len(event.SampleData); got != 64 {
+		t.Fatalf("sampled SampleData = %d, want literal cap 64", got)
+	}
+
+	// The cap is cumulative per event code: a second wide event with
+	// disjoint keys must not store another batch beyond the cap.
+	more := make(photon.MapParams, 100)
+	for i := 100; i < 200; i++ {
+		more[byte(i)] = int32(i)
+	}
+	handler.OnEvent(50, more)
+	event = handler.GetDiscoveredEvents()[50]
+	if got := len(event.ParamTypes); got != 64 {
+		t.Fatalf("after second wide event, sampled ParamTypes = %d, want cumulative literal cap 64", got)
+	}
+
+	// Once the cap is full, a further wide event must early-out without
+	// decoding anything beyond the ParamEventCode resolution lookup.
+	inner := make(photon.Parameters, 0, 100)
+	for i := 100; i < 200; i++ {
+		inner = append(inner, photon.Parameter{ID: byte(i), Kind: photon.P18String, Blob: []byte{0x01, 'v'}})
+	}
+	counting := &countingParams{inner: inner}
+	handler.OnEvent(50, counting)
+	if counting.rangeCalls != 0 {
+		t.Fatalf("capped event Range calls = %d, want 0 (early-out)", counting.rangeCalls)
+	}
+	if counting.keysCalls != 0 {
+		t.Fatalf("capped event Keys calls = %d, want 0 (cap check precedes pre-filter)", counting.keysCalls)
+	}
+	if counting.getAnyCalls != 1 {
+		t.Fatalf("capped event GetAny calls = %d, want 1 (resolution only)", counting.getAnyCalls)
+	}
+	if got := len(handler.GetDiscoveredEvents()[50].ParamTypes); got != 64 {
+		t.Fatalf("after capped event, sampled ParamTypes = %d, want literal cap 64", got)
+	}
+	// Counting continues under the cap: all three events are counted even
+	// though the third stored nothing new.
+	if got := handler.GetDiscoveredEvents()[50].Count; got != 3 {
+		t.Fatalf("after capped events, Count = %d, want 3", got)
+	}
+}
+
+// TestDiscoveryDecodesOnlyUnknownParams pins the Keys pre-filter in
+// trackDiscoveredEvent: unknown IDs are collected without decoding, only
+// unknowns are decoded via GetAny (once each, last duplicate wins), and a
+// recurrence with only known IDs decodes nothing beyond the resolution
+// lookup.
+func TestDiscoveryDecodesOnlyUnknownParams(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	params := &countingParams{inner: photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}}
+	handler.OnEvent(50, params)
+
+	if params.rangeCalls != 0 {
+		t.Fatalf("Range calls = %d, want 0 (Keys pre-filter path)", params.rangeCalls)
+	}
+	if params.keysCalls != 1 {
+		t.Fatalf("Keys calls = %d, want 1 (single pre-filter pass)", params.keysCalls)
+	}
+	// 1 ParamEventCode resolution lookup + 1 decode per unknown ID {1,2}.
+	if params.getAnyCalls != 3 {
+		t.Fatalf("GetAny calls = %d, want 3 (resolution + 2 unknown IDs)", params.getAnyCalls)
+	}
+	event := handler.GetDiscoveredEvents()[50]
+	if event == nil || len(event.ParamTypes) != 2 {
+		t.Fatalf("discovered event = %+v, want 2 sampled params", event)
+	}
+	// Duplicate ID within one event: candidates keep the last value,
+	// matching GetAny last-match semantics.
+	if got := event.SampleData[1]; got != "c" {
+		t.Fatalf("SampleData[1] = %v, want last duplicate \"c\"", got)
+	}
+
+	// Second event with only known IDs: pre-filter finds no unknowns, so
+	// nothing is decoded beyond the resolution lookup.
+	params.getAnyCalls = 0
+	params.rangeCalls = 0
+	params.keysCalls = 0
+	handler.OnEvent(50, params)
+	if params.rangeCalls != 0 {
+		t.Fatalf("second event Range calls = %d, want 0", params.rangeCalls)
+	}
+	if params.keysCalls != 1 {
+		t.Fatalf("second event Keys calls = %d, want 1 (pre-filter still runs below cap)", params.keysCalls)
+	}
+	if params.getAnyCalls != 1 {
+		t.Fatalf("second event GetAny calls = %d, want 1 (resolution only)", params.getAnyCalls)
+	}
+
+	// Present-null values are stored as candidates (ok=true, val=nil), so
+	// they are sampled once instead of being re-decoded every recurrence.
+	nullParams := &countingParams{inner: photon.Parameters{
+		{ID: 3, Kind: photon.P18Null},
+	}}
+	handler.OnEvent(51, nullParams)
+	nullEvent := handler.GetDiscoveredEvents()[51]
+	if nullEvent == nil {
+		t.Fatal("event code 51 not discovered")
+	}
+	if got := nullEvent.ParamTypes[3]; got != "<nil>" {
+		t.Fatalf("ParamTypes[3] = %q, want %q for present-null param", got, "<nil>")
+	}
+	if v, ok := nullEvent.SampleData[3]; !ok || v != nil {
+		t.Fatalf("SampleData[3] = %v, %v; want nil, true", v, ok)
+	}
+
+	// Recurrence of the present-null param: it is part of the known set
+	// now, so the pre-filter finds no unknowns and nothing is decoded
+	// beyond the resolution lookup.
+	nullParams.getAnyCalls = 0
+	nullParams.keysCalls = 0
+	nullParams.rangeCalls = 0
+	handler.OnEvent(51, nullParams)
+	if nullParams.keysCalls != 1 {
+		t.Fatalf("null recurrence Keys calls = %d, want 1 (pre-filter still runs below cap)", nullParams.keysCalls)
+	}
+	if nullParams.getAnyCalls != 1 {
+		t.Fatalf("null recurrence GetAny calls = %d, want 1 (resolution only, null not re-decoded)", nullParams.getAnyCalls)
+	}
+	if nullParams.rangeCalls != 0 {
+		t.Fatalf("null recurrence Range calls = %d, want 0", nullParams.rangeCalls)
+	}
+}
+
+// TestAlbionHandlerSetDebugConcurrentWithOnEvent toggles debug/discovery
+// while events are handled on other goroutines; run with -race it catches
+// unsynchronized access to the handler flags (issue #128).
+func TestAlbionHandlerSetDebugConcurrentWithOnEvent(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				handler.OnEvent(50, photon.MapParams{1: int32(7)})
+			}
+		}()
+	}
+	for i := 0; i < 200; i++ {
+		handler.SetDebug(i%2 == 0)
+		handler.SetDiscoveryMode(i%2 == 0)
+	}
+	wg.Wait()
+
+	handler.SetDiscoveryMode(true)
+	handler.OnEvent(50, photon.MapParams{1: int32(7)})
+	if len(handler.GetDiscoveredEvents()) == 0 {
+		t.Fatal("no events discovered after concurrent toggling")
+	}
+}
+
+// TestDiscoveryOffDoesNotTrack pins the discovery guard: with discovery
+// disabled, OnEvent must not record anything.
+func TestDiscoveryOffDoesNotTrack(t *testing.T) {
+	handler := NewAlbionHandler()
+	// discovery is off by default
+
+	handler.OnEvent(50, photon.MapParams{1: int32(7)})
+
+	if got := len(handler.GetDiscoveredEvents()); got != 0 {
+		t.Fatalf("discovered events = %d, want 0 with discovery off", got)
+	}
+}
+
+// barrierParams blocks GetAny for its ID until released, letting a test
+// hold two concurrent trackDiscoveredEvent calls between their candidate
+// collection and the store lock.
+type barrierParams struct {
+	id      byte
+	val     any
+	entered chan struct{}
+	release chan struct{}
+	relOnce sync.Once
+}
+
+func (b *barrierParams) releaseOnce() { b.relOnce.Do(func() { close(b.release) }) }
+
+func (b *barrierParams) Len() int     { return 1 }
+func (b *barrierParams) Keys() []byte { return []byte{b.id} }
+func (b *barrierParams) GetAny(key byte) (any, bool) {
+	if key != b.id {
+		return nil, false
+	}
+	b.entered <- struct{}{}
+	<-b.release
+	return b.val, true
+}
+func (b *barrierParams) Range(fn func(id byte, value any)) { fn(b.id, b.val) }
+
+// TestDiscoveryConcurrentFirstSampleWins pins the phase-3 recheck: when two
+// concurrent first events race to store the same new parameter, the first
+// sample stored wins and the loser does not overwrite it. Both writers are
+// held at the barrier after snapshotting the empty known set; releasing
+// them in order makes the store order deterministic, and completion is
+// synchronized via the done channels (no polling).
+func TestDiscoveryConcurrentFirstSampleWins(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	a := &barrierParams{id: 1, val: "a", entered: make(chan struct{}, 1), release: make(chan struct{})}
+	b := &barrierParams{id: 1, val: "b", entered: make(chan struct{}, 1), release: make(chan struct{})}
+	defer a.releaseOnce()
+	defer b.releaseOnce()
+
+	waitEntered := func(name string, ch <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("writer %s never reached the barrier", name)
+		}
+	}
+	waitDone := func(name string, ch <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("writer %s never completed", name)
+		}
+	}
+
+	doneA := make(chan struct{}, 1)
+	doneB := make(chan struct{}, 1)
+	go func() { handler.OnEvent(50, a); doneA <- struct{}{} }()
+	waitEntered("a", a.entered)
+	go func() { handler.OnEvent(50, b); doneB <- struct{}{} }()
+	waitEntered("b", b.entered)
+
+	a.releaseOnce()
+	waitDone("a", doneA)
+	b.releaseOnce()
+	waitDone("b", doneB)
+
+	event := handler.GetDiscoveredEvents()[50]
+	if event == nil || event.SampleData[1] != "a" {
+		t.Fatalf("SampleData[1] = %v, want first-stored \"a\"", event.SampleData[1])
+	}
+}
+
+// TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys pins the deferred
+// item reads on the silver path: only keys 1, 2, 3 and the int64 key 5 are
+// decoded (after the ParamEventCode resolution lookup), never key 4.
+func TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetLocalPlayer("Player1")
+
+	var receivedData *SilverEventData
+	handler.SetEventCallback(func(eventType, message string, data interface{}) {
+		if eventType == "silver" {
+			receivedData = data.(*SilverEventData)
+		}
+	})
+
+	params := &countingParams{inner: photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x07, 'M', 'o', 'n', 's', 't', 'e', 'r'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x07, 'P', 'l', 'a', 'y', 'e', 'r', '1'}},
+		{ID: 3, Kind: photon.P18Boolean, Blob: []byte{0x01}},
+		{ID: 4, Kind: photon.P18CompressedInt, Blob: []byte{0x00}},
+		{ID: 5, Kind: photon.P18CompressedLong, Blob: []byte{0x80, 0xC2, 0xD7, 0x2F}},
+		{ID: events.ParamEventCode, Kind: photon.P18CompressedInt, Blob: []byte{0xAA, 0x04}},
+	}}
+	handler.OnEvent(0, params)
+
+	if receivedData == nil || receivedData.Amount != 5000 {
+		t.Fatalf("silver callback = %+v, want amount 5000", receivedData)
+	}
+	wantKeys := []byte{events.ParamEventCode, 1, 2, 3, 5}
+	if len(params.getAnyKeys) != len(wantKeys) {
+		t.Fatalf("GetAny keys = %v, want %v (resolution + silver keys only)", params.getAnyKeys, wantKeys)
+	}
+	for i := range wantKeys {
+		if params.getAnyKeys[i] != wantKeys[i] {
+			t.Fatalf("GetAny keys = %v, want %v (resolution + silver keys only)", params.getAnyKeys, wantKeys)
+		}
+	}
+}
+
+// TestDebugNotifyOnUnknownCodeWhenDebugOn pins the default-branch debug
+// emission: with debug enabled, an unhandled code emits exactly one debug
+// callback.
+func TestDebugNotifyOnUnknownCodeWhenDebugOn(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDebug(true)
+
+	debugCount := 0
+	handler.SetEventCallback(func(eventType, message string, data interface{}) {
+		if eventType == "debug" {
+			debugCount++
+		}
+	})
+
+	handler.OnEvent(200, photon.MapParams{1: int32(1)})
+
+	if debugCount != 1 {
+		t.Fatalf("debug callbacks = %d, want 1 for unknown code with debug on", debugCount)
 	}
 }

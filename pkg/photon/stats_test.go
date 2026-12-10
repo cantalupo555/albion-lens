@@ -174,6 +174,7 @@ func TestStatsReset(t *testing.T) {
 	stats.IncrPacketsReceived()
 	stats.IncrPacketsReceived()
 	stats.IncrEventsDecoded()
+	stats.IncrMessagesSignatureRejected()
 	stats.AddBytesReceived(1000)
 
 	// Set buffer metrics
@@ -185,6 +186,9 @@ func TestStatsReset(t *testing.T) {
 	// Verify they're set
 	if stats.GetPacketsReceived() != 2 {
 		t.Errorf("Expected PacketsReceived=2, got %d", stats.GetPacketsReceived())
+	}
+	if stats.GetMessagesSignatureRejected() != 1 {
+		t.Errorf("Expected MessagesSignatureRejected=1, got %d", stats.GetMessagesSignatureRejected())
 	}
 	if stats.GetBufferPeakDisplay() != 200 {
 		t.Errorf("Expected BufferPeakDisplay=200, got %d", stats.GetBufferPeakDisplay())
@@ -202,6 +206,9 @@ func TestStatsReset(t *testing.T) {
 	}
 	if stats.GetEventsDecoded() != 0 {
 		t.Errorf("After reset, expected EventsDecoded=0, got %d", stats.GetEventsDecoded())
+	}
+	if stats.GetMessagesSignatureRejected() != 0 {
+		t.Errorf("After reset, expected MessagesSignatureRejected=0, got %d", stats.GetMessagesSignatureRejected())
 	}
 	if stats.GetBytesReceived() != 0 {
 		t.Errorf("After reset, expected BytesReceived=0, got %d", stats.GetBytesReceived())

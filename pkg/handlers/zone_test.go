@@ -153,6 +153,29 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		}
 	})
 
+	t.Run("dungeon info present but null", func(t *testing.T) {
+		// Presence-only semantics: param 3 decoded to nil (P18Null) still
+		// reports HasDungeonInfo, matching the former GetAny present-null
+		// (ok=true) semantics; zone.go now checks presence via hasParam.
+		info := parseChangeClusterResponse(photon.Parameters{
+			{ID: 0, Kind: photon.P18String, Blob: append([]byte{0x16}, "@RANDOMDUNGEON@dungeon"...)},
+			{ID: 3, Kind: photon.P18Null},
+		})
+		if !info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=true for present-but-null param 3")
+		}
+	})
+
+	t.Run("dungeon info present but empty", func(t *testing.T) {
+		info := parseChangeClusterResponse(photon.MapParams{
+			0: "@RANDOMDUNGEON@dungeon-guid",
+			3: []byte{},
+		})
+		if !info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=true for present-but-empty param 3")
+		}
+	})
+
 	t.Run("hideout with main cluster index", func(t *testing.T) {
 		info := parseChangeClusterResponse(photon.MapParams{
 			0: "@HIDEOUT@4001@hideout-guid",
@@ -175,6 +198,9 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		if info.ClusterIndex != "4000" {
 			t.Errorf("expected ClusterIndex '4000', got %q", info.ClusterIndex)
 		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false without param 3")
+		}
 	})
 
 	t.Run("empty params", func(t *testing.T) {
@@ -182,12 +208,18 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		if info.MapType != MapTypeUnknown {
 			t.Errorf("expected MapTypeUnknown for empty params, got %v", info.MapType)
 		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false for empty params")
+		}
 	})
 
 	t.Run("nil params", func(t *testing.T) {
 		info := parseChangeClusterResponse(nil)
 		if info.MapType != MapTypeUnknown {
 			t.Errorf("expected MapTypeUnknown for nil params, got %v", info.MapType)
+		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false for nil params")
 		}
 	})
 
@@ -450,6 +482,24 @@ func TestResolveOperationCode(t *testing.T) {
 			want:       41,
 		},
 		{
+			name:       "param 253 overrides header (int32)",
+			headerCode: 99,
+			params:     photon.MapParams{253: int32(41)},
+			want:       41,
+		},
+		{
+			name:       "param 253 overrides header (int64)",
+			headerCode: 99,
+			params:     photon.MapParams{253: int64(41)},
+			want:       41,
+		},
+		{
+			name:       "param 253 overrides header (int)",
+			headerCode: 99,
+			params:     photon.MapParams{253: int(41)},
+			want:       41,
+		},
+		{
 			name:       "fallback to header when param 253 absent",
 			headerCode: 2,
 			params:     photon.MapParams{0: "data"},
@@ -616,5 +666,47 @@ func TestClusterChangeCallbackClears(t *testing.T) {
 	})
 	if calls != 0 {
 		t.Errorf("callback fired after being cleared: %d calls", calls)
+	}
+}
+
+func TestHasParamPresenceSemantics(t *testing.T) {
+	params := photon.Parameters{
+		{ID: 3, Kind: photon.P18Null},
+		{ID: 5, Kind: photon.P18Byte, Blob: []byte{0x07}},
+	}
+	if !hasParam(params, 3) {
+		t.Error("Parameters: present-null param 3 not detected")
+	}
+	if !hasParam(&params, 5) {
+		t.Error("*Parameters: present param 5 not detected")
+	}
+	if hasParam(params, 9) {
+		t.Error("Parameters: missing param 9 reported present")
+	}
+	// Exact equality: IDs 3 and 5 are present, but 4 (between them) is not.
+	if hasParam(params, 4) {
+		t.Error("Parameters: absent param 4 reported present (exact ID match required)")
+	}
+	if hasParam(&params, 4) {
+		t.Error("*Parameters: absent param 4 reported present (exact ID match required)")
+	}
+	if hasParam(nil, 3) {
+		t.Error("nil Params reported present")
+	}
+	var typedNil *photon.Parameters
+	if hasParam(typedNil, 3) {
+		t.Error("typed-nil *Parameters reported present")
+	}
+	m := photon.MapParams{3: nil}
+	if !hasParam(m, 3) {
+		t.Error("MapParams: present-null key not detected")
+	}
+	// Non-built-in Params implementations take the default GetAny branch.
+	custom := orderedParams{keys: []byte{3, 1}, values: map[byte]any{3: nil, 1: "x"}}
+	if !hasParam(custom, 3) {
+		t.Error("orderedParams: present-null key 3 not detected via default branch")
+	}
+	if hasParam(custom, 9) {
+		t.Error("orderedParams: missing key 9 reported present")
 	}
 }
