@@ -1457,7 +1457,7 @@ func (h *AlbionHandler) handleNewLoot(params photon.Params) {
 
 // handleKilledPlayer handles player kill events.
 //
-// EventKilledPlayer (164) is only ever delivered to the local player when they are
+// EventKilledPlayer (163) is only ever delivered to the local player when they are
 // the killer, and it carries no victim identifier. When the local player kills
 // someone, the server delivers it redundantly alongside EventDied. Because it has
 // no distinguishable payload, it cannot be deduped per-kill.
@@ -1500,7 +1500,7 @@ func (h *AlbionHandler) isDuplicateDeath(key string) bool {
 
 // handleDied handles death events.
 //
-// EventDied (165) is a world broadcast delivered once when other players die, but
+// EventDied (164) is a world broadcast delivered once when other players die, but
 // delivered redundantly (multiple copies within the same second) when the local
 // player is the killer. We dedup by a (victim, killer) signature so each death is
 // processed exactly once.
@@ -1639,7 +1639,7 @@ func (h *AlbionHandler) classifyRunFromUniqueName(uniqueName string) {
 	}
 }
 
-// handleNewShrine handles EventNewShrine (code 395). The shrine uniqueName
+// handleNewShrine handles EventNewShrine (code 396). The shrine uniqueName
 // (param[3]) is used for lazy dungeon mode classification.
 func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 	uniqueName := getString(params, 3)
@@ -1649,7 +1649,7 @@ func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 	h.classifyRunFromUniqueName(uniqueName)
 }
 
-// handleNewLootChest handles EventNewLootChest (code 391). The chest uniqueName
+// handleNewLootChest handles EventNewLootChest (code 392). The chest uniqueName
 // (param[3]) is used for lazy dungeon mode + faction classification.
 func (h *AlbionHandler) handleNewLootChest(params photon.Params) {
 	uniqueName := getString(params, 3)
