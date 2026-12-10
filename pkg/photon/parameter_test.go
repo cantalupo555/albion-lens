@@ -69,8 +69,8 @@ func TestParameterGetAnyCustomSlim(t *testing.T) {
 
 func TestParametersGetAny(t *testing.T) {
 	params := Parameters{
-		{ID: 1, Kind: P18IntZero},
 		{ID: 2, Kind: P18String, Blob: []byte{0x02, 'o', 'k'}},
+		{ID: 1, Kind: P18IntZero},
 	}
 
 	if got := params.Len(); got != 2 {
@@ -87,9 +87,8 @@ func TestParametersGetAny(t *testing.T) {
 	}
 
 	keys := params.Keys()
-	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
-	if !reflect.DeepEqual(keys, []byte{1, 2}) {
-		t.Fatalf("Keys() = %v, want [1 2]", keys)
+	if !reflect.DeepEqual(keys, []byte{2, 1}) {
+		t.Fatalf("Keys() = %v, want [2 1] in table order", keys)
 	}
 }
 
@@ -161,15 +160,25 @@ func TestParseEventAllocationBudget(t *testing.T) {
 	if err := parser.ParsePacket(packet); err != nil {
 		t.Fatalf("warmup ParsePacket: %v", err)
 	}
+	if handler.events != 1 || handler.lastEventParams != 200 {
+		t.Fatalf("warmup did not deliver 200 params: events=%d params=%d",
+			handler.events, handler.lastEventParams)
+	}
 
 	// Prevent an automatic GC from evicting the warmed pool between runs;
 	// this test asserts the hot path, not GC behaviour.
 	oldGC := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(oldGC)
 
+	eventsBefore := handler.events
 	allocs := testing.AllocsPerRun(100, func() {
-		_ = parser.ParsePacket(packet)
+		if err := parser.ParsePacket(packet); err != nil {
+			t.Errorf("measured ParsePacket: %v", err)
+		}
 	})
+	if delta := handler.events - eventsBefore; delta < 100 {
+		t.Fatalf("measured runs delivered %d events, want at least 100 (decode must run)", delta)
+	}
 	if allocs > 0 {
 		t.Fatalf("ParsePacket allocations = %.1f, want 0 after warmup", allocs)
 	}
@@ -198,17 +207,19 @@ func TestParameterBufferReuseClearsBlobs(t *testing.T) {
 	parser := NewParser(handler)
 	defer parser.Close()
 
-	// The event carries a string parameter, so the handler receives a Blob
-	// view into the packet.
+	// The event carries three parameters, so the handler receives Blob
+	// views into the packet for the string entries.
 	body := []byte{0xF3, MessageTypeEventData, 1}
-	body = appendVarint(body, 1)
+	body = appendVarint(body, 3)
 	body = append(body, 1, P18String, 2, 'o', 'k')
+	body = append(body, 2, P18IntZero)
+	body = append(body, 3, P18String, 2, 'o', 'k')
 	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
 		t.Fatalf("ParsePacket: %v", err)
 	}
 
-	if handler.length != 1 || !handler.hadBlob {
-		t.Fatalf("handler did not receive the populated parameter: len=%d hadBlob=%v", handler.length, handler.hadBlob)
+	if handler.length != 3 || !handler.hadBlob {
+		t.Fatalf("handler did not receive the populated parameters: len=%d hadBlob=%v", handler.length, handler.hadBlob)
 	}
 
 	params, ok := handler.params.(*Parameters)
@@ -216,11 +227,14 @@ func TestParameterBufferReuseClearsBlobs(t *testing.T) {
 		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
 	}
 
-	// releaseParameters runs before ParsePacket returns and resets the slice,
-	// so inspect the backing array and require the old Blob to be cleared.
-	full := (*params)[:cap(*params)]
-	if len(full) == 0 || full[0].Blob != nil {
-		t.Fatalf("released buffer still references the previous payload")
+	// releaseParameters runs before ParsePacket returns and resets the
+	// slice, so inspect the backing array and require every live entry's
+	// old Blob (and ID/Kind) to be cleared.
+	live := (*params)[:3]
+	for i := range live {
+		if live[i].Blob != nil || live[i].ID != 0 || live[i].Kind != 0 {
+			t.Fatalf("released live entry %d = %+v, want zeroed", i, live[i])
+		}
 	}
 }
 
@@ -232,5 +246,37 @@ func TestParametersGetAnyLastDuplicate(t *testing.T) {
 	got, ok := params.GetAny(1)
 	if !ok || got != "b" {
 		t.Fatalf("GetAny(1) = %v, %v; want \"b\", true (last match)", got, ok)
+	}
+}
+
+func TestParametersGetAnyPresentNull(t *testing.T) {
+	params := Parameters{{ID: 3, Kind: P18Null}}
+
+	got, ok := params.GetAny(3)
+	if !ok || got != nil {
+		t.Fatalf("GetAny(3) = %v, %v; want nil, true", got, ok)
+	}
+	if _, ok := params.GetAny(99); ok {
+		t.Fatal("GetAny(99) ok = true, want false for missing key")
+	}
+}
+
+func TestParametersLenKeysUseLengthNotCapacity(t *testing.T) {
+	params := make(Parameters, 1, 4)
+	params[0] = Parameter{ID: 7, Kind: P18IntZero}
+
+	if got := params.Len(); got != 1 {
+		t.Fatalf("Len() = %d, want 1 (cap is %d)", got, cap(params))
+	}
+	if keys := params.Keys(); !reflect.DeepEqual(keys, []byte{7}) {
+		t.Fatalf("Keys() = %v, want [7]", keys)
+	}
+	got, ok := params.GetAny(7)
+	if !ok || got != int32(0) {
+		t.Fatalf("GetAny(7) = %v, %v; want 0, true", got, ok)
+	}
+	// Zero-value tail entries beyond len (ID 0) must not be found.
+	if got, ok := params.GetAny(0); ok || got != nil {
+		t.Fatalf("GetAny(0) = %v, %v; want nil, false for tail beyond len", got, ok)
 	}
 }

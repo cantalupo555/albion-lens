@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -2476,4 +2477,89 @@ func TestDiscoverySampleDataDoesNotAliasPacket(t *testing.T) {
 	if got[0] != 1 || got[1] != 2 || got[2] != 3 {
 		t.Fatalf("SampleData aliases the packet buffer: %v", got)
 	}
+}
+
+// TestParamHelpersNilParams verifies the untyped-nil guard in every typed
+// parameter helper, not only the typed-nil MapParams path.
+func TestParamHelpersNilParams(t *testing.T) {
+	if got := getInt64(nil, 1); got != 0 {
+		t.Errorf("getInt64(nil) = %d, want 0", got)
+	}
+	if got := getInt32(nil, 1); got != 0 {
+		t.Errorf("getInt32(nil) = %d, want 0", got)
+	}
+	if got := getString(nil, 1); got != "" {
+		t.Errorf("getString(nil) = %q, want empty", got)
+	}
+	if got := getBool(nil, 1); got != false {
+		t.Errorf("getBool(nil) = %v, want false", got)
+	}
+	if x, y, ok := getFloatPair(nil, 1); ok || x != 0 || y != 0 {
+		t.Errorf("getFloatPair(nil) = (%v, %v, %v), want (0, 0, false)", x, y, ok)
+	}
+}
+
+// TestDumpParamsNil verifies that debug parameter rendering handles nil.
+func TestDumpParamsNil(t *testing.T) {
+	if got := dumpParams(nil); got != "{}" {
+		t.Fatalf("dumpParams(nil) = %q, want {}", got)
+	}
+}
+
+// orderedParams returns keys in a fixed unsorted order so dumpParams' sort is
+// observable regardless of map iteration order.
+type orderedParams struct {
+	keys   []byte
+	values map[byte]any
+}
+
+func (p orderedParams) Len() int     { return len(p.keys) }
+func (p orderedParams) Keys() []byte { return append([]byte(nil), p.keys...) }
+func (p orderedParams) GetAny(key byte) (any, bool) {
+	v, ok := p.values[key]
+	return v, ok
+}
+
+// TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
+func TestDumpParamsNonNil(t *testing.T) {
+	params := orderedParams{
+		keys: []byte{2, 1, 3, 4, 5},
+		values: map[byte]any{
+			1: "a",
+			2: "b",
+			3: strings.Repeat("x", 50),
+			4: strings.Repeat("y", 40),
+			5: strings.Repeat("z", 41),
+		},
+	}
+	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + " [5]=" + strings.Repeat("z", 37) + "...}"
+	if got := dumpParams(params); got != want {
+		t.Fatalf("dumpParams() = %q, want %q", got, want)
+	}
+}
+
+// TestDumpParamsDuplicateKeys verifies that duplicate parameter IDs render
+// once with the last value, matching the old map decoder's overwrite
+// semantics instead of repeating the last value per occurrence.
+func TestDumpParamsDuplicateKeys(t *testing.T) {
+	params := photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
+}
+
+func TestNilParamsEntryPointsNoPanic(t *testing.T) {
+	handler := NewAlbionHandler()
+
+	if got := resolveOperationCode(46, nil); got != 46 {
+		t.Errorf("resolveOperationCode(46, nil) = %d, want header fallback 46", got)
+	}
+	handler.OnResponse(events.OperationJoin, 0, "", nil)
+	handler.handleUpdateFame(nil)
+	handler.handleUpdateReSpecPoints(nil)
+	handler.handleNewMob(nil)
 }

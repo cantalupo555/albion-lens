@@ -168,7 +168,8 @@ func TestBufferReaderEmptyBuffer(t *testing.T) {
 }
 
 func TestBufferReaderOffsetAndSlice(t *testing.T) {
-	r := NewBufferReader([]byte{10, 20, 30, 40})
+	data := []byte{10, 20, 30, 40}
+	r := NewBufferReader(data)
 	if got := r.Offset(); got != 0 {
 		t.Fatalf("Offset() = %d, want 0", got)
 	}
@@ -185,6 +186,9 @@ func TestBufferReaderOffsetAndSlice(t *testing.T) {
 	got := r.Slice(start, r.Offset())
 	if len(got) != 2 || got[0] != 20 || got[1] != 30 {
 		t.Fatalf("Slice(1,3) = %v, want [20 30]", got)
+	}
+	if len(got) > 0 && &got[0] != &data[start] {
+		t.Fatalf("Slice(1,3) does not alias the backing array (&got[0]=%p, want &data[%d]=%p)", &got[0], start, &data[start])
 	}
 	if got := r.Offset(); got != 3 {
 		t.Fatalf("Offset() after Slice = %d, want 3 (Slice must not advance)", got)
@@ -208,6 +212,12 @@ func TestBufferReaderSliceClamps(t *testing.T) {
 	}
 	if got := r.Slice(4, 4); got == nil || len(got) != 0 {
 		t.Fatalf("Slice(4,4) = %v, want non-nil empty after clamping start to len", got)
+	}
+	if got := r.Slice(-5, -1); got == nil || len(got) != 0 {
+		t.Fatalf("Slice(-5,-1) = %v, want non-nil empty after clamping both bounds to 0", got)
+	}
+	if got := r.Slice(0, -1); got == nil || len(got) != 0 {
+		t.Fatalf("Slice(0,-1) = %v, want non-nil empty after clamping end to 0", got)
 	}
 	if got := r.Offset(); got != 0 {
 		t.Fatalf("Offset() after Slice calls = %d, want 0", got)

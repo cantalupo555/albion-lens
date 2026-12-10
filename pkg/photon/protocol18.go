@@ -58,9 +58,18 @@ const (
 // keeping a crafted frame bounded.
 const maxParameters = 4096
 
+// maxScanDepth bounds nested collection scanning. Each nesting level costs
+// only a few wire bytes (an ObjectArray level is a count varint plus an
+// element type byte), so a crafted multi-megabyte fragment could otherwise
+// drive millions of recursive calls and overflow the goroutine stack. Real
+// parameter values nest only a few levels deep.
+const maxScanDepth = 128
+
 // scanParameters18 scans a Protocol18 parameter table into dst without
 // materializing values. The Blob of each parameter is an exact view into the
-// reader data and can be decoded later with deserialize18.
+// reader data and can be decoded later with deserialize18. A malformed table
+// or one nesting deeper than maxScanDepth fails the scan with an error; the
+// failing parameter's Blob is then not captured.
 func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
 	count, err := r.ReadVarint32()
 	if err != nil {
@@ -92,7 +101,7 @@ func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
 		dst[i].Kind = kind
 
 		start := r.Offset()
-		if err := scanParameter18(r, kind); err != nil {
+		if err := scanParameter18(r, kind, 0); err != nil {
 			return dst[:i+1], err
 		}
 		dst[i].Blob = r.Slice(start, r.Offset())
@@ -103,7 +112,10 @@ func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
 
 // scanParameter18 advances the reader over one parameter value without
 // materializing it. It must consume exactly the bytes deserialize18 consumes.
-func scanParameter18(r *BufferReader, kind byte) error {
+func scanParameter18(r *BufferReader, kind byte, depth int) error {
+	if depth > maxScanDepth {
+		return fmt.Errorf("parameter nesting exceeds depth %d", maxScanDepth)
+	}
 	if kind >= P18CustomTypeSlim {
 		return scanSized18(r)
 	}
@@ -144,11 +156,11 @@ func scanParameter18(r *BufferReader, kind byte) error {
 		if err != nil {
 			return err
 		}
-		return scanDictEntries18(r, keyType, valueType)
+		return scanDictEntries18(r, keyType, valueType, depth)
 	case P18Hashtable:
-		return scanHashtable18(r)
+		return scanHashtable18(r, depth)
 	case P18ObjectArray, P18Array:
-		return scanObjectArray18(r)
+		return scanObjectArray18(r, depth)
 	case P18BooleanArray:
 		return scanBooleanArray18(r)
 	case P18ByteArray:
@@ -168,9 +180,9 @@ func scanParameter18(r *BufferReader, kind byte) error {
 	case P18CustomTypeArray:
 		return scanCustomTypeArray18(r)
 	case P18DictionaryArray:
-		return scanDictionaryArray18(r)
+		return scanDictionaryArray18(r, depth)
 	case P18HashtableArray:
-		return scanHashtableArray18(r)
+		return scanHashtableArray18(r, depth)
 	default:
 		return fmt.Errorf("unsupported Protocol18 type %d", kind)
 	}
@@ -264,7 +276,7 @@ func scanCompressedLongArray18(r *BufferReader) error {
 	return nil
 }
 
-func scanObjectArray18(r *BufferReader) error {
+func scanObjectArray18(r *BufferReader, depth int) error {
 	count, err := readCount18(r)
 	if err != nil {
 		return err
@@ -274,14 +286,14 @@ func scanObjectArray18(r *BufferReader) error {
 		if err != nil {
 			return err
 		}
-		if err := scanParameter18(r, elemType); err != nil {
+		if err := scanParameter18(r, elemType, depth+1); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func scanHashtable18(r *BufferReader) error {
+func scanHashtable18(r *BufferReader, depth int) error {
 	count, err := readCount18(r)
 	if err != nil {
 		return err
@@ -291,31 +303,31 @@ func scanHashtable18(r *BufferReader) error {
 		if err != nil {
 			return err
 		}
-		if err := scanParameter18(r, keyType); err != nil {
+		if err := scanParameter18(r, keyType, depth+1); err != nil {
 			return err
 		}
 		valueType, err := r.ReadByte()
 		if err != nil {
 			return err
 		}
-		if err := scanParameter18(r, valueType); err != nil {
+		if err := scanParameter18(r, valueType, depth+1); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func scanDictEntries18(r *BufferReader, keyType, valueType byte) error {
+func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) error {
 	count, err := readCount18(r)
 	if err != nil {
 		return err
 	}
 	for i := uint32(0); i < count; i++ {
 		start := r.Offset()
-		if err := scanTypedValue18(r, keyType); err != nil {
+		if err := scanTypedValue18(r, keyType, depth+1); err != nil {
 			return err
 		}
-		if err := scanTypedValue18(r, valueType); err != nil {
+		if err := scanTypedValue18(r, valueType, depth+1); err != nil {
 			return err
 		}
 		// Zero-width key/value types (for example BooleanTrue) would let a
@@ -328,18 +340,18 @@ func scanDictEntries18(r *BufferReader, keyType, valueType byte) error {
 	return nil
 }
 
-func scanTypedValue18(r *BufferReader, kind byte) error {
+func scanTypedValue18(r *BufferReader, kind byte, depth int) error {
 	if kind == P18Unknown {
 		actual, err := r.ReadByte()
 		if err != nil {
 			return err
 		}
-		return scanParameter18(r, actual)
+		return scanParameter18(r, actual, depth)
 	}
-	return scanParameter18(r, kind)
+	return scanParameter18(r, kind, depth)
 }
 
-func scanDictionaryArray18(r *BufferReader) error {
+func scanDictionaryArray18(r *BufferReader, depth int) error {
 	keyType, err := r.ReadByte()
 	if err != nil {
 		return err
@@ -353,20 +365,20 @@ func scanDictionaryArray18(r *BufferReader) error {
 		return err
 	}
 	for i := uint32(0); i < count; i++ {
-		if err := scanDictEntries18(r, keyType, valueType); err != nil {
+		if err := scanDictEntries18(r, keyType, valueType, depth+1); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func scanHashtableArray18(r *BufferReader) error {
+func scanHashtableArray18(r *BufferReader, depth int) error {
 	count, err := readCount18(r)
 	if err != nil {
 		return err
 	}
 	for i := uint32(0); i < count; i++ {
-		if err := scanHashtable18(r); err != nil {
+		if err := scanHashtable18(r, depth+1); err != nil {
 			return err
 		}
 	}

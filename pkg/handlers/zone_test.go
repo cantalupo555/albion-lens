@@ -135,6 +135,9 @@ func TestParseChangeClusterResponse(t *testing.T) {
 		if info.ClusterIndex != "@ISLAND@my-island-guid" {
 			t.Errorf("expected raw cluster index, got %q", info.ClusterIndex)
 		}
+		if info.HasDungeonInfo {
+			t.Error("expected HasDungeonInfo=false without param 3")
+		}
 	})
 
 	t.Run("random dungeon with dungeon info", func(t *testing.T) {
@@ -431,7 +434,7 @@ func TestResolveOperationCode(t *testing.T) {
 	tests := []struct {
 		name       string
 		headerCode byte
-		params     photon.MapParams
+		params     photon.Params
 		want       byte
 	}{
 		{
