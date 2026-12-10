@@ -144,7 +144,6 @@ const (
 	EventMatchUpdate
 	EventActiveMatchUpdate
 	EventNewMob
-	EventDebugAggroInfo
 	EventDebugVariablesInfo
 	EventDebugReputationInfo
 	EventDebugDiminishingReturnInfo
@@ -268,6 +267,8 @@ const (
 	EventPartyInviteOrJoinPlayerEquipmentInfo
 	EventPartyReadyCheckUpdate
 	EventPartyFactionWarfareReinforcementSettingChangedPlayer
+	EventSetPartyNavigation
+	EventEndPartyNavigation
 	EventSpellCooldownUpdate
 	EventNewHellgateExitPortal
 	EventNewExpeditionExit
@@ -492,6 +493,7 @@ const (
 	EventSimpleFeedback
 	EventSmartClusterQueueSkipClusterError
 	EventXignCodeEvent
+	EventAceTokenEvent
 	EventBatchUseItemStart
 	EventBatchUseItemEnd
 	EventRedZonePlayerNotification
@@ -588,6 +590,8 @@ const (
 	EventInteractWithTrackCancel
 	EventInteractWithTrackFinished
 	EventNewDynamicCompound
+	EventNewDynamicTileComposition
+	EventDestroyDynamicTileComposition
 	EventLegendaryItemDestroyed
 	EventAttunementInfo
 	EventTerritoryClaimRaidedRawEnergyCrystalResult
@@ -703,6 +707,31 @@ const (
 	EventRetrieveCarriableObjectFinished
 	EventLosingCarriableObjectStart
 	EventLosingCarriableObjectFinished
+	EventDragonIncursionClusterState
+	EventNotifyPlatformAccountConfirmed
+	EventDragonAreaMainQuestStateUpdateBase
+	EventDragonAreaPlayerJoinedInfo
+	EventDragonAreaMainQuestStateUpdate
+	EventDebugTriggerDragonAreaShutdownStart
+	EventBleedOut
+	EventNewDragonAreaEntrance
+	EventNewDragonAreaExit
+	EventDragonAreaExitStatusUpdate
+	EventUpdateDragonEnergy
+	EventDragonAreaTeleporterKeyUpdate
+	EventUsingDragonAreaEntranceStateUpdate
+	EventDragonAreaEntranceBindingStateUpdate
+	EventFactionTraderZoneBuffFailure
+	EventSmartClusterQueueContingentEntered
+	EventNewCorpseObject
+	EventClusterSyncedStringValueUpdate
+	EventClusterSyncedBoolValueUpdate
+	EventClusterSyncedIntValueUpdate
+	EventClusterSyncedStringValuesSnapshot
+	EventClusterSyncedBoolValuesSnapshot
+	EventClusterSyncedIntValuesSnapshot
+	EventFixedRotationForcedMovementPositionUpdate
+	EventInventoryFrozenSlotsUpdate
 )
 
 // Special parameter keys
@@ -853,7 +882,6 @@ var EventCodeNames = map[EventCode]string{
 	EventMatchUpdate:                          "MatchUpdate",
 	EventActiveMatchUpdate:                    "ActiveMatchUpdate",
 	EventNewMob:                               "NewMob",
-	EventDebugAggroInfo:                       "DebugAggroInfo",
 	EventDebugVariablesInfo:                   "DebugVariablesInfo",
 	EventDebugReputationInfo:                  "DebugReputationInfo",
 	EventDebugDiminishingReturnInfo:           "DebugDiminishingReturnInfo",
@@ -977,6 +1005,8 @@ var EventCodeNames = map[EventCode]string{
 	EventPartyInviteOrJoinPlayerEquipmentInfo: "PartyInviteOrJoinPlayerEquipmentInfo",
 	EventPartyReadyCheckUpdate:                "PartyReadyCheckUpdate",
 	EventPartyFactionWarfareReinforcementSettingChangedPlayer:         "PartyFactionWarfareReinforcementSettingChangedPlayer",
+	EventSetPartyNavigation:                                           "SetPartyNavigation",
+	EventEndPartyNavigation:                                           "EndPartyNavigation",
 	EventSpellCooldownUpdate:                                          "SpellCooldownUpdate",
 	EventNewHellgateExitPortal:                                        "NewHellgateExitPortal",
 	EventNewExpeditionExit:                                            "NewExpeditionExit",
@@ -1201,6 +1231,7 @@ var EventCodeNames = map[EventCode]string{
 	EventSimpleFeedback:                                               "SimpleFeedback",
 	EventSmartClusterQueueSkipClusterError:                            "SmartClusterQueueSkipClusterError",
 	EventXignCodeEvent:                                                "XignCodeEvent",
+	EventAceTokenEvent:                                                "AceTokenEvent",
 	EventBatchUseItemStart:                                            "BatchUseItemStart",
 	EventBatchUseItemEnd:                                              "BatchUseItemEnd",
 	EventRedZonePlayerNotification:                                    "RedZonePlayerNotification",
@@ -1297,6 +1328,8 @@ var EventCodeNames = map[EventCode]string{
 	EventInteractWithTrackCancel:                                      "InteractWithTrackCancel",
 	EventInteractWithTrackFinished:                                    "InteractWithTrackFinished",
 	EventNewDynamicCompound:                                           "NewDynamicCompound",
+	EventNewDynamicTileComposition:                                    "NewDynamicTileComposition",
+	EventDestroyDynamicTileComposition:                                "DestroyDynamicTileComposition",
 	EventLegendaryItemDestroyed:                                       "LegendaryItemDestroyed",
 	EventAttunementInfo:                                               "AttunementInfo",
 	EventTerritoryClaimRaidedRawEnergyCrystalResult:                   "TerritoryClaimRaidedRawEnergyCrystalResult",
@@ -1412,4 +1445,29 @@ var EventCodeNames = map[EventCode]string{
 	EventRetrieveCarriableObjectFinished:                              "RetrieveCarriableObjectFinished",
 	EventLosingCarriableObjectStart:                                   "LosingCarriableObjectStart",
 	EventLosingCarriableObjectFinished:                                "LosingCarriableObjectFinished",
+	EventDragonIncursionClusterState:                                  "DragonIncursionClusterState",
+	EventNotifyPlatformAccountConfirmed:                               "NotifyPlatformAccountConfirmed",
+	EventDragonAreaMainQuestStateUpdateBase:                           "DragonAreaMainQuestStateUpdateBase",
+	EventDragonAreaPlayerJoinedInfo:                                   "DragonAreaPlayerJoinedInfo",
+	EventDragonAreaMainQuestStateUpdate:                               "DragonAreaMainQuestStateUpdate",
+	EventDebugTriggerDragonAreaShutdownStart:                          "DebugTriggerDragonAreaShutdownStart",
+	EventBleedOut:                                                     "BleedOut",
+	EventNewDragonAreaEntrance:                                        "NewDragonAreaEntrance",
+	EventNewDragonAreaExit:                                            "NewDragonAreaExit",
+	EventDragonAreaExitStatusUpdate:                                   "DragonAreaExitStatusUpdate",
+	EventUpdateDragonEnergy:                                           "UpdateDragonEnergy",
+	EventDragonAreaTeleporterKeyUpdate:                                "DragonAreaTeleporterKeyUpdate",
+	EventUsingDragonAreaEntranceStateUpdate:                           "UsingDragonAreaEntranceStateUpdate",
+	EventDragonAreaEntranceBindingStateUpdate:                         "DragonAreaEntranceBindingStateUpdate",
+	EventFactionTraderZoneBuffFailure:                                 "FactionTraderZoneBuffFailure",
+	EventSmartClusterQueueContingentEntered:                           "SmartClusterQueueContingentEntered",
+	EventNewCorpseObject:                                              "NewCorpseObject",
+	EventClusterSyncedStringValueUpdate:                               "ClusterSyncedStringValueUpdate",
+	EventClusterSyncedBoolValueUpdate:                                 "ClusterSyncedBoolValueUpdate",
+	EventClusterSyncedIntValueUpdate:                                  "ClusterSyncedIntValueUpdate",
+	EventClusterSyncedStringValuesSnapshot:                            "ClusterSyncedStringValuesSnapshot",
+	EventClusterSyncedBoolValuesSnapshot:                              "ClusterSyncedBoolValuesSnapshot",
+	EventClusterSyncedIntValuesSnapshot:                               "ClusterSyncedIntValuesSnapshot",
+	EventFixedRotationForcedMovementPositionUpdate:                    "FixedRotationForcedMovementPositionUpdate",
+	EventInventoryFrozenSlotsUpdate:                                   "InventoryFrozenSlotsUpdate",
 }

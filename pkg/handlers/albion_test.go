@@ -285,7 +285,7 @@ func TestHandleOtherGrabbedLootSilver(t *testing.T) {
 
 	// Simulate silver loot event
 	// Silver is in FixPoint format (multiply by 10000)
-	// Note: EventOtherGrabbedLoot (275) > 255, so we pass it via ParamEventCode
+	// Note: EventOtherGrabbedLoot (278) > 255, so we pass it via ParamEventCode
 	params := photon.MapParams{
 		1:                     "Monster",       // Looted from
 		2:                     "Player1",       // Looted by
@@ -337,7 +337,7 @@ func TestHandleOtherGrabbedLootItem(t *testing.T) {
 	})
 
 	// Simulate item loot event
-	// Note: EventOtherGrabbedLoot (275) > 255, so we pass it via ParamEventCode
+	// Note: EventOtherGrabbedLoot (278) > 255, so we pass it via ParamEventCode
 	params := photon.MapParams{
 		1:                     "Chest",      // Looted from
 		2:                     "Player1",    // Looted by
@@ -3012,7 +3012,7 @@ func TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys(t *testing.T) {
 		{ID: 3, Kind: photon.P18Boolean, Blob: []byte{0x01}},
 		{ID: 4, Kind: photon.P18CompressedInt, Blob: []byte{0x00}},
 		{ID: 5, Kind: photon.P18CompressedLong, Blob: []byte{0x80, 0xC2, 0xD7, 0x2F}},
-		{ID: events.ParamEventCode, Kind: photon.P18CompressedInt, Blob: []byte{0xAA, 0x04}},
+		{ID: events.ParamEventCode, Kind: photon.P18CompressedInt, Blob: []byte{0xAC, 0x04}}, // 278 zigzag-varint
 	}}
 	handler.OnEvent(0, params)
 

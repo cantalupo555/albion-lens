@@ -125,9 +125,9 @@ func defaultHiddenDebugEvents() map[events.EventCode]bool {
 		events.EventLeave:                    true, // 1 — entity leaves render range (constant spam)
 		events.EventMove:                     true, // 3 — movement updates
 		events.EventActiveSpellEffectsUpdate: true, // 11 — buff tick refresh
-		events.EventTimeSync:                 true, // 160 — periodic clock sync
-		events.EventPlayerCounts:             true, // 275 — periodic population poll
-		events.EventBattlEyeServerMessage:    true, // 406 — anti-cheat heartbeat
+		events.EventTimeSync:                 true, // 159 — periodic clock sync
+		events.EventPlayerCounts:             true, // 276 — periodic population poll
+		events.EventBattlEyeServerMessage:    true, // 407 — anti-cheat heartbeat
 	}
 }
 
