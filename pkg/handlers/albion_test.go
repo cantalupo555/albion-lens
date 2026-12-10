@@ -2550,6 +2550,18 @@ func TestDumpParamsDuplicateKeys(t *testing.T) {
 	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
 		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
 	}
+
+	// Non-adjacent duplicate of a non-first key: after sorting, keys are
+	// [1 2 2], so dedupe must skip only the second 2 (keeping its last
+	// value) and still render key 1 once.
+	params = photon.Parameters{
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
 }
 
 func TestNilParamsEntryPointsNoPanic(t *testing.T) {
@@ -2591,14 +2603,23 @@ func TestDiscoveryRetainsFirstSample(t *testing.T) {
 		}
 	}
 
-	handler.OnEvent(52, photon.MapParams{1: int32(100), 2: "test"})
+	// Ordered Parameters (not MapParams) so key iteration is deterministic:
+	// existing keys 1,2 are visited before new key 3 on recurrence.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0xC8, 0x01}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x04, 't', 'e', 's', 't'}},
+	})
 	assertRetained("after first event")
 
 	// Differing types for existing params plus a new param: types and
 	// samples for params 1-2 stay at their first occurrence, param 3 is
 	// recorded now. Asserting here (before the same-type third event)
 	// pins ParamTypes retention against overwrite-on-recurrence.
-	handler.OnEvent(52, photon.MapParams{1: "other", 2: int32(999), 3: true})
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x05, 'o', 't', 'h', 'e', 'r'}},
+		{ID: 2, Kind: photon.P18CompressedInt, Blob: []byte{0xCE, 0x0F}},
+		{ID: 3, Kind: photon.P18Boolean, Blob: []byte{0x01}},
+	})
 	assertRetained("after differing-type recurrence")
 	event := handler.GetDiscoveredEvents()[52]
 	if got := event.ParamTypes[3]; got != "bool" {
@@ -2609,7 +2630,10 @@ func TestDiscoveryRetainsFirstSample(t *testing.T) {
 	}
 
 	// Same types as the first event, different values: still retained.
-	handler.OnEvent(52, photon.MapParams{1: int32(200), 2: "other2"})
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0x90, 0x03}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x06, 'o', 't', 'h', 'e', 'r', '2'}},
+	})
 	assertRetained("after same-type recurrence")
 	event = handler.GetDiscoveredEvents()[52]
 	if event.Count != 3 {
@@ -2620,5 +2644,32 @@ func TestDiscoveryRetainsFirstSample(t *testing.T) {
 	}
 	if got := event.SampleData[3]; got != true {
 		t.Errorf("after same-type recurrence: SampleData[3] = %#v, want recorded param retained", got)
+	}
+}
+
+// TestDiscoveryResolvesParamEventCode pins discovery keying on the resolved
+// actual event code: a header-0 event carrying ParamEventCode for a handled
+// code must be tracked under the resolved code, not header 0, and handled
+// events are tracked too.
+func TestDiscoveryResolvesParamEventCode(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	params := photon.MapParams{
+		events.ParamEventCode: int32(events.EventUpdateFame),
+		1:                     int32(7),
+	}
+	handler.OnEvent(0, params)
+
+	discovered := handler.GetDiscoveredEvents()
+	event, ok := discovered[int16(events.EventUpdateFame)]
+	if !ok {
+		t.Fatalf("resolved event code %d not tracked; discovered=%v", events.EventUpdateFame, discovered)
+	}
+	if event.Code != int16(events.EventUpdateFame) {
+		t.Fatalf("tracked code = %d, want resolved %d", event.Code, events.EventUpdateFame)
+	}
+	if _, ok := discovered[0]; ok {
+		t.Fatal("header code 0 tracked instead of the resolved code")
 	}
 }
