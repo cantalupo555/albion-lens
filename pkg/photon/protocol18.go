@@ -80,11 +80,17 @@ func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
 	}
 	// Each entry needs at least a key byte and a type byte.
 	if count > maxParameters || int(count)*2 > r.Remaining() {
-		return nil, fmt.Errorf("invalid parameter count %d", count)
+		return nil, fmt.Errorf("%w: invalid parameter count %d with %d bytes remaining", ErrBufferUnderflow, count, r.Remaining())
 	}
 
 	if cap(dst) < int(count) {
-		dst = make(Parameters, count)
+		// Grow geometrically so a slightly larger following packet reuses
+		// this backing slice instead of allocating an exact fit each time.
+		newCap := 2 * cap(dst)
+		if newCap < int(count) {
+			newCap = int(count)
+		}
+		dst = make(Parameters, count, newCap)
 	} else {
 		// Pooled buffers are cleared by releaseParameters before they are
 		// returned, so reuse does not need a second full-capacity clear.
@@ -94,18 +100,18 @@ func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
 	for i := 0; i < int(count); i++ {
 		id, err := r.ReadByte()
 		if err != nil {
-			return dst[:i], err
+			return dst[:i], fmt.Errorf("parameter %d: %w", i, err)
 		}
 		kind, err := r.ReadByte()
 		if err != nil {
-			return dst[:i], err
+			return dst[:i], fmt.Errorf("parameter %d id=%d: %w", i, id, err)
 		}
 		dst[i].ID = id
 		dst[i].Kind = kind
 
 		start := r.Offset()
 		if err := scanParameter18(r, kind, 0); err != nil {
-			return dst[:i+1], err
+			return dst[:i+1], fmt.Errorf("parameter %d id=%d kind=%d: %w", i, id, kind, err)
 		}
 		dst[i].Blob = r.Slice(start, r.Offset())
 	}
@@ -306,6 +312,9 @@ func scanHashtable18(r *BufferReader, depth int) error {
 		if err != nil {
 			return err
 		}
+		if isNonScalarKind(keyType) {
+			return fmt.Errorf("non-scalar hashtable key type %d", keyType)
+		}
 		if err := scanParameter18(r, keyType, depth+1); err != nil {
 			return err
 		}
@@ -321,13 +330,16 @@ func scanHashtable18(r *BufferReader, depth int) error {
 }
 
 func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) error {
+	if keyType != P18Unknown && isNonScalarKind(keyType) {
+		return fmt.Errorf("non-scalar dictionary key type %d", keyType)
+	}
 	count, err := readCount18(r)
 	if err != nil {
 		return err
 	}
 	for i := uint32(0); i < count; i++ {
 		start := r.Offset()
-		if err := scanTypedValue18(r, keyType, depth+1); err != nil {
+		if err := scanTypedKey18(r, keyType, depth+1); err != nil {
 			return err
 		}
 		if err := scanTypedValue18(r, valueType, depth+1); err != nil {
@@ -341,6 +353,23 @@ func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) erro
 		}
 	}
 	return nil
+}
+
+// scanTypedKey18 scans one dictionary key, resolving an Unknown kind from
+// the wire and rejecting a resolved non-scalar kind before consuming its
+// value bytes.
+func scanTypedKey18(r *BufferReader, kind byte, depth int) error {
+	if kind == P18Unknown {
+		actual, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		kind = actual
+	}
+	if isNonScalarKind(kind) {
+		return fmt.Errorf("non-scalar dictionary key type %d", kind)
+	}
+	return scanParameter18(r, kind, depth)
 }
 
 func scanTypedValue18(r *BufferReader, kind byte, depth int) error {
@@ -586,6 +615,29 @@ func isHashableKey(key interface{}) bool {
 	return key != nil && reflect.TypeOf(key).Comparable()
 }
 
+// isNonScalarKind reports whether a Protocol18 kind decodes to an
+// unhashable slice/sized value, so it can never be a dictionary or
+// hashtable key. The scanner rejects such key kinds outright: accepting
+// them would let a later Value() decode insert an unhashable key and
+// panic on the capture path. Dictionary/Hashtable kinds are exempt: they
+// decode to maps, which the decoder guard skips via isHashableKey, and
+// the scanner must still walk them to enforce the nesting depth bound at
+// key hops.
+func isNonScalarKind(kind byte) bool {
+	if kind >= P18CustomTypeSlim {
+		return true
+	}
+	switch kind {
+	case P18Custom, P18ObjectArray, P18Array,
+		P18BooleanArray, P18ByteArray, P18ShortArray, P18FloatArray,
+		P18DoubleArray, P18StringArray, P18CompressedIntArray,
+		P18CompressedLongArray, P18CustomTypeArray, P18DictionaryArray,
+		P18HashtableArray:
+		return true
+	}
+	return false
+}
+
 func deserializeDictionary18(r *BufferReader, depth int) map[interface{}]interface{} {
 	if r.Remaining() < 2 {
 		return nil
@@ -601,9 +653,14 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte, depth in
 		return make(map[interface{}]interface{})
 	}
 
-	dict := make(map[interface{}]interface{}, size)
+	// Cap the hint: size is bounded only by remaining bytes (padding
+	// included), so a hint-sized allocation per invocation multiplies
+	// across nested dictionaries. Maps grow amortizedly to the entries
+	// actually decoded.
+	dict := make(map[interface{}]interface{}, min(size, 16))
 
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
+		start := r.Offset()
 		var key, val interface{}
 		if keyType == P18Unknown {
 			if r.IsEmpty() {
@@ -626,6 +683,12 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte, depth in
 		if isHashableKey(key) {
 			dict[key] = val
 		}
+		// Zero-width key/value types (for example BooleanTrue) consume no
+		// bytes; without this break a crafted size loops without progress,
+		// and nested dictionaries multiply that into quadratic work.
+		if r.Offset() == start {
+			break
+		}
 	}
 
 	return dict
@@ -637,7 +700,10 @@ func deserializeHashtable18(r *BufferReader, depth int) map[interface{}]interfac
 		return make(map[interface{}]interface{})
 	}
 
-	dict := make(map[interface{}]interface{}, size)
+	// Cap the hint for the same reason as deserializeDictEntries18:
+	// declared size can be padding-driven, and nested hashtables would
+	// multiply hint-sized allocations per outer entry.
+	dict := make(map[interface{}]interface{}, min(size, 16))
 
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
 		if r.IsEmpty() {
@@ -664,10 +730,13 @@ func deserializeObjectArray18(r *BufferReader, depth int) []interface{} {
 		return nil
 	}
 
-	arr := make([]interface{}, size)
+	// Grow amortizedly: a hint-sized slice per nesting level would
+	// multiply declared-size allocations down the descent path before
+	// the corresponding input is consumed.
+	arr := make([]interface{}, 0, min(size, 16))
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
 		elemType, _ := r.ReadByte()
-		arr[i] = deserialize18Depth(r, elemType, depth+1)
+		arr = append(arr, deserialize18Depth(r, elemType, depth+1))
 	}
 	return arr
 }
@@ -854,9 +923,9 @@ func deserializeDictionaryArray18(r *BufferReader, depth int) []map[interface{}]
 	if err != nil || arrLen > uint32(r.Remaining()) {
 		return nil
 	}
-	arr := make([]map[interface{}]interface{}, arrLen)
+	arr := make([]map[interface{}]interface{}, 0, min(arrLen, 16))
 	for i := uint32(0); i < arrLen && !r.IsEmpty(); i++ {
-		arr[i] = deserializeDictEntries18(r, keyType, valueType, depth+1)
+		arr = append(arr, deserializeDictEntries18(r, keyType, valueType, depth+1))
 	}
 	return arr
 }
@@ -866,9 +935,9 @@ func deserializeHashtableArray18(r *BufferReader, depth int) []map[interface{}]i
 	if err != nil || arrLen > uint32(r.Remaining()) {
 		return nil
 	}
-	arr := make([]map[interface{}]interface{}, arrLen)
+	arr := make([]map[interface{}]interface{}, 0, min(arrLen, 16))
 	for i := uint32(0); i < arrLen && !r.IsEmpty(); i++ {
-		arr[i] = deserializeHashtable18(r, depth+1)
+		arr = append(arr, deserializeHashtable18(r, depth+1))
 	}
 	return arr
 }

@@ -55,3 +55,28 @@ func BenchmarkParsePacketLazyDecode(b *testing.B) {
 		_ = parser.ParsePacket(packet)
 	}
 }
+
+// BenchmarkParsePacketLazyMixedParams exercises sized (string) alongside
+// fixed-width (int16) parameters through the scan and selective decode
+// paths, complementing the zero-width IntZero payloads above.
+func BenchmarkParsePacketLazyMixedParams(b *testing.B) {
+	parser := NewParser(&decodeHandler{})
+	defer parser.Close()
+
+	body := []byte{0xF3, MessageTypeEventData, 1}
+	body = appendVarint(body, 200)
+	for i := 0; i < 200; i++ {
+		if i%2 == 0 {
+			body = append(body, byte(i), P18String, 5, 'h', 'e', 'l', 'l', 'o')
+		} else {
+			body = append(body, byte(i), P18Short, 0x34, 0x12)
+		}
+	}
+	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = parser.ParsePacket(packet)
+	}
+}

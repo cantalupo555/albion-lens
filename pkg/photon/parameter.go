@@ -1,21 +1,33 @@
 package photon
 
-// Parameter is a lazily-decoded Protocol18 parameter. Blob holds the exact
-// wire bytes for Kind, starting after the parameter type byte.
+// Parameter is a lazily-decoded Protocol18 parameter.
 type Parameter struct {
-	ID   byte
+	// ID is the parameter key byte.
+	ID byte
+	// Kind is the Protocol18 type code of the value (see the P18* constants).
 	Kind byte
+	// Blob holds the exact wire bytes for Kind, starting after the type byte.
 	Blob []byte
 }
 
-// Parameters is a parameter table. The parser fills it from a per-call pooled
-// buffer, and each Blob aliases the packet payload; both are valid only during
-// the handler call. Duplicate IDs are preserved in wire order.
+// Parameters is a parameter table. The parser scans into a per-call pooled
+// buffer, and each Blob aliases the packet payload; the table and its Blobs
+// are valid only during the handler call. Duplicate IDs are preserved in wire
+// order. A nil *Parameters must not be supplied as a Params: the parser never
+// passes one, and the value-receiver methods cannot defend against it.
 type Parameters []Parameter
 
-// Params is the handler-facing parameter view. A Params supplied by the parser,
-// and any Parameter.Blob view it exposes, is valid only during the handler
-// call; handlers must not retain it.
+// Params is the handler-facing parameter view. A parser-supplied Params is
+// valid only during the handler call; handlers must not retain it, and the
+// same applies to any concrete *Parameters view behind it.
+//
+// Implementations differ in ways callers must not assume away: Parameters.Len
+// counts duplicate IDs and its Keys are in table order (IDs may repeat),
+// while MapParams.Len counts unique keys and its Keys order is unspecified.
+// GetAny returns (value, true) for a present key — including a present null,
+// whose value is nil — and (nil, false) for a missing key. Parameters decodes
+// on demand and returns a fresh value; MapParams returns the stored value
+// as-is.
 type Params interface {
 	Len() int
 	Keys() []byte

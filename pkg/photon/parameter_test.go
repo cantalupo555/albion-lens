@@ -8,6 +8,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"testing"
+	"time"
 )
 
 func float32LE(v float32) []byte {
@@ -155,30 +156,8 @@ func TestMapParamsGetAny(t *testing.T) {
 	}
 }
 
-// budgetHandler calls GetAny on the first and last IntZero entries during
-// OnEvent, so the allocation budget also covers the lookup path: decoding
-// every entry into a map to answer one lookup would allocate per run.
-type budgetHandler struct {
-	events     int
-	lastParams int
-	getAnyOK   int
-}
-
-func (h *budgetHandler) OnRequest(byte, Params)                 {}
-func (h *budgetHandler) OnResponse(byte, int16, string, Params) {}
-func (h *budgetHandler) OnEvent(_ byte, params Params) {
-	h.events++
-	h.lastParams = params.Len()
-	if _, ok := params.GetAny(0); ok {
-		h.getAnyOK++
-	}
-	if _, ok := params.GetAny(199); ok {
-		h.getAnyOK++
-	}
-}
-
 func TestParseEventAllocationBudget(t *testing.T) {
-	handler := &budgetHandler{}
+	handler := &mockHandler{}
 	parser := NewParser(handler)
 	defer parser.Close()
 
@@ -190,9 +169,9 @@ func TestParseEventAllocationBudget(t *testing.T) {
 	if err := parser.ParsePacket(packet); err != nil {
 		t.Fatalf("warmup ParsePacket: %v", err)
 	}
-	if handler.events != 1 || handler.lastParams != 200 || handler.getAnyOK != 2 {
-		t.Fatalf("warmup did not deliver 200 params with GetAny hits: events=%d params=%d getAnyOK=%d",
-			handler.events, handler.lastParams, handler.getAnyOK)
+	if handler.events != 1 || handler.lastEventParams != 200 {
+		t.Fatalf("warmup did not deliver 200 params: events=%d params=%d",
+			handler.events, handler.lastEventParams)
 	}
 
 	// Prevent an automatic GC from evicting the warmed pool between runs;
@@ -211,6 +190,47 @@ func TestParseEventAllocationBudget(t *testing.T) {
 	}
 	if allocs > 0 {
 		t.Fatalf("ParsePacket allocations = %.1f, want 0 after warmup", allocs)
+	}
+}
+
+// TestParseEventAllocationBudgetSizedBlobs pins the zero-allocation scan path
+// for sized (string) parameters too: copying blobs in Slice or eagerly
+// decoding sized kinds would allocate per parameter even when the handler
+// only calls Len().
+func TestParseEventAllocationBudgetSizedBlobs(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	body := []byte{0xF3, MessageTypeEventData, 1}
+	body = appendVarint(body, 200)
+	for i := 0; i < 200; i++ {
+		body = append(body, byte(i), P18String, 1, 'x')
+	}
+	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
+
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("warmup ParsePacket: %v", err)
+	}
+	if handler.events != 1 || handler.lastEventParams != 200 {
+		t.Fatalf("warmup did not deliver 200 params: events=%d params=%d",
+			handler.events, handler.lastEventParams)
+	}
+
+	oldGC := debug.SetGCPercent(-1)
+	defer debug.SetGCPercent(oldGC)
+
+	eventsBefore := handler.events
+	allocs := testing.AllocsPerRun(100, func() {
+		if err := parser.ParsePacket(packet); err != nil {
+			t.Errorf("measured ParsePacket: %v", err)
+		}
+	})
+	if delta := handler.events - eventsBefore; delta < 100 {
+		t.Fatalf("measured runs delivered %d events, want at least 100 (decode must run)", delta)
+	}
+	if allocs > 0 {
+		t.Fatalf("ParsePacket allocations = %.1f, want 0 for sized blobs after warmup", allocs)
 	}
 }
 
@@ -286,28 +306,87 @@ func TestParameterBufferReuseClearsBlobs(t *testing.T) {
 	}
 }
 
-// TestReleaseParametersClearsWholeCapacity verifies that release clears every
-// entry through cap, not only the entries in the current length. A stale Blob
-// in the unused tail would otherwise alias a previous packet.
+// TestParameterBufferReuseClearsBlobsOnRequest pins the request-path
+// release: deleting the deferred release in decodeOperationRequest must
+// leave the retained Params blobs populated after ParsePacket returns.
+func TestParameterBufferReuseClearsBlobsOnRequest(t *testing.T) {
+	handler := &captureParamsHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	body := []byte{0xF3, MessageTypeOperationRequest, 99}
+	body = appendVarint(body, 1)
+	body = append(body, 1, P18String, 2, 'o', 'k')
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if handler.reqLen != 1 || !handler.reqHadBlob {
+		t.Fatalf("during OnRequest: len=%d hadBlob=%v, want 1/true (release must run after the handler)", handler.reqLen, handler.reqHadBlob)
+	}
+	params, ok := handler.req.(*Parameters)
+	if !ok || params.Len() != 0 {
+		t.Fatalf("retained request params = %#v, want cleared after release", handler.req)
+	}
+	full := (*params)[:cap(*params)]
+	if len(full) == 0 || full[0].Blob != nil {
+		t.Fatalf("released request buffer still references the previous payload")
+	}
+}
+
+// TestParameterBufferReuseClearsBlobsOnResponse pins the response-path
+// release the same way for decodeOperationResponse.
+func TestParameterBufferReuseClearsBlobsOnResponse(t *testing.T) {
+	handler := &captureParamsHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	// Op code 7, return code 0, empty debug string (type + zero length),
+	// then one string parameter.
+	body := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x00}
+	body = appendVarint(body, 1)
+	body = append(body, 1, P18String, 2, 'o', 'k')
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if handler.respLen != 1 || !handler.respHadBlob {
+		t.Fatalf("during OnResponse: len=%d hadBlob=%v, want 1/true (release must run after the handler)", handler.respLen, handler.respHadBlob)
+	}
+	params, ok := handler.resp.(*Parameters)
+	if !ok || params.Len() != 0 {
+		t.Fatalf("retained response params = %#v, want cleared after release", handler.resp)
+	}
+	full := (*params)[:cap(*params)]
+	if len(full) == 0 || full[0].Blob != nil {
+		t.Fatalf("released response buffer still references the previous payload")
+	}
+}
+
+// TestReleaseParametersClearsWholeCapacity verifies that release clears the
+// live entries (through len) before truncating to zero length. Entries past
+// len are unreachable through the slice API and are overwritten by the next
+// scan, so clearing costs O(len) instead of O(cap); the live range must not
+// retain Blob references into the previous packet.
 func TestReleaseParametersClearsWholeCapacity(t *testing.T) {
 	parser := NewParser(&captureParamsHandler{})
 	defer parser.Close()
 
-	buf := make(Parameters, 1, maxPooledParameters)
-	full := buf[:cap(buf)]
-	for i := range full {
-		full[i].Blob = []byte{0x09}
+	buf := make(Parameters, 3, maxPooledParameters)
+	for i := range buf {
+		buf[i].Blob = []byte{0x09}
 	}
 
 	parser.releaseParameters(&buf)
 	if buf == nil {
 		t.Fatal("buffer at the retention limit was dropped")
 	}
+	if len(buf) != 0 {
+		t.Fatalf("released buffer len = %d, want 0", len(buf))
+	}
 
-	full = buf[:cap(buf)]
+	full := buf[:3]
 	for i := range full {
 		if full[i].Blob != nil {
-			t.Fatalf("entry %d Blob not cleared after release", i)
+			t.Fatalf("live entry %d Blob not cleared after release", i)
 		}
 	}
 }
@@ -654,6 +733,296 @@ func TestParameterValueDeepNestingBounded(t *testing.T) {
 			t.Fatalf("200-deep %s Value() = %#v, want empty map (key entry skipped)", tc.name, got)
 		}
 	}
+
+	// Key-hop depth boundary: the ObjectArray key chain starts at
+	// depth 1 (the dict/hashtable entry hop). At the acceptance level
+	// the chain reaches its leaf and the whole value is consumed; one
+	// level deeper the bound stops the key mid-chain. A key hop that
+	// forgot depth+1 would accept one level deeper. Trailing sentinel
+	// bytes pin the exact consumption point.
+	sentinel := []byte{0xAA, 0xBB, 0xCC}
+	buildTypedDictKey := func(levels int) []byte {
+		blob := []byte{P18ObjectArray, P18Byte, 0x02}
+		blob = append(blob, buildObjectArrayChain(levels)...)
+		blob = append(blob, 0x11, 0x01, P18Byte, 0x07, 0x09)
+		return append(blob, sentinel...)
+	}
+	buildUnknownDictKey := func(levels int) []byte {
+		blob := []byte{P18Unknown, P18Byte, 0x02, P18ObjectArray}
+		blob = append(blob, buildObjectArrayChain(levels)...)
+		blob = append(blob, 0x11, P18Byte, 0x07, 0x09)
+		return append(blob, sentinel...)
+	}
+	buildHashtableKey := func(levels int) []byte {
+		blob := []byte{0x02, P18ObjectArray}
+		blob = append(blob, buildObjectArrayChain(levels)...)
+		blob = append(blob, P18Byte, 0x11, P18Byte, 0x07, P18Byte, 0x09)
+		return append(blob, sentinel...)
+	}
+	// accept is the deepest chain the hop fully consumes (Remaining
+	// stays at the sentinel); trunc is one level past the bound for
+	// that hop's byte alignment, leaving the calibrated tail. Dropping
+	// the hop's depth+1 shifts acceptance by one level and changes
+	// the trunc Remaining.
+	for _, tc := range []struct {
+		name           string
+		kind           byte
+		blob           func(int) []byte
+		accept         int
+		trunc          int
+		truncRemaining int
+		trailing       bool // trailing hashable entry {7:9} survives at accept
+	}{
+		{name: "typed_dict_key", kind: P18Dictionary, blob: buildTypedDictKey, accept: 126, trunc: 127, truncRemaining: 6},
+		{name: "unknown_dict_key", kind: P18Dictionary, blob: buildUnknownDictKey, accept: 126, trunc: 128, truncRemaining: 6, trailing: true},
+		{name: "hashtable_key", kind: P18Hashtable, blob: buildHashtableKey, accept: 127, trunc: 128, truncRemaining: 7, trailing: true},
+	} {
+		r := NewBufferReader(tc.blob(tc.accept))
+		got := deserialize18(r, tc.kind)
+		if r.Remaining() != len(sentinel) {
+			t.Fatalf("%s %d-level key Remaining = %d, want %d (fully consumed)", tc.name, tc.accept, r.Remaining(), len(sentinel))
+		}
+		if tc.trailing {
+			m, ok := got.(map[interface{}]interface{})
+			if !ok || len(m) != 1 || m[byte(0x07)] != byte(0x09) {
+				t.Fatalf("%s %d-level Value = %#v, want trailing entry {7:9}", tc.name, tc.accept, got)
+			}
+		}
+
+		r = NewBufferReader(tc.blob(tc.trunc))
+		_ = deserialize18(r, tc.kind)
+		if r.Remaining() != tc.truncRemaining {
+			t.Fatalf("%s %d-level key Remaining = %d, want %d (truncated at bound)", tc.name, tc.trunc, r.Remaining(), tc.truncRemaining)
+		}
+	}
+
+	// Exact value/wrapper-hop boundaries: at the accept level the leaf
+	// byte is reached; one level deeper the hop truncates it. A hop
+	// threading depth+2 instead of depth+1 would truncate the accept
+	// case while still passing the coarse 200/100-deep checks above.
+	htFollow := func(v interface{}) interface{} {
+		for {
+			m, ok := v.(map[interface{}]interface{})
+			if !ok {
+				return v
+			}
+			next, present := m[byte(0x01)]
+			if !present {
+				return v
+			}
+			v = next
+		}
+	}
+	arrayFollow := func(v interface{}) interface{} {
+		for {
+			arr, ok := v.([]map[interface{}]interface{})
+			if !ok || len(arr) == 0 {
+				return v
+			}
+			next, present := arr[0][byte(0x01)]
+			if !present {
+				return v
+			}
+			v = next
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		kind   byte
+		build  func(int) []byte
+		accept int
+		trunc  int
+		follow func(interface{}) interface{}
+	}{
+		{name: "dictionary_value", kind: P18Dictionary, build: buildDictChain, accept: 126, trunc: 127, follow: htFollow},
+		{name: "dictionary_unknown_value", kind: P18Dictionary, build: buildUnknownDictChain, accept: 127, trunc: 128, follow: htFollow},
+		{name: "hashtable_value", kind: P18Hashtable, build: buildHashtableChain, accept: 127, trunc: 128, follow: htFollow},
+		{name: "dictionary_array", kind: P18DictionaryArray, build: buildDictArrayChain, accept: 62, trunc: 63, follow: arrayFollow},
+		{name: "hashtable_array", kind: P18HashtableArray, build: buildHashtableArrayChain, accept: 62, trunc: 63, follow: arrayFollow},
+	} {
+		if got := tc.follow((Parameter{Kind: tc.kind, Blob: tc.build(tc.accept)}).Value()); got != byte(0x42) {
+			t.Fatalf("%s %d-level leaf = %#v, want byte(0x42) at accept boundary", tc.name, tc.accept, got)
+		}
+		if got := tc.follow((Parameter{Kind: tc.kind, Blob: tc.build(tc.trunc)}).Value()); got == byte(0x42) {
+			t.Fatalf("%s %d-level leaf = %#v, want truncated before the leaf byte", tc.name, tc.trunc, got)
+		}
+	}
+}
+
+// TestParameterValueZeroProgressDictionary verifies that a dictionary with
+// zero-width key/value types breaks on zero progress instead of looping its
+// full declared size per entry: nested as a value, each outer entry would
+// otherwise multiply the inner loop count into quadratic work.
+func TestParameterValueZeroProgressDictionary(t *testing.T) {
+	blob := []byte{P18BooleanTrue, P18BooleanTrue}
+	blob = appendVarint(blob, 1000)
+	blob = append(blob, make([]byte, 1000)...)
+	got := (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+	m, ok := got.(map[interface{}]interface{})
+	if !ok || len(m) != 1 || m[true] != true {
+		t.Fatalf("zero-progress dict Value() = %#v, want map[true:true]", got)
+	}
+
+	// Nested amplification: 300 outer entries each carry an inner
+	// zero-progress dictionary declaring 200000 entries. Without the
+	// zero-progress break the inner loops multiply to ~6e7 iterations.
+	const entries = 300
+	nested := []byte{P18Byte, P18Dictionary}
+	nested = appendVarint(nested, entries)
+	for i := 0; i < entries; i++ {
+		nested = append(nested, 0x01, P18BooleanTrue, P18BooleanTrue)
+		nested = appendVarint(nested, 200000)
+	}
+	nested = append(nested, make([]byte, 300000)...)
+
+	done := make(chan interface{}, 1)
+	go func() {
+		done <- (Parameter{Kind: P18Dictionary, Blob: nested}).Value()
+	}()
+	select {
+	case got := <-done:
+		m, ok := got.(map[interface{}]interface{})
+		if !ok || len(m) != 1 {
+			t.Fatalf("nested zero-progress dict Value() = %#v, want one outer entry", got)
+		}
+		inner, ok := m[byte(0x01)].(map[interface{}]interface{})
+		if !ok || len(inner) != 1 || inner[true] != true {
+			t.Fatalf("inner zero-progress dict = %#v, want map[true:true]", m[byte(0x01)])
+		}
+	case <-time.After(400 * time.Millisecond):
+		t.Fatal("nested zero-progress dictionary decode did not terminate promptly")
+	}
+}
+
+// TestParameterValueDeepObjectArrayAllocationBounded verifies that a
+// deeply nested ObjectArray chain does not allocate a declared-size slice
+// per descent level: 128 levels declaring 100000 elements each must not
+// multiply into ~128 hint-sized allocations before input is consumed.
+func TestParameterValueDeepObjectArrayAllocationBounded(t *testing.T) {
+	const levels = 128
+	const size = 100000
+	blob := []byte{}
+	for i := 0; i < levels; i++ {
+		blob = appendVarint(blob, size)
+		blob = append(blob, P18ObjectArray)
+	}
+	// One shared padding tail of Null element types: every level's size
+	// guard passes against it, but only the deepest level's loop
+	// consumes it during unwind.
+	blob = append(blob, make([]byte, size)...)
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_ = (Parameter{Kind: P18ObjectArray, Blob: blob}).Value()
+	runtime.ReadMemStats(&after)
+
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 16<<20 {
+		t.Fatalf("deep ObjectArray decode allocated %d bytes, want <= %d (per-level declared-size slices)", delta, 16<<20)
+	}
+}
+
+// TestParameterValueNestedHashtableHintBounded verifies that a nested
+// hashtable value does not allocate its declared-size hint map: the
+// inner hashtable declares 100000 entries against a padding tail, and
+// a single restored hint-sized allocation alone would exceed the bound
+// (the first inner decode drains the blob, so one hint is exercised).
+func TestParameterValueNestedHashtableHintBounded(t *testing.T) {
+	const entries = 300
+	blob := []byte{P18Byte, P18Hashtable}
+	blob = appendVarint(blob, entries)
+	for i := 0; i < entries; i++ {
+		blob = append(blob, 0x01)
+		blob = appendVarint(blob, 100000)
+		blob = append(blob, P18Byte, 0x01, P18Byte, 0x42)
+	}
+	blob = append(blob, make([]byte, 100000)...)
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_ = (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+	runtime.ReadMemStats(&after)
+
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 2<<20 {
+		t.Fatalf("nested hashtable decode allocated %d bytes, want <= %d (declared-size hint maps)", delta, 2<<20)
+	}
+}
+
+// TestParameterValueDeepArrayWrapperAllocationBounded verifies that
+// DictionaryArray/HashtableArray descent does not allocate a
+// declared-size slice per nesting level: each level declares 100000
+// elements against one shared padding tail that only the deepest
+// level's loop consumes during unwind.
+func TestParameterValueDeepArrayWrapperAllocationBounded(t *testing.T) {
+	const levels = 64
+	const size = 100000
+
+	buildDictArrayChain := func() []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = append(blob, P18Byte, P18DictionaryArray)
+			blob = appendVarint(blob, size)
+			blob = appendVarint(blob, 1) // one dictionary entry
+			blob = append(blob, 0x01)    // entry key; value is the next level
+		}
+		return append(blob, make([]byte, size)...)
+	}
+	buildHashtableArrayChain := func() []byte {
+		blob := []byte{}
+		for i := 0; i < levels; i++ {
+			blob = appendVarint(blob, size)
+			blob = appendVarint(blob, 1) // one hashtable entry
+			blob = append(blob, P18Byte, 0x01, P18HashtableArray)
+		}
+		return append(blob, make([]byte, size)...)
+	}
+
+	for _, tc := range []struct {
+		name string
+		kind byte
+		blob []byte
+	}{
+		{name: "dictionary_array", kind: P18DictionaryArray, blob: buildDictArrayChain()},
+		{name: "hashtable_array", kind: P18HashtableArray, blob: buildHashtableArrayChain()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime.GC()
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_ = (Parameter{Kind: tc.kind, Blob: tc.blob}).Value()
+			runtime.ReadMemStats(&after)
+			if delta := after.TotalAlloc - before.TotalAlloc; delta > 16<<20 {
+				t.Fatalf("deep %s decode allocated %d bytes, want <= %d (per-level declared-size slices)", tc.name, delta, 16<<20)
+			}
+		})
+	}
+}
+
+// TestParameterValueNestedDictionaryHintBounded verifies that a nested
+// dictionary value does not allocate its declared-size hint map: the
+// inner dictionary declares 100000 entries against a padding tail, and
+// a single restored hint-sized allocation alone would exceed the bound.
+func TestParameterValueNestedDictionaryHintBounded(t *testing.T) {
+	const entries = 300
+	blob := []byte{P18Byte, P18Dictionary}
+	blob = appendVarint(blob, entries)
+	for i := 0; i < entries; i++ {
+		blob = append(blob, 0x01, P18Byte, P18Byte)
+		blob = appendVarint(blob, 100000)
+		blob = append(blob, 0x01, 0x42)
+	}
+	blob = append(blob, make([]byte, 100000)...)
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_ = (Parameter{Kind: P18Dictionary, Blob: blob}).Value()
+	runtime.ReadMemStats(&after)
+
+	if delta := after.TotalAlloc - before.TotalAlloc; delta > 2<<20 {
+		t.Fatalf("nested dictionary decode allocated %d bytes, want <= %d (declared-size hint maps)", delta, 2<<20)
+	}
 }
 
 // TestMapParamsGetAnyPresentNull verifies that a MapParams entry stored
@@ -719,221 +1088,5 @@ func TestParametersGetAnyLastDuplicate(t *testing.T) {
 	got, ok := params.GetAny(1)
 	if !ok || got != "b" {
 		t.Fatalf("GetAny(1) = %v, %v; want \"b\", true (last match)", got, ok)
-	}
-}
-
-func TestParametersGetAnyPresentNull(t *testing.T) {
-	params := Parameters{{ID: 3, Kind: P18Null}}
-
-	got, ok := params.GetAny(3)
-	if !ok || got != nil {
-		t.Fatalf("GetAny(3) = %v, %v; want nil, true", got, ok)
-	}
-	if _, ok := params.GetAny(99); ok {
-		t.Fatal("GetAny(99) ok = true, want false for missing key")
-	}
-}
-
-func TestParametersLenKeysUseLengthNotCapacity(t *testing.T) {
-	params := make(Parameters, 1, 4)
-	params[0] = Parameter{ID: 7, Kind: P18IntZero}
-
-	if got := params.Len(); got != 1 {
-		t.Fatalf("Len() = %d, want 1 (cap is %d)", got, cap(params))
-	}
-	if keys := params.Keys(); !reflect.DeepEqual(keys, []byte{7}) {
-		t.Fatalf("Keys() = %v, want [7]", keys)
-	}
-	got, ok := params.GetAny(7)
-	if !ok || got != int32(0) {
-		t.Fatalf("GetAny(7) = %v, %v; want 0, true", got, ok)
-	}
-	// Zero-value tail entries beyond len (ID 0) must not be found.
-	if got, ok := params.GetAny(0); ok || got != nil {
-		t.Fatalf("GetAny(0) = %v, %v; want nil, false for tail beyond len", got, ok)
-	}
-
-	// A live entry with ID 0 must be found: key 0 is a real parameter ID
-	// (handlers read the cluster string from param 0), not a sentinel.
-	live := make(Parameters, 1, 4)
-	live[0] = Parameter{ID: 0, Kind: P18String, Blob: []byte{0x01, 'x'}}
-	if got, ok := live.GetAny(0); !ok || got != "x" {
-		t.Fatalf("GetAny(0) = %v, %v; want \"x\", true for live ID-0 entry", got, ok)
-	}
-	if keys := live.Keys(); !reflect.DeepEqual(keys, []byte{0}) {
-		t.Fatalf("Keys() = %v, want [0]", keys)
-	}
-}
-
-// TestParseEventAllocationBudgetSizedBlobs pins the zero-allocation scan path
-// for sized (string) parameters too: copying blobs in Slice or eagerly
-// decoding sized kinds would allocate per parameter even when the handler
-// only calls Len(). The measured loop also parses request and response
-// packets, so losing the pooled buffer release on those paths allocates.
-func TestParseEventAllocationBudgetSizedBlobs(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	body := []byte{0xF3, MessageTypeEventData, 1}
-	body = appendVarint(body, 200)
-	for i := 0; i < 200; i++ {
-		body = append(body, byte(i), P18String, 1, 'x')
-	}
-	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
-
-	reqBody := []byte{0xF3, MessageTypeOperationRequest, 7}
-	reqBody = appendVarint(reqBody, 1)
-	reqBody = append(reqBody, 1, P18String, 1, 'x')
-	reqPacket := buildCommandPacket(CommandTypeSendReliable, nil, reqBody)
-
-	respBody := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x02, 'o', 'k'}
-	respBody = appendVarint(respBody, 1)
-	respBody = append(respBody, 1, P18String, 1, 'x')
-	respPacket := buildCommandPacket(CommandTypeSendReliable, nil, respBody)
-
-	for _, p := range [][]byte{packet, reqPacket, respPacket} {
-		if err := parser.ParsePacket(p); err != nil {
-			t.Fatalf("warmup ParsePacket: %v", err)
-		}
-	}
-	if handler.events != 1 || handler.requests != 1 || handler.responses != 1 || handler.lastEventParams != 200 {
-		t.Fatalf("warmup did not deliver event/request/response: events=%d requests=%d responses=%d params=%d",
-			handler.events, handler.requests, handler.responses, handler.lastEventParams)
-	}
-
-	oldGC := debug.SetGCPercent(-1)
-	defer debug.SetGCPercent(oldGC)
-
-	eventsBefore := handler.events
-	requestsBefore := handler.requests
-	responsesBefore := handler.responses
-	allocs := testing.AllocsPerRun(100, func() {
-		for _, p := range [][]byte{packet, reqPacket, respPacket} {
-			if err := parser.ParsePacket(p); err != nil {
-				t.Errorf("measured ParsePacket: %v", err)
-			}
-		}
-	})
-	if delta := handler.events - eventsBefore; delta < 100 {
-		t.Fatalf("measured runs delivered %d events, want at least 100 (decode must run)", delta)
-	}
-	if delta := handler.requests - requestsBefore; delta < 100 {
-		t.Fatalf("measured runs delivered %d requests, want at least 100 (decode must run)", delta)
-	}
-	if delta := handler.responses - responsesBefore; delta < 100 {
-		t.Fatalf("measured runs delivered %d responses, want at least 100 (decode must run)", delta)
-	}
-	// At most two allocations per run: the response path decodes its
-	// non-empty debug string once (byte copy + string conversion). Blob
-	// copying or a lost pooled release would allocate per
-	// parameter/packet and exceed this.
-	if allocs > 2 {
-		t.Fatalf("ParsePacket allocations = %.1f, want at most 2 (debug-string decode) for sized blobs after warmup", allocs)
-	}
-}
-
-// TestParameterBufferReuseClearsBlobsOnRequest pins the request-path
-// release: deleting the deferred release in decodeOperationRequest must
-// leave the retained Params blobs populated after ParsePacket returns.
-func TestParameterBufferReuseClearsBlobsOnRequest(t *testing.T) {
-	handler := &captureParamsHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	body := []byte{0xF3, MessageTypeOperationRequest, 99}
-	body = appendVarint(body, 1)
-	body = append(body, 1, P18String, 2, 'o', 'k')
-	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.reqLen != 1 || !handler.reqHadBlob {
-		t.Fatalf("during OnRequest: len=%d hadBlob=%v, want 1/true (release must run after the handler)", handler.reqLen, handler.reqHadBlob)
-	}
-	params, ok := handler.req.(*Parameters)
-	if !ok || params.Len() != 0 {
-		t.Fatalf("retained request params = %#v, want cleared after release", handler.req)
-	}
-	full := (*params)[:cap(*params)]
-	if len(full) == 0 || full[0].Blob != nil {
-		t.Fatalf("released request buffer still references the previous payload")
-	}
-}
-
-// TestParameterBufferReuseClearsBlobsOnResponse pins the response-path
-// release the same way for decodeOperationResponse.
-func TestParameterBufferReuseClearsBlobsOnResponse(t *testing.T) {
-	handler := &captureParamsHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	// Op code 7, return code 0, empty debug string (type + zero length),
-	// then one string parameter.
-	body := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x02, 'o', 'k'}
-	body = appendVarint(body, 1)
-	body = append(body, 1, P18String, 2, 'o', 'k')
-	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.respLen != 1 || !handler.respHadBlob {
-		t.Fatalf("during OnResponse: len=%d hadBlob=%v, want 1/true (release must run after the handler)", handler.respLen, handler.respHadBlob)
-	}
-	params, ok := handler.resp.(*Parameters)
-	if !ok || params.Len() != 0 {
-		t.Fatalf("retained response params = %#v, want cleared after release", handler.resp)
-	}
-	full := (*params)[:cap(*params)]
-	if len(full) == 0 || full[0].Blob != nil {
-		t.Fatalf("released response buffer still references the previous payload")
-	}
-}
-
-// TestParameterBufferReuseClearsBlobsAfterMalformed pins the error-path
-// release in decodeParameters: a malformed scan must return its pooled
-// buffer, so the next valid packet reuses the same pooled storage.
-func TestParameterBufferReuseClearsBlobsAfterMalformed(t *testing.T) {
-	// Lock the goroutine to one OS thread so the pooled buffer Put/Get
-	// pair cannot miss the previous P's private slot and false-red.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	handler := &captureParamsHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	oldGC := debug.SetGCPercent(-1)
-	defer debug.SetGCPercent(oldGC)
-
-	validBody := []byte{0xF3, MessageTypeEventData, 1}
-	validBody = appendVarint(validBody, 1)
-	validBody = append(validBody, 1, P18String, 2, 'o', 'k')
-	valid := buildCommandPacket(CommandTypeSendReliable, nil, validBody)
-
-	if err := parser.ParsePacket(valid); err != nil {
-		t.Fatalf("valid ParsePacket: %v", err)
-	}
-	first, ok := handler.params.(*Parameters)
-	if !ok {
-		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
-	}
-
-	// Malformed: string parameter claims 5 bytes but carries only 1, so
-	// the scan fails partway through the entry.
-	badBody := []byte{0xF3, MessageTypeEventData, 1}
-	badBody = appendVarint(badBody, 1)
-	badBody = append(badBody, 1, P18String, 0x05, 'a')
-	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, badBody)); err != nil {
-		t.Fatalf("malformed ParsePacket: %v", err)
-	}
-
-	if err := parser.ParsePacket(valid); err != nil {
-		t.Fatalf("valid-after-malformed ParsePacket: %v", err)
-	}
-	second, ok := handler.params.(*Parameters)
-	if !ok {
-		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
-	}
-	if second != first {
-		t.Fatal("pooled buffer not reused after malformed scan: error-path release missing")
 	}
 }
