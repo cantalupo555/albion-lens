@@ -1,5 +1,10 @@
 package photon
 
+import (
+	"fmt"
+	"reflect"
+)
+
 // Protocol18 type codes (from Protocol18Type.cs)
 const (
 	P18Unknown             = 0
@@ -50,26 +55,376 @@ const (
 	P18CustomTypeSlim      = 128
 )
 
-// decodeParameterTable18 decodes a Protocol18 parameter table.
-// Format: [count:1byte] then for each entry: [key:1byte][typeCode:1byte][value]
-func decodeParameterTable18(r *BufferReader) map[byte]interface{} {
-	if r.Remaining() < 1 {
-		return make(map[byte]interface{})
+// maxParameters bounds the parameter table so a malformed varint cannot
+// trigger an unbounded parameter-slice allocation. Real Albion captures stay
+// well below 100 parameters; the cap leaves room for protocol growth while
+// keeping a crafted frame bounded.
+const maxParameters = 4096
+
+// maxScanDepth bounds nested collection scanning. Each nesting level costs
+// only a few wire bytes (an ObjectArray level is a count varint plus an
+// element type byte), so a crafted multi-megabyte fragment could otherwise
+// drive millions of recursive calls and overflow the goroutine stack. Real
+// parameter values nest only a few levels deep.
+const maxScanDepth = 128
+
+// scanParameters18 scans a Protocol18 parameter table into dst without
+// materializing values. The Blob of each parameter is an exact view into the
+// reader data and can be decoded later with deserialize18. A malformed table
+// or one nesting deeper than maxScanDepth fails the scan with an error; the
+// failing parameter's Blob is then not captured.
+func scanParameters18(r *BufferReader, dst Parameters) (Parameters, error) {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return nil, err
+	}
+	// Each entry needs at least a key byte and a type byte.
+	if count > maxParameters || int(count)*2 > r.Remaining() {
+		return nil, fmt.Errorf("invalid parameter count %d", count)
 	}
 
-	size, _ := r.ReadByte()
-	params := make(map[byte]interface{}, size)
+	if cap(dst) < int(count) {
+		dst = make(Parameters, count)
+	} else {
+		// Pooled buffers are cleared by releaseParameters before they are
+		// returned, so reuse does not need a second full-capacity clear.
+		dst = dst[:count]
+	}
 
-	for i := 0; i < int(size); i++ {
-		if r.Remaining() < 2 {
-			break
+	for i := 0; i < int(count); i++ {
+		id, err := r.ReadByte()
+		if err != nil {
+			return dst[:i], err
 		}
-		key, _ := r.ReadByte()
-		typeCode, _ := r.ReadByte()
-		params[key] = deserialize18(r, typeCode)
+		kind, err := r.ReadByte()
+		if err != nil {
+			return dst[:i], err
+		}
+		dst[i].ID = id
+		dst[i].Kind = kind
+
+		start := r.Offset()
+		if err := scanParameter18(r, kind, 0); err != nil {
+			return dst[:i+1], err
+		}
+		dst[i].Blob = r.Slice(start, r.Offset())
 	}
 
-	return params
+	return dst[:count], nil
+}
+
+// scanParameter18 advances the reader over one parameter value without
+// materializing it. It must consume exactly the bytes deserialize18 consumes.
+func scanParameter18(r *BufferReader, kind byte, depth int) error {
+	if depth > maxScanDepth {
+		return fmt.Errorf("parameter nesting exceeds depth %d", maxScanDepth)
+	}
+	if kind >= P18CustomTypeSlim {
+		return scanSized18(r)
+	}
+
+	switch kind {
+	case P18Boolean, P18Byte, P18Int1, P18Int1Negative, P18Long1, P18Long1Negative:
+		return r.Skip(1)
+	case P18Short, P18Int2, P18Int2Negative, P18Long2, P18Long2Negative:
+		return r.Skip(2)
+	case P18Float:
+		return r.Skip(4)
+	case P18Double:
+		return r.Skip(8)
+	case P18String:
+		return scanSized18(r)
+	case P18Null, P18Unknown,
+		P18BooleanFalse, P18BooleanTrue,
+		P18ShortZero, P18IntZero, P18LongZero,
+		P18FloatZero, P18DoubleZero, P18ByteZero:
+		return nil
+	case P18CompressedInt:
+		_, err := r.ReadVarint32()
+		return err
+	case P18CompressedLong:
+		_, err := r.ReadVarint64()
+		return err
+	case P18Custom:
+		if _, err := r.ReadByte(); err != nil {
+			return err
+		}
+		return scanSized18(r)
+	case P18Dictionary:
+		keyType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		valueType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		return scanDictEntries18(r, keyType, valueType, depth)
+	case P18Hashtable:
+		return scanHashtable18(r, depth)
+	case P18ObjectArray, P18Array:
+		return scanObjectArray18(r, depth)
+	case P18BooleanArray:
+		return scanBooleanArray18(r)
+	case P18ByteArray:
+		return scanFixedArray18(r, 1)
+	case P18ShortArray:
+		return scanFixedArray18(r, 2)
+	case P18FloatArray:
+		return scanFixedArray18(r, 4)
+	case P18DoubleArray:
+		return scanFixedArray18(r, 8)
+	case P18StringArray:
+		return scanStringArray18(r)
+	case P18CompressedIntArray:
+		return scanCompressedIntArray18(r)
+	case P18CompressedLongArray:
+		return scanCompressedLongArray18(r)
+	case P18CustomTypeArray:
+		return scanCustomTypeArray18(r)
+	case P18DictionaryArray:
+		return scanDictionaryArray18(r, depth)
+	case P18HashtableArray:
+		return scanHashtableArray18(r, depth)
+	default:
+		return fmt.Errorf("unsupported Protocol18 type %d", kind)
+	}
+}
+
+// scanSized18 skips a varint-length-prefixed byte payload.
+func scanSized18(r *BufferReader) error {
+	size, err := r.ReadVarint32()
+	if err != nil {
+		return err
+	}
+	if uint64(size) > uint64(r.Remaining()) {
+		return ErrBufferUnderflow
+	}
+	return r.Skip(int(size))
+}
+
+// readCount18 reads a count and rejects counts larger than the remaining
+// bytes. It is the conservative bound shared by variable-length collections.
+func readCount18(r *BufferReader) (uint32, error) {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return 0, err
+	}
+	if count > uint32(r.Remaining()) {
+		return 0, ErrBufferUnderflow
+	}
+	return count, nil
+}
+
+// scanFixedArray18 skips a count followed by count fixed-size elements.
+func scanFixedArray18(r *BufferReader, elemSize int) error {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return err
+	}
+	if uint64(count)*uint64(elemSize) > uint64(r.Remaining()) {
+		return ErrBufferUnderflow
+	}
+	return r.Skip(int(count) * elemSize)
+}
+
+func scanBooleanArray18(r *BufferReader) error {
+	count, err := r.ReadVarint32()
+	if err != nil {
+		return err
+	}
+	packed := (uint64(count) + 7) / 8
+	if packed > uint64(r.Remaining()) {
+		return ErrBufferUnderflow
+	}
+	return r.Skip(int(packed))
+}
+
+func scanStringArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanSized18(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanCompressedIntArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if _, err := r.ReadVarint32(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanCompressedLongArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if _, err := r.ReadVarint64(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanObjectArray18(r *BufferReader, depth int) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		elemType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		if err := scanParameter18(r, elemType, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanHashtable18(r *BufferReader, depth int) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		keyType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		if isNonScalarKind(keyType) {
+			return fmt.Errorf("non-scalar hashtable key type %d", keyType)
+		}
+		if err := scanParameter18(r, keyType, depth+1); err != nil {
+			return err
+		}
+		valueType, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		if err := scanParameter18(r, valueType, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) error {
+	if keyType != P18Unknown && isNonScalarKind(keyType) {
+		return fmt.Errorf("non-scalar dictionary key type %d", keyType)
+	}
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		start := r.Offset()
+		if err := scanTypedKey18(r, keyType, depth+1); err != nil {
+			return err
+		}
+		if err := scanTypedValue18(r, valueType, depth+1); err != nil {
+			return err
+		}
+		// Zero-width key/value types (for example BooleanTrue) would let a
+		// crafted count spin without consuming bytes. Reject that progress
+		// trap instead of stalling the capture goroutine.
+		if r.Offset() == start {
+			return fmt.Errorf("dictionary entry consumed no bytes")
+		}
+	}
+	return nil
+}
+
+// scanTypedKey18 scans one dictionary key, resolving an Unknown kind from
+// the wire and rejecting a resolved non-scalar kind before consuming its
+// value bytes.
+func scanTypedKey18(r *BufferReader, kind byte, depth int) error {
+	if kind == P18Unknown {
+		actual, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		kind = actual
+	}
+	if isNonScalarKind(kind) {
+		return fmt.Errorf("non-scalar dictionary key type %d", kind)
+	}
+	return scanParameter18(r, kind, depth)
+}
+
+func scanTypedValue18(r *BufferReader, kind byte, depth int) error {
+	if kind == P18Unknown {
+		actual, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		return scanParameter18(r, actual, depth)
+	}
+	return scanParameter18(r, kind, depth)
+}
+
+func scanDictionaryArray18(r *BufferReader, depth int) error {
+	keyType, err := r.ReadByte()
+	if err != nil {
+		return err
+	}
+	valueType, err := r.ReadByte()
+	if err != nil {
+		return err
+	}
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanDictEntries18(r, keyType, valueType, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanHashtableArray18(r *BufferReader, depth int) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanHashtable18(r, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func scanCustomTypeArray18(r *BufferReader) error {
+	count, err := readCount18(r)
+	if err != nil {
+		return err
+	}
+	if _, err := r.ReadByte(); err != nil { // inline type code
+		return err
+	}
+	for i := uint32(0); i < count; i++ {
+		if err := scanSized18(r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // deserialize18 dispatches based on Protocol18 type code.
@@ -235,6 +590,37 @@ func readString18(r *BufferReader) string {
 	return string(b)
 }
 
+// isHashableKey reports whether a decoded dictionary/hashtable key can be
+// used as a Go map key. Slice and map key types decode to unhashable values
+// ([]byte, maps, ...) whose insertion would panic; such entries are skipped
+// in decode instead of crashing the caller.
+func isHashableKey(key interface{}) bool {
+	return key != nil && reflect.TypeOf(key).Comparable()
+}
+
+// isNonScalarKind reports whether a Protocol18 kind decodes to an
+// unhashable slice/sized value, so it can never be a dictionary or
+// hashtable key. The scanner rejects such key kinds outright: accepting
+// them would let a later Value() decode insert an unhashable key and
+// panic on the capture path. Dictionary/Hashtable kinds are exempt: they
+// decode to maps, which the decoder guard skips via isHashableKey, and
+// the scanner must still walk them to enforce the nesting depth bound at
+// key hops.
+func isNonScalarKind(kind byte) bool {
+	if kind >= P18CustomTypeSlim {
+		return true
+	}
+	switch kind {
+	case P18Custom, P18ObjectArray, P18Array,
+		P18BooleanArray, P18ByteArray, P18ShortArray, P18FloatArray,
+		P18DoubleArray, P18StringArray, P18CompressedIntArray,
+		P18CompressedLongArray, P18CustomTypeArray, P18DictionaryArray,
+		P18HashtableArray:
+		return true
+	}
+	return false
+}
+
 func deserializeDictionary18(r *BufferReader) map[interface{}]interface{} {
 	if r.Remaining() < 2 {
 		return nil
@@ -272,7 +658,7 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte) map[inte
 		} else {
 			val = deserialize18(r, valueType)
 		}
-		if key != nil {
+		if isHashableKey(key) {
 			dict[key] = val
 		}
 	}
@@ -299,7 +685,7 @@ func deserializeHashtable18(r *BufferReader) map[interface{}]interface{} {
 		}
 		vt, _ := r.ReadByte()
 		val := deserialize18(r, vt)
-		if key != nil {
+		if isHashableKey(key) {
 			dict[key] = val
 		}
 	}

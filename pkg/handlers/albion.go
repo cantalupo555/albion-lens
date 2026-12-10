@@ -16,6 +16,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/items"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // EventCallback is called when a game event is processed
@@ -490,7 +491,7 @@ func (h *AlbionHandler) GetCurrentZone() ZoneInfo {
 // handleChangeCluster parses the ChangeCluster response and forwards it to
 // processZoneTransition. ChangeCluster fires for open-world cluster changes
 // (city, overworld, island). Dungeon entries are primarily detected via OpJoin.
-func (h *AlbionHandler) handleChangeCluster(params map[byte]interface{}) {
+func (h *AlbionHandler) handleChangeCluster(params photon.Params) {
 	h.processZoneTransition(parseChangeClusterResponse(params))
 }
 
@@ -732,8 +733,11 @@ func (h *AlbionHandler) LoadMobDatabase(path string) error {
 // Albion embeds the real code in the parameter dictionary, which can differ
 // from the Photon header byte. Mirrors the reference AlbionParser which
 // ignores the header byte and reads from parameters[253].
-func resolveOperationCode(headerCode byte, parameters map[byte]interface{}) byte {
-	if code, ok := parameters[events.ParamOperationCode]; ok {
+func resolveOperationCode(headerCode byte, parameters photon.Params) byte {
+	if parameters == nil {
+		return headerCode
+	}
+	if code, ok := parameters.GetAny(events.ParamOperationCode); ok {
 		switch v := code.(type) {
 		case byte:
 			return v
@@ -751,12 +755,12 @@ func resolveOperationCode(headerCode byte, parameters map[byte]interface{}) byte
 }
 
 // OnRequest handles operation requests (client -> server)
-func (h *AlbionHandler) OnRequest(operationCode byte, parameters map[byte]interface{}) {
+func (h *AlbionHandler) OnRequest(operationCode byte, parameters photon.Params) {
 	// Requests are not logged to avoid polluting TUI output
 }
 
 // OnResponse handles operation responses (server -> client)
-func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMessage string, parameters map[byte]interface{}) {
+func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMessage string, parameters photon.Params) {
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
 	operationCode = resolveOperationCode(operationCode, parameters)
 
@@ -802,17 +806,19 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 }
 
 // OnEvent handles incoming game events
-func (h *AlbionHandler) OnEvent(eventCode byte, parameters map[byte]interface{}) {
+func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	// Get actual event code from parameter 252 if available
 	actualEventCode := events.EventCode(eventCode)
-	if code, ok := parameters[events.ParamEventCode]; ok {
-		switch v := code.(type) {
-		case int16:
-			actualEventCode = events.EventCode(v)
-		case int32:
-			actualEventCode = events.EventCode(v)
-		case int64:
-			actualEventCode = events.EventCode(v)
+	if parameters != nil {
+		if code, ok := parameters.GetAny(events.ParamEventCode); ok {
+			switch v := code.(type) {
+			case int16:
+				actualEventCode = events.EventCode(v)
+			case int32:
+				actualEventCode = events.EventCode(v)
+			case int64:
+				actualEventCode = events.EventCode(v)
+			}
 		}
 	}
 
@@ -891,7 +897,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters map[byte]interface{})
 }
 
 // trackDiscoveredEvent records event details in discovery mode
-func (h *AlbionHandler) trackDiscoveredEvent(code int16, params map[byte]interface{}, handled bool) {
+func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, handled bool) {
 	h.discoveryMu.Lock()
 	defer h.discoveryMu.Unlock()
 
@@ -910,9 +916,19 @@ func (h *AlbionHandler) trackDiscoveredEvent(code int16, params map[byte]interfa
 	event.Count++
 	event.LastSeen = time.Now()
 
-	// Store sample data and types (only first occurrence or if new params appear)
-	for key, val := range params {
-		if _, exists := event.ParamTypes[key]; !exists {
+	// Store sample data and types (only first occurrence or if new params appear).
+	// GetAny returns decoded, copied values, so SampleData does not alias the
+	// parser's packet buffer. Params may be nil when a frontend reports an event
+	// without decoded parameters; the event is still counted.
+	if params != nil {
+		for _, key := range params.Keys() {
+			if _, exists := event.ParamTypes[key]; exists {
+				continue
+			}
+			val, ok := params.GetAny(key)
+			if !ok {
+				continue
+			}
 			event.ParamTypes[key] = fmt.Sprintf("%T", val)
 			event.SampleData[key] = val
 		}
@@ -1205,7 +1221,10 @@ func (h *AlbionHandler) LoadTotalStats(path string) error {
 
 // handleUpdateFame handles fame/XP gain events
 // Supports multiple event formats as they vary between game versions
-func (h *AlbionHandler) handleUpdateFame(params map[byte]interface{}) {
+func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
+	if params == nil {
+		return
+	}
 	// Detect event format based on available parameters
 	// Format 1 (Event #81 simple): [0]=playerID, [1]=totalFame
 	// Format 2 (Event #82 detailed): [0]=playerID, [1]=totalFame, [2]=gained, [3]=zone
@@ -1230,11 +1249,11 @@ func (h *AlbionHandler) handleUpdateFame(params map[byte]interface{}) {
 	var fameGained int64
 	var zoneFame int64
 
-	if val, ok := params[2]; ok {
+	if val, ok := params.GetAny(2); ok {
 		hasDetailedFormat = true
 		fameGained = toInt64(val)
 	}
-	if val, ok := params[3]; ok {
+	if val, ok := params.GetAny(3); ok {
 		zoneFame = toInt64(val)
 	}
 
@@ -1312,23 +1331,23 @@ func toInt64(val interface{}) int64 {
 // Note: We don't notify here because silver gains are already captured by
 // handleOtherGrabbedLoot. This event only shows total balance, which would
 // cause duplicate entries in the event log.
-func (h *AlbionHandler) handleUpdateMoney(params map[byte]interface{}) {
+func (h *AlbionHandler) handleUpdateMoney(params photon.Params) {
 	// Silver balance updates are tracked but not notified to avoid duplication
 	// The actual silver gains are captured via EventOtherGrabbedLoot
 }
 
 // handleHealthUpdate handles health update events (debug only, no callback)
-func (h *AlbionHandler) handleHealthUpdate(params map[byte]interface{}) {
+func (h *AlbionHandler) handleHealthUpdate(params photon.Params) {
 	// Health updates are too frequent to notify, used only for debug
 }
 
 // handleNewCharacter handles new character events (debug only, no callback)
-func (h *AlbionHandler) handleNewCharacter(params map[byte]interface{}) {
+func (h *AlbionHandler) handleNewCharacter(params photon.Params) {
 	// New character events are informational only
 }
 
 // handleOtherGrabbedLoot handles when another player loots something
-func (h *AlbionHandler) handleOtherGrabbedLoot(params map[byte]interface{}) {
+func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 	// Parameter 1: Looted from
 	lootedFrom := getString(params, 1)
 
@@ -1393,7 +1412,7 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params map[byte]interface{}) {
 }
 
 // handleNewLoot handles new loot available events (debug only, no callback)
-func (h *AlbionHandler) handleNewLoot(params map[byte]interface{}) {
+func (h *AlbionHandler) handleNewLoot(params photon.Params) {
 	// New loot events are informational only
 }
 
@@ -1407,7 +1426,7 @@ func (h *AlbionHandler) handleNewLoot(params map[byte]interface{}) {
 // Kill counting is therefore owned by handleDied (EventDied carries both victim and
 // killer names, so distinct kills are distinguishable and can be deduped correctly).
 // This handler is intentionally a no-op.
-func (h *AlbionHandler) handleKilledPlayer(params map[byte]interface{}) {
+func (h *AlbionHandler) handleKilledPlayer(params photon.Params) {
 	// No-op: see method comment. Kills are counted via EventDied. Emit a debug
 	// signal so the receipt of this event stays traceable in debug mode.
 	h.debugNotify("EventKilledPlayer received (counted via EventDied)", nil)
@@ -1450,7 +1469,7 @@ func (h *AlbionHandler) isDuplicateDeath(key string) bool {
 // This handler is the single source of truth for both kills and deaths:
 //   - a kill is counted when the local player is the killer;
 //   - a death is counted when the local player is the victim.
-func (h *AlbionHandler) handleDied(params map[byte]interface{}) {
+func (h *AlbionHandler) handleDied(params photon.Params) {
 	victim := getString(params, 2)
 	killer := getString(params, 10)
 
@@ -1536,7 +1555,7 @@ func (h *AlbionHandler) handleDied(params map[byte]interface{}) {
 
 // handleUpdateReSpecPoints handles combat fame credit (respec) gain events
 // Event #84: server sends credits gained and silver paid for auto-respec
-func (h *AlbionHandler) handleUpdateReSpecPoints(params map[byte]interface{}) {
+func (h *AlbionHandler) handleUpdateReSpecPoints(params photon.Params) {
 	gainedReSpec := getInt64(params, 2)
 	if gainedReSpec <= 0 {
 		return
@@ -1583,7 +1602,7 @@ func (h *AlbionHandler) classifyRunFromUniqueName(uniqueName string) {
 
 // handleNewShrine handles EventNewShrine (code 395). The shrine uniqueName
 // (param[3]) is used for lazy dungeon mode classification.
-func (h *AlbionHandler) handleNewShrine(params map[byte]interface{}) {
+func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 	uniqueName := getString(params, 3)
 	if h.debug {
 		h.debugNotify(fmt.Sprintf("NewShrine uniqueName=%q", uniqueName), nil)
@@ -1593,7 +1612,7 @@ func (h *AlbionHandler) handleNewShrine(params map[byte]interface{}) {
 
 // handleNewLootChest handles EventNewLootChest (code 391). The chest uniqueName
 // (param[3]) is used for lazy dungeon mode + faction classification.
-func (h *AlbionHandler) handleNewLootChest(params map[byte]interface{}) {
+func (h *AlbionHandler) handleNewLootChest(params photon.Params) {
 	uniqueName := getString(params, 3)
 	if h.debug {
 		h.debugNotify(fmt.Sprintf("NewLootChest uniqueName=%q", uniqueName), nil)
@@ -1603,7 +1622,7 @@ func (h *AlbionHandler) handleNewLootChest(params map[byte]interface{}) {
 
 // handleNewMob handles EventNewMob (code 123). The mob index (param[1]) is used
 // for lazy dungeon tier classification via the mob database.
-func (h *AlbionHandler) handleNewMob(params map[byte]interface{}) {
+func (h *AlbionHandler) handleNewMob(params photon.Params) {
 	mobIndex := int(getInt32(params, 1))
 	if mobIndex == 0 {
 		return
@@ -1618,8 +1637,11 @@ func (h *AlbionHandler) handleNewMob(params map[byte]interface{}) {
 }
 
 // Helper functions to extract typed values from parameters
-func getInt64(params map[byte]interface{}, key byte) int64 {
-	if val, ok := params[key]; ok {
+func getInt64(params photon.Params, key byte) int64 {
+	if params == nil {
+		return 0
+	}
+	if val, ok := params.GetAny(key); ok {
 		switch v := val.(type) {
 		case int64:
 			return v
@@ -1634,8 +1656,11 @@ func getInt64(params map[byte]interface{}, key byte) int64 {
 	return 0
 }
 
-func getInt32(params map[byte]interface{}, key byte) int32 {
-	if val, ok := params[key]; ok {
+func getInt32(params photon.Params, key byte) int32 {
+	if params == nil {
+		return 0
+	}
+	if val, ok := params.GetAny(key); ok {
 		switch v := val.(type) {
 		case int32:
 			return v
@@ -1650,8 +1675,11 @@ func getInt32(params map[byte]interface{}, key byte) int32 {
 	return 0
 }
 
-func getString(params map[byte]interface{}, key byte) string {
-	if val, ok := params[key]; ok {
+func getString(params photon.Params, key byte) string {
+	if params == nil {
+		return ""
+	}
+	if val, ok := params.GetAny(key); ok {
 		if str, ok := val.(string); ok {
 			return str
 		}
@@ -1659,8 +1687,11 @@ func getString(params map[byte]interface{}, key byte) string {
 	return ""
 }
 
-func getBool(params map[byte]interface{}, key byte) bool {
-	if val, ok := params[key]; ok {
+func getBool(params photon.Params, key byte) bool {
+	if params == nil {
+		return false
+	}
+	if val, ok := params.GetAny(key); ok {
 		if b, ok := val.(bool); ok {
 			return b
 		}
@@ -1668,13 +1699,16 @@ func getBool(params map[byte]interface{}, key byte) bool {
 	return false
 }
 
-// getFloatPair extracts a 2-element numeric array (X, Y) from params[key].
+// getFloatPair extracts a 2-element numeric array (X, Y) from params.GetAny(key).
 // Handles the array encodings the photon decoder may produce for a world
 // position: []interface{}, []float32, []float64, []int, []int32, []int64.
 // Returns ok=false when the key is missing, not an array, or has fewer than 2
 // elements. Mirrors the reference ParseWorldPosition acceptance policy.
-func getFloatPair(params map[byte]interface{}, key byte) (x, y float64, ok bool) {
-	val, found := params[key]
+func getFloatPair(params photon.Params, key byte) (x, y float64, ok bool) {
+	if params == nil {
+		return 0, 0, false
+	}
+	val, found := params.GetAny(key)
 	if !found {
 		return 0, 0, false
 	}
@@ -1733,17 +1767,22 @@ func toFloat(v interface{}) (float64, bool) {
 	return 0, false
 }
 
-// dumpParams renders a parameter map as a compact, key-sorted string for debug
+// dumpParams renders a parameter table as a compact, key-sorted string for debug
 // logging. Byte slices and large arrays are truncated to keep output readable.
-func dumpParams(params map[byte]interface{}) string {
-	keys := make([]int, 0, len(params))
-	for k := range params {
-		keys = append(keys, int(k))
+func dumpParams(params photon.Params) string {
+	if params == nil {
+		return "{}"
 	}
-	sort.Ints(keys)
+	keys := params.Keys()
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		v := params[byte(k)]
+	for i, k := range keys {
+		// Duplicate IDs keep only the last value (GetAny), so render each
+		// unique key once instead of repeating it per occurrence.
+		if i > 0 && k == keys[i-1] {
+			continue
+		}
+		v, _ := params.GetAny(k)
 		s := fmt.Sprintf("%v", v)
 		if len(s) > 40 {
 			s = s[:37] + "..."

@@ -1,0 +1,78 @@
+package photon
+
+// Parameter is a lazily-decoded Protocol18 parameter. Blob holds the exact
+// wire bytes for Kind, starting after the parameter type byte.
+type Parameter struct {
+	ID   byte
+	Kind byte
+	Blob []byte
+}
+
+// Parameters is a parameter table. The parser fills it from a per-call pooled
+// buffer, and each Blob aliases the packet payload; both are valid only during
+// the handler call. Duplicate IDs are preserved in wire order.
+type Parameters []Parameter
+
+// Params is the handler-facing parameter view. A Params supplied by the parser,
+// and any Parameter.Blob view it exposes, is valid only during the handler
+// call; handlers must not retain it.
+type Params interface {
+	Len() int
+	Keys() []byte
+	GetAny(key byte) (any, bool)
+}
+
+// MapParams is a map-backed Params implementation for tests and callers that
+// already have decoded values.
+type MapParams map[byte]interface{}
+
+// Value decodes the parameter value with the existing Protocol18 decoder.
+func (p Parameter) Value() any {
+	return deserialize18(NewBufferReader(p.Blob), p.Kind)
+}
+
+// Len returns the number of table entries, including duplicate IDs.
+func (p Parameters) Len() int {
+	return len(p)
+}
+
+// Keys returns a newly allocated slice of parameter IDs in table order; IDs
+// may repeat.
+func (p Parameters) Keys() []byte {
+	keys := make([]byte, len(p))
+	for i := range p {
+		keys[i] = p[i].ID
+	}
+	return keys
+}
+
+// GetAny returns the last parameter with the given ID, decoding it on demand.
+// The last-match rule preserves the old map decoder's overwrite semantics.
+func (p Parameters) GetAny(key byte) (any, bool) {
+	for i := len(p) - 1; i >= 0; i-- {
+		if p[i].ID == key {
+			return p[i].Value(), true
+		}
+	}
+	return nil, false
+}
+
+// Len returns the number of unique keys.
+func (m MapParams) Len() int {
+	return len(m)
+}
+
+// Keys returns a newly allocated slice of map keys in unspecified order.
+func (m MapParams) Keys() []byte {
+	keys := make([]byte, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// GetAny returns the value for key.
+func (m MapParams) GetAny(key byte) (any, bool) {
+	value, ok := m[key]
+	return value, ok
+}

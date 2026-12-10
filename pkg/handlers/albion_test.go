@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // TestNewAlbionHandler tests handler creation
@@ -105,13 +107,13 @@ func TestSessionCounters(t *testing.T) {
 	}
 
 	// EventKilledPlayer is a no-op; kills are counted via EventDied.
-	handler.OnEvent(byte(events.EventKilledPlayer), map[byte]interface{}{})
+	handler.OnEvent(byte(events.EventKilledPlayer), photon.MapParams{})
 	if handler.GetTotalKills() != 0 {
 		t.Errorf("EventKilledPlayer should not count kills, got %d", handler.GetTotalKills())
 	}
 
 	// Local player kills someone -> kill counted.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Enemy",
 		10: "Hero",
 	})
@@ -120,7 +122,7 @@ func TestSessionCounters(t *testing.T) {
 	}
 
 	// Local player dies -> death counted.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Hero",
 		10: "Enemy",
 	})
@@ -160,7 +162,7 @@ func TestHandleUpdateFameDetailedFormat(t *testing.T) {
 
 	// Simulate detailed fame event (Event #82)
 	// Values are in FixPoint format (multiply by 10000)
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		0:                     int64(123456),      // Player ID
 		1:                     int64(50000000000), // Total fame (5M in FixPoint)
 		2:                     int64(10000000),    // Gained fame (1000 in FixPoint)
@@ -203,7 +205,7 @@ func TestHandleUpdateFameSimpleFormat(t *testing.T) {
 
 	// Simulate simple fame event (Event #81) - gain of 500 fame
 	// 500 fame in FixPoint = 500 * 10000 = 5000000
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		0:                     int64(123456),      // Player ID
 		1:                     int64(40005000000), // New total fame (4M + 500 in FixPoint)
 		events.ParamEventCode: int16(events.EventUpdateFame),
@@ -232,7 +234,7 @@ func TestHandleUpdateFameDuplicateIgnored(t *testing.T) {
 	})
 
 	// First fame event
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: int64(50000000000), // Total fame
 		2: int64(10000000),    // Gained fame
 	}
@@ -258,7 +260,7 @@ func TestHandleUpdateFameLowTotalIgnored(t *testing.T) {
 	})
 
 	// Fame event with low total (below threshold)
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: int64(500000), // Total fame below 1M threshold
 		2: int64(10000),  // Gained fame
 	}
@@ -284,7 +286,7 @@ func TestHandleOtherGrabbedLootSilver(t *testing.T) {
 	// Simulate silver loot event
 	// Silver is in FixPoint format (multiply by 10000)
 	// Note: EventOtherGrabbedLoot (275) > 255, so we pass it via ParamEventCode
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1:                     "Monster",       // Looted from
 		2:                     "Player1",       // Looted by
 		3:                     true,            // Is silver
@@ -336,7 +338,7 @@ func TestHandleOtherGrabbedLootItem(t *testing.T) {
 
 	// Simulate item loot event
 	// Note: EventOtherGrabbedLoot (275) > 255, so we pass it via ParamEventCode
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1:                     "Chest",      // Looted from
 		2:                     "Player1",    // Looted by
 		3:                     false,        // Is silver (false = item)
@@ -382,7 +384,7 @@ func TestHandleKilledPlayer(t *testing.T) {
 		}
 	})
 
-	handler.OnEvent(byte(events.EventKilledPlayer), map[byte]interface{}{})
+	handler.OnEvent(byte(events.EventKilledPlayer), photon.MapParams{})
 
 	if called {
 		t.Error("EventKilledPlayer should not produce a kill callback")
@@ -407,7 +409,7 @@ func TestHandleDied(t *testing.T) {
 	})
 
 	// Empty victim name defaults to "Someone".
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{})
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{})
 
 	if receivedData == nil {
 		t.Fatal("death callback was not called")
@@ -433,7 +435,7 @@ func TestDiscoveryModeTracking(t *testing.T) {
 	handler.SetDiscoveryMode(true)
 
 	// Trigger an event
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: int32(100),
 		2: "test",
 	}
@@ -468,12 +470,33 @@ func TestDiscoveryModeTracking(t *testing.T) {
 	}
 }
 
+// TestDiscoveryModeNilParamsCounts tests that discovery still counts an event
+// when the caller passes nil params, as exported frontends and tests can do.
+func TestDiscoveryModeNilParamsCounts(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	handler.OnEvent(51, nil)
+
+	discovered := handler.GetDiscoveredEvents()
+	event, exists := discovered[51]
+	if !exists {
+		t.Fatal("event code 51 not found in discovered events")
+	}
+	if event.Count != 1 {
+		t.Errorf("expected count 1 with nil params, got %d", event.Count)
+	}
+	if len(event.SampleData) != 0 {
+		t.Errorf("expected no sample data with nil params, got %v", event.SampleData)
+	}
+}
+
 // TestDiscoveryModeParamTypes tests that param types are recorded correctly
 func TestDiscoveryModeParamTypes(t *testing.T) {
 	handler := NewAlbionHandler()
 	handler.SetDiscoveryMode(true)
 
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: int32(100),
 		2: "test",
 		3: true,
@@ -504,8 +527,8 @@ func TestSaveDiscoveredEvents(t *testing.T) {
 	handler.SetDiscoveryMode(true)
 
 	// Trigger some events
-	handler.OnEvent(100, map[byte]interface{}{1: int32(1)})
-	handler.OnEvent(101, map[byte]interface{}{1: "test"})
+	handler.OnEvent(100, photon.MapParams{1: int32(1)})
+	handler.OnEvent(101, photon.MapParams{1: "test"})
 
 	// Save to temp file
 	tmpDir := t.TempDir()
@@ -527,7 +550,7 @@ func TestGetDiscoveredEventsReturnsCopy(t *testing.T) {
 	handler := NewAlbionHandler()
 	handler.SetDiscoveryMode(true)
 
-	handler.OnEvent(50, map[byte]interface{}{})
+	handler.OnEvent(50, photon.MapParams{})
 
 	discovered := handler.GetDiscoveredEvents()
 	// Modify the returned map
@@ -552,7 +575,7 @@ func TestOnEventWithParamEventCode(t *testing.T) {
 	})
 
 	// Send event with event code in param 252
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		events.ParamEventCode: int16(events.EventDied),
 	}
 	handler.OnEvent(0, params) // byte code is 0, but actual code is in param 252
@@ -582,7 +605,7 @@ func TestOnEventParamEventCodeConversion(t *testing.T) {
 					called = true
 				}
 			})
-			params := map[byte]interface{}{
+			params := photon.MapParams{
 				events.ParamEventCode: tc.codeVal,
 			}
 			h.OnEvent(0, params)
@@ -605,7 +628,7 @@ func TestConcurrentDiscoveryAccess(t *testing.T) {
 		wg.Add(1)
 		go func(code int) {
 			defer wg.Done()
-			handler.OnEvent(byte(code%10), map[byte]interface{}{1: int32(code)})
+			handler.OnEvent(byte(code%10), photon.MapParams{1: int32(code)})
 		}(i)
 	}
 
@@ -625,7 +648,7 @@ func TestConcurrentDiscoveryAccess(t *testing.T) {
 
 // TestHelperGetInt64 tests the getInt64 helper function
 func TestHelperGetInt64(t *testing.T) {
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: int64(100),
 		2: int32(200),
 		3: int16(300),
@@ -655,7 +678,7 @@ func TestHelperGetInt64(t *testing.T) {
 
 // TestHelperGetInt32 tests the getInt32 helper function
 func TestHelperGetInt32(t *testing.T) {
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: int32(100),
 		2: int64(200),
 		3: int16(300),
@@ -678,7 +701,7 @@ func TestHelperGetInt32(t *testing.T) {
 
 // TestHelperGetString tests the getString helper function
 func TestHelperGetString(t *testing.T) {
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: "hello",
 		2: int32(100),
 	}
@@ -696,7 +719,7 @@ func TestHelperGetString(t *testing.T) {
 
 // TestHelperGetBool tests the getBool helper function
 func TestHelperGetBool(t *testing.T) {
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		1: true,
 		2: false,
 		3: "true", // string, not bool
@@ -747,7 +770,7 @@ func TestOnRequestDebugMode(t *testing.T) {
 	handler.SetDebug(true)
 
 	// Should not panic
-	handler.OnRequest(1, map[byte]interface{}{1: "test"})
+	handler.OnRequest(1, photon.MapParams{1: "test"})
 }
 
 // TestOnResponseDebugMode tests response handling in debug mode
@@ -756,7 +779,7 @@ func TestOnResponseDebugMode(t *testing.T) {
 	handler.SetDebug(true)
 
 	// Should not panic
-	handler.OnResponse(1, 0, "debug message", map[byte]interface{}{1: "test"})
+	handler.OnResponse(1, 0, "debug message", photon.MapParams{1: "test"})
 }
 
 // TestFameEventDataStructure tests the FameEventData struct fields
@@ -813,7 +836,7 @@ func TestHandleUpdateReSpecPoints(t *testing.T) {
 	})
 
 	// Values are in FixPoint format (multiply by 10000)
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		2:                     int64(10000000), // Gained respec (1000 in FixPoint)
 		3:                     int64(5000000),  // Paid silver (500 in FixPoint)
 		events.ParamEventCode: int16(events.EventUpdateReSpecPoints),
@@ -866,7 +889,7 @@ func TestHandleUpdateReSpecPointsZeroGained(t *testing.T) {
 		}
 	})
 
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		2:                     int64(0), // Zero gained
 		3:                     int64(0),
 		events.ParamEventCode: int16(events.EventUpdateReSpecPoints),
@@ -898,7 +921,7 @@ func TestHandleUpdateReSpecPointsFreeRespec(t *testing.T) {
 	})
 
 	// gained 1000 credits (FixPoint), zero silver paid.
-	params := map[byte]interface{}{
+	params := photon.MapParams{
 		2:                     int64(10000000), // gained 1000 (FixPoint)
 		3:                     int64(0),        // free respec
 		events.ParamEventCode: int16(events.EventUpdateReSpecPoints),
@@ -936,14 +959,14 @@ func TestHandleUpdateReSpecPointsAccumulation(t *testing.T) {
 	})
 
 	// First event: 500 credits, 100 silver
-	handler.OnEvent(byte(events.EventUpdateReSpecPoints), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventUpdateReSpecPoints), photon.MapParams{
 		2:                     int64(5000000), // 500 in FixPoint
 		3:                     int64(1000000), // 100 in FixPoint
 		events.ParamEventCode: int16(events.EventUpdateReSpecPoints),
 	})
 
 	// Second event: 300 credits, 50 silver
-	handler.OnEvent(byte(events.EventUpdateReSpecPoints), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventUpdateReSpecPoints), photon.MapParams{
 		2:                     int64(3000000), // 300 in FixPoint
 		3:                     int64(500000),  // 50 in FixPoint
 		events.ParamEventCode: int16(events.EventUpdateReSpecPoints),
@@ -974,7 +997,7 @@ func TestDiscoveredEventStructure(t *testing.T) {
 		Count:      5,
 		FirstSeen:  now,
 		LastSeen:   now,
-		SampleData: map[byte]interface{}{1: "test"},
+		SampleData: photon.MapParams{1: "test"},
 		ParamTypes: map[byte]string{1: "string"},
 	}
 
@@ -1025,7 +1048,7 @@ func TestSetLocalPlayer(t *testing.T) {
 func TestOpJoinSetsLocalPlayer(t *testing.T) {
 	handler := NewAlbionHandler()
 
-	handler.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		2: "cantalupo",
 	})
 
@@ -1039,7 +1062,7 @@ func TestOpJoinSetsLocalPlayer(t *testing.T) {
 func TestOpJoinIgnoredForUnknownOpCode(t *testing.T) {
 	handler := NewAlbionHandler()
 
-	handler.OnResponse(99, 0, "", map[byte]interface{}{
+	handler.OnResponse(99, 0, "", photon.MapParams{
 		2: "Someone",
 	})
 
@@ -1054,13 +1077,13 @@ func TestOpJoinIgnoresEmptyName(t *testing.T) {
 	handler := NewAlbionHandler()
 
 	// Missing parameter 2 entirely.
-	handler.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{})
+	handler.OnResponse(events.OperationJoin, 0, "", photon.MapParams{})
 	if got := handler.GetLocalPlayer(); got != "" {
 		t.Errorf("missing OpJoin name must not set local player, got %q", got)
 	}
 
 	// Empty string parameter.
-	handler.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		2: "",
 	})
 	if got := handler.GetLocalPlayer(); got != "" {
@@ -1083,7 +1106,7 @@ func TestDiedNoKillCountedWhenLocalUnknown(t *testing.T) {
 
 	// No local player set: a death where someone happens to be the killer must
 	// not be attributed as the local player's kill.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Victim",
 		10: "Someone",
 	})
@@ -1114,7 +1137,7 @@ func TestDiedCountsKillWhenLocalPlayerIsKiller(t *testing.T) {
 	})
 
 	// The server delivers EventDied redundantly when the local player is the killer.
-	deathParams := map[byte]interface{}{
+	deathParams := photon.MapParams{
 		2:  "TNTAbyss",
 		10: "cantalupo",
 	}
@@ -1146,11 +1169,11 @@ func TestDiedDedupByVictimKiller(t *testing.T) {
 	handler.SetLocalPlayer("Hero")
 
 	// Two different victims back-to-back: both counted.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "VictimA",
 		10: "Hero",
 	})
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "VictimB",
 		10: "Hero",
 	})
@@ -1160,7 +1183,7 @@ func TestDiedDedupByVictimKiller(t *testing.T) {
 	}
 
 	// A duplicate of the first kill is collapsed.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "VictimA",
 		10: "Hero",
 	})
@@ -1177,7 +1200,7 @@ func TestDiedOnlyCountsLocalDeaths(t *testing.T) {
 	handler.SetLocalPlayer("Hero")
 
 	// Another player dies: not counted.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Stranger",
 		10: "SomeoneElse",
 	})
@@ -1186,7 +1209,7 @@ func TestDiedOnlyCountsLocalDeaths(t *testing.T) {
 	}
 
 	// Local player dies: counted.
-	handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	handler.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Hero",
 		10: "Killer",
 	})
@@ -1197,8 +1220,8 @@ func TestDiedOnlyCountsLocalDeaths(t *testing.T) {
 
 // silverEventParams builds a silver loot event parameter map for tests.
 // silverAmountRaw is in FixPoint format (value * 10000).
-func silverEventParams(lootedBy, lootedFrom string, silverAmountRaw int64) map[byte]interface{} {
-	return map[byte]interface{}{
+func silverEventParams(lootedBy, lootedFrom string, silverAmountRaw int64) photon.MapParams {
+	return photon.MapParams{
 		1:                     lootedFrom,
 		2:                     lootedBy,
 		3:                     true, // is silver
@@ -1312,7 +1335,7 @@ func TestDiedDedupWindowExpiry(t *testing.T) {
 	handler.nowFunc = func() time.Time { return base }
 	handler.deathDedupWindow = 100 * time.Millisecond
 
-	deathParams := map[byte]interface{}{
+	deathParams := photon.MapParams{
 		2:  "Victim",
 		10: "Hero",
 	}
@@ -1345,7 +1368,7 @@ func TestDiedDedupNotConsumedBeforeIdentity(t *testing.T) {
 	handler := NewAlbionHandler()
 	// local player NOT set yet (simulating tool started mid-session)
 
-	deathParams := map[byte]interface{}{
+	deathParams := photon.MapParams{
 		2:  "Victim",
 		10: "Hero",
 	}
@@ -1380,7 +1403,7 @@ func TestDebugNotifyOnLocalPlayerCapture(t *testing.T) {
 	})
 
 	// OpJoin auto-detection emits a debug trace.
-	handler.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		2: "Hero",
 	})
 
@@ -1408,10 +1431,10 @@ func TestDebugNotifySuppressedWhenDebugOff(t *testing.T) {
 		}
 	})
 
-	handler.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	handler.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		2: "Hero",
 	})
-	handler.OnEvent(byte(events.EventKilledPlayer), map[byte]interface{}{})
+	handler.OnEvent(byte(events.EventKilledPlayer), photon.MapParams{})
 
 	if debugCount != 0 {
 		t.Errorf("expected no debug events when debug off, got %d", debugCount)
@@ -1456,11 +1479,11 @@ func TestSessionCountersConcurrent(t *testing.T) {
 		defer wg.Done()
 		defer close(stop)
 		for i := 0; i < 200; i++ {
-			handler.OnEvent(0, map[byte]interface{}{
+			handler.OnEvent(0, photon.MapParams{
 				0: int32(1),
 				1: int64(40_000_010_000 + i), // increasing total fame
 			})
-			handler.OnEvent(0, map[byte]interface{}{
+			handler.OnEvent(0, photon.MapParams{
 				1:                     "Hero",      // looted by
 				2:                     "Monster",   // looted from
 				3:                     true,        // is silver
@@ -1468,7 +1491,7 @@ func TestSessionCountersConcurrent(t *testing.T) {
 				5:                     int32(1000), // quantity
 				events.ParamEventCode: int16(events.EventOtherGrabbedLoot),
 			})
-			handler.OnEvent(byte(events.EventDied), map[byte]interface{}{
+			handler.OnEvent(byte(events.EventDied), photon.MapParams{
 				2:  fmt.Sprintf("Victim%d", i),
 				10: "Hero",
 			})
@@ -1504,7 +1527,7 @@ func TestGetFloatPair(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			params := map[byte]interface{}{1: tc.val}
+			params := photon.MapParams{1: tc.val}
 			x, y, ok := getFloatPair(params, 1)
 			if ok != tc.expOK {
 				t.Errorf("ok: expected %v, got %v", tc.expOK, ok)
@@ -1519,7 +1542,7 @@ func TestGetFloatPair(t *testing.T) {
 	}
 
 	// Missing key
-	if _, _, ok := getFloatPair(map[byte]interface{}{}, 1); ok {
+	if _, _, ok := getFloatPair(photon.MapParams{}, 1); ok {
 		t.Error("expected ok=false for missing key")
 	}
 }
@@ -1535,7 +1558,7 @@ func TestOnResponseOpJoinCreatesDungeonRun(t *testing.T) {
 	}
 
 	// Simulate an OpJoin response with a random dungeon map in param[8].
-	h.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		byte(253): int16(events.OperationJoin), // param[253] = real op code
 		byte(2):   "TestPlayer",                // param[2] = username
 		byte(8):   "@RANDOMDUNGEON@06a1a448-166d-4022-a4b1-ae3cc7ba1144",
@@ -1568,7 +1591,7 @@ func TestOnResponseOpJoinExitsDungeon(t *testing.T) {
 	h.nowFunc = func() time.Time { return t0 }
 
 	// Enter dungeon via OpJoin.
-	h.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		byte(253): int16(events.OperationJoin),
 		byte(8):   "@RANDOMDUNGEON@abc123",
 	})
@@ -1580,7 +1603,7 @@ func TestOnResponseOpJoinExitsDungeon(t *testing.T) {
 	// Exit to open world via a second OpJoin with a non-dungeon map.
 	t1 := t0.Add(5 * time.Minute)
 	h.nowFunc = func() time.Time { return t1 }
-	h.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		byte(253): int16(events.OperationJoin),
 		byte(8):   "4000", // open-world cluster (Fort Sterling)
 	})
@@ -1608,7 +1631,7 @@ func enterDungeonHelper(t *testing.T) *AlbionHandler {
 	h := NewAlbionHandler()
 	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
 	h.nowFunc = func() time.Time { return t0 }
-	h.OnResponse(events.OperationJoin, 0, "", map[byte]interface{}{
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{
 		byte(253): int16(events.OperationJoin),
 		byte(8):   "@RANDOMDUNGEON@test-guid",
 	})
@@ -1621,7 +1644,7 @@ func enterDungeonHelper(t *testing.T) *AlbionHandler {
 func TestOnEventNewShrineClassifiesRun(t *testing.T) {
 	h := enterDungeonHelper(t)
 
-	h.OnEvent(0, map[byte]interface{}{
+	h.OnEvent(0, photon.MapParams{
 		byte(252): int16(events.EventNewShrine),
 		byte(3):   "RD_SOLO_KEEPER_SHRINE",
 	})
@@ -1641,7 +1664,7 @@ func TestOnEventNewShrineClassifiesRun(t *testing.T) {
 func TestOnEventNewLootChestClassifiesRun(t *testing.T) {
 	h := enterDungeonHelper(t)
 
-	h.OnEvent(0, map[byte]interface{}{
+	h.OnEvent(0, photon.MapParams{
 		byte(252): int16(events.EventNewLootChest),
 		byte(3):   "T4_RD_VETERAN_MORGANA_CHEST",
 	})
@@ -1667,7 +1690,7 @@ func TestOnEventNewMobClassifiesTier(t *testing.T) {
 		loaded: true,
 	}
 
-	h.OnEvent(0, map[byte]interface{}{
+	h.OnEvent(0, photon.MapParams{
 		byte(252): int16(events.EventNewMob),
 		byte(1):   int32(inGameMobIndexOffset), // server mobIndex = offset → dataIndex 0
 	})
@@ -1685,7 +1708,7 @@ func TestOnEventNewShrineNoActiveRun(t *testing.T) {
 	h := NewAlbionHandler()
 
 	// Should not panic when no active run exists.
-	h.OnEvent(0, map[byte]interface{}{
+	h.OnEvent(0, photon.MapParams{
 		byte(252): int16(events.EventNewShrine),
 		byte(3):   "RD_SOLO_KEEPER_SHRINE",
 	})
@@ -2055,21 +2078,21 @@ func TestKillDeathLogClassification(t *testing.T) {
 	h.nowFunc = func() time.Time { return t0 }
 
 	// Local player kills someone -> one kill entry.
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	h.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Enemy",
 		10: "Hero",
 	})
 	// Local player dies -> one death entry.
 	t1 := t0.Add(time.Minute)
 	h.nowFunc = func() time.Time { return t1 }
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	h.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Hero",
 		10: "Enemy2",
 	})
 	// Nearby death (neither party is local) -> NOT logged.
 	t2 := t0.Add(2 * time.Minute)
 	h.nowFunc = func() time.Time { return t2 }
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	h.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Alice",
 		10: "Bob",
 	})
@@ -2102,7 +2125,7 @@ func TestKillDeathLogSelfKill(t *testing.T) {
 	h.nowFunc = func() time.Time { return t0 }
 
 	// Self-kill: killer == victim == local.
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	h.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Hero",
 		10: "Hero",
 	})
@@ -2142,12 +2165,12 @@ func TestKillDeathLogEnrichedFields(t *testing.T) {
 	h.nowFunc = func() time.Time { return t0 }
 
 	// Establish a zone before the kill so DisplayString is non-empty.
-	h.OnResponse(events.OperationChangeCluster, 0, "", map[byte]interface{}{
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{
 		0: "@ISLAND@my-island",
 		2: "My Island",
 	})
 
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+	h.OnEvent(byte(events.EventDied), photon.MapParams{
 		2:  "Enemy",
 		10: "Hero",
 	})
@@ -2172,7 +2195,7 @@ func TestKillDeathLogDedup(t *testing.T) {
 	h.SetLocalPlayer("Hero")
 	h.nowFunc = func() time.Time { return t0 }
 
-	params := map[byte]interface{}{2: "Enemy", 10: "Hero"}
+	params := photon.MapParams{2: "Enemy", 10: "Hero"}
 	for i := 0; i < 5; i++ {
 		h.OnEvent(byte(events.EventDied), params)
 	}
@@ -2195,7 +2218,7 @@ func TestKillDeathLogCap(t *testing.T) {
 	for i := 0; i < maxKillDeathLogEntries+50; i++ {
 		ts := base.Add(time.Duration(i) * time.Second)
 		h.nowFunc = func() time.Time { return ts }
-		h.OnEvent(byte(events.EventDied), map[byte]interface{}{
+		h.OnEvent(byte(events.EventDied), photon.MapParams{
 			2:  fmt.Sprintf("Enemy%d", i),
 			10: "Hero",
 		})
@@ -2224,11 +2247,11 @@ func TestSaveLoadKillDeathLogRoundTrip(t *testing.T) {
 	h := NewAlbionHandler()
 	h.SetLocalPlayer("Hero")
 	h.nowFunc = func() time.Time { return t0 }
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{2: "Enemy", 10: "Hero"})
+	h.OnEvent(byte(events.EventDied), photon.MapParams{2: "Enemy", 10: "Hero"})
 
 	t1 := t0.Add(time.Minute)
 	h.nowFunc = func() time.Time { return t1 }
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{2: "Hero", 10: "Enemy2"})
+	h.OnEvent(byte(events.EventDied), photon.MapParams{2: "Hero", 10: "Enemy2"})
 
 	want := h.KillDeathLog()
 	if len(want) != 2 {
@@ -2269,7 +2292,7 @@ func TestLoadKillDeathLogCorruptFile(t *testing.T) {
 	h := NewAlbionHandler()
 	h.SetLocalPlayer("Hero")
 	h.nowFunc = func() time.Time { return time.Date(2026, 7, 3, 10, 0, 0, 0, time.UTC) }
-	h.OnEvent(byte(events.EventDied), map[byte]interface{}{2: "Enemy", 10: "Hero"})
+	h.OnEvent(byte(events.EventDied), photon.MapParams{2: "Enemy", 10: "Hero"})
 	pre := h.KillDeathLog()
 
 	path := filepath.Join(t.TempDir(), "kill-death-log.json")
@@ -2326,5 +2349,327 @@ func TestLoadKillDeathLogTrimsToCap(t *testing.T) {
 	wantLastVictim := fmt.Sprintf("Enemy%d", n-1)
 	if got[len(got)-1].Victim != wantLastVictim {
 		t.Errorf("newest retained Victim = %q, want %q", got[len(got)-1].Victim, wantLastVictim)
+	}
+}
+
+// appendTestVarint appends a protobuf-style varint to dst.
+func appendTestVarint(dst []byte, v uint64) []byte {
+	for v >= 0x80 {
+		dst = append(dst, byte(v)|0x80)
+		v >>= 7
+	}
+	return append(dst, byte(v))
+}
+
+func zigzag64(v int64) uint64 {
+	return uint64((v << 1) ^ (v >> 63))
+}
+
+// buildEventPacket wraps one reliable Protocol18 event in the Photon session
+// and command headers.
+func buildEventPacket(eventCode byte, count uint32, params []byte) []byte {
+	rel := []byte{0xF3, photon.MessageTypeEventData, eventCode}
+	rel = appendTestVarint(rel, uint64(count))
+	rel = append(rel, params...)
+
+	cmdLen := uint32(12 + len(rel))
+	cmd := make([]byte, 12)
+	cmd[0] = photon.CommandTypeSendReliable
+	cmd[4] = byte(cmdLen >> 24)
+	cmd[5] = byte(cmdLen >> 16)
+	cmd[6] = byte(cmdLen >> 8)
+	cmd[7] = byte(cmdLen)
+
+	sess := make([]byte, 12)
+	sess[3] = 1 // command count
+	return append(append(sess, cmd...), rel...)
+}
+
+func TestHandleUpdateFameFloatEncodedGained(t *testing.T) {
+	handler := NewAlbionHandler()
+
+	var received *FameEventData
+	handler.SetEventCallback(func(eventType, message string, data interface{}) {
+		if eventType == "fame" {
+			received = data.(*FameEventData)
+		}
+	})
+
+	// A float-encoded gained value must keep working: handleUpdateFame uses
+	// toInt64, not the integer-only getInt64 helper.
+	params := photon.MapParams{
+		1:                     int64(50_000_000_000),
+		2:                     float32(10_000_000),
+		3:                     float64(0),
+		events.ParamEventCode: int16(events.EventUpdateFame),
+	}
+	handler.OnEvent(byte(events.EventUpdateFame), params)
+
+	if received == nil {
+		t.Fatal("fame callback was not called")
+	}
+	if received.Gained != 1000 {
+		t.Fatalf("Gained = %d, want 1000", received.Gained)
+	}
+}
+
+func TestParserToFameHandlerEndToEnd(t *testing.T) {
+	handler := NewAlbionHandler()
+	var received *FameEventData
+	handler.SetEventCallback(func(eventType, message string, data interface{}) {
+		if eventType == "fame" {
+			received = data.(*FameEventData)
+		}
+	})
+
+	params := []byte{1, photon.P18CompressedLong}
+	params = appendTestVarint(params, zigzag64(50_000_000_000))
+	params = append(params, 2, photon.P18CompressedLong)
+	params = appendTestVarint(params, zigzag64(10_000_000))
+	params = append(params, events.ParamEventCode, photon.P18Int2, byte(events.EventUpdateFame), 0)
+
+	parser := photon.NewParser(handler)
+	defer parser.Close()
+
+	if err := parser.ParsePacket(buildEventPacket(byte(events.EventUpdateFame), 3, params)); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if received == nil {
+		t.Fatal("fame callback was not called through the parser")
+	}
+	if received.Gained != 1000 || received.Total != 5_000_000 {
+		t.Fatalf("fame = gained %d total %d, want gained 1000 total 5000000", received.Gained, received.Total)
+	}
+}
+
+func TestDiscoverySampleDataDoesNotAliasPacket(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	params := []byte{1, photon.P18ByteArray, 3, 1, 2, 3}
+	packet := buildEventPacket(50, 1, params)
+
+	parser := photon.NewParser(handler)
+	defer parser.Close()
+
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+
+	discovered := handler.GetDiscoveredEvents()
+	event := discovered[50]
+	if event == nil {
+		t.Fatal("event 50 was not discovered")
+	}
+	got, ok := event.SampleData[1].([]byte)
+	if !ok {
+		t.Fatalf("SampleData[1] type = %T, want []byte", event.SampleData[1])
+	}
+	if len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Fatalf("SampleData[1] = %v, want [1 2 3]", got)
+	}
+
+	// Mutate the packet bytes that carried the array. A blob-aliasing GetAny
+	// would change the stored sample too.
+	for i := len(packet) - 3; i < len(packet); i++ {
+		packet[i] = 9
+	}
+	if got[0] != 1 || got[1] != 2 || got[2] != 3 {
+		t.Fatalf("SampleData aliases the packet buffer: %v", got)
+	}
+}
+
+// TestParamHelpersNilParams verifies the untyped-nil guard in every typed
+// parameter helper, not only the typed-nil MapParams path.
+func TestParamHelpersNilParams(t *testing.T) {
+	if got := getInt64(nil, 1); got != 0 {
+		t.Errorf("getInt64(nil) = %d, want 0", got)
+	}
+	if got := getInt32(nil, 1); got != 0 {
+		t.Errorf("getInt32(nil) = %d, want 0", got)
+	}
+	if got := getString(nil, 1); got != "" {
+		t.Errorf("getString(nil) = %q, want empty", got)
+	}
+	if got := getBool(nil, 1); got != false {
+		t.Errorf("getBool(nil) = %v, want false", got)
+	}
+	if x, y, ok := getFloatPair(nil, 1); ok || x != 0 || y != 0 {
+		t.Errorf("getFloatPair(nil) = (%v, %v, %v), want (0, 0, false)", x, y, ok)
+	}
+}
+
+// TestDumpParamsNil verifies that debug parameter rendering handles nil.
+func TestDumpParamsNil(t *testing.T) {
+	if got := dumpParams(nil); got != "{}" {
+		t.Fatalf("dumpParams(nil) = %q, want {}", got)
+	}
+}
+
+// orderedParams returns keys in a fixed unsorted order so dumpParams' sort is
+// observable regardless of map iteration order.
+type orderedParams struct {
+	keys   []byte
+	values map[byte]any
+}
+
+func (p orderedParams) Len() int     { return len(p.keys) }
+func (p orderedParams) Keys() []byte { return append([]byte(nil), p.keys...) }
+func (p orderedParams) GetAny(key byte) (any, bool) {
+	v, ok := p.values[key]
+	return v, ok
+}
+
+// TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
+func TestDumpParamsNonNil(t *testing.T) {
+	params := orderedParams{
+		keys: []byte{2, 1, 3, 4, 5},
+		values: map[byte]any{
+			1: "a",
+			2: "b",
+			3: strings.Repeat("x", 50),
+			4: strings.Repeat("y", 40),
+			5: strings.Repeat("z", 41),
+		},
+	}
+	want := "{[1]=a [2]=b [3]=" + strings.Repeat("x", 37) + "... [4]=" + strings.Repeat("y", 40) + " [5]=" + strings.Repeat("z", 37) + "...}"
+	if got := dumpParams(params); got != want {
+		t.Fatalf("dumpParams() = %q, want %q", got, want)
+	}
+}
+
+// TestDumpParamsDuplicateKeys verifies that duplicate parameter IDs render
+// once with the last value, matching the old map decoder's overwrite
+// semantics instead of repeating the last value per occurrence.
+func TestDumpParamsDuplicateKeys(t *testing.T) {
+	params := photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
+
+	// Non-adjacent duplicate of a non-first key: after sorting, keys are
+	// [1 2 2], so dedupe must skip only the second 2 (keeping its last
+	// value) and still render key 1 once.
+	params = photon.Parameters{
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
+	}
+	if got := dumpParams(params); got != "{[1]=b [2]=c}" {
+		t.Fatalf("dumpParams() = %q, want {[1]=b [2]=c}", got)
+	}
+}
+
+func TestNilParamsEntryPointsNoPanic(t *testing.T) {
+	handler := NewAlbionHandler()
+
+	if got := resolveOperationCode(46, nil); got != 46 {
+		t.Errorf("resolveOperationCode(46, nil) = %d, want header fallback 46", got)
+	}
+	handler.OnResponse(events.OperationJoin, 0, "", nil)
+	handler.handleUpdateFame(nil)
+	handler.handleUpdateReSpecPoints(nil)
+	handler.handleNewMob(nil)
+}
+
+// TestDiscoveryRetainsFirstSample verifies that discovery keeps the first
+// occurrence's sample data and param types when the same event recurs with
+// different values, while still recording newly appearing params.
+func TestDiscoveryRetainsFirstSample(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	assertRetained := func(stage string) {
+		t.Helper()
+		event := handler.GetDiscoveredEvents()[52]
+		if event == nil {
+			t.Fatal("event code 52 not found in discovered events")
+		}
+		if got := event.SampleData[1]; got != int32(100) {
+			t.Errorf("%s: SampleData[1] = %#v, want first value int32(100) retained", stage, got)
+		}
+		if got := event.ParamTypes[1]; got != "int32" {
+			t.Errorf("%s: ParamTypes[1] = %q, want first type int32 retained", stage, got)
+		}
+		if got := event.SampleData[2]; got != "test" {
+			t.Errorf("%s: SampleData[2] = %#v, want first value test retained", stage, got)
+		}
+		if got := event.ParamTypes[2]; got != "string" {
+			t.Errorf("%s: ParamTypes[2] = %q, want first type string retained", stage, got)
+		}
+	}
+
+	// Ordered Parameters (not MapParams) so key iteration is deterministic:
+	// existing keys 1,2 are visited before new key 3 on recurrence.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0xC8, 0x01}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x04, 't', 'e', 's', 't'}},
+	})
+	assertRetained("after first event")
+
+	// Differing types for existing params plus a new param: types and
+	// samples for params 1-2 stay at their first occurrence, param 3 is
+	// recorded now. Asserting here (before the same-type third event)
+	// pins ParamTypes retention against overwrite-on-recurrence.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18String, Blob: []byte{0x05, 'o', 't', 'h', 'e', 'r'}},
+		{ID: 2, Kind: photon.P18CompressedInt, Blob: []byte{0xCE, 0x0F}},
+		{ID: 3, Kind: photon.P18Boolean, Blob: []byte{0x01}},
+	})
+	assertRetained("after differing-type recurrence")
+	event := handler.GetDiscoveredEvents()[52]
+	if got := event.ParamTypes[3]; got != "bool" {
+		t.Errorf("after differing-type recurrence: ParamTypes[3] = %q, want bool recorded", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("after differing-type recurrence: SampleData[3] = %#v, want newly appearing param recorded", got)
+	}
+
+	// Same types as the first event, different values: still retained.
+	handler.OnEvent(52, photon.Parameters{
+		{ID: 1, Kind: photon.P18CompressedInt, Blob: []byte{0x90, 0x03}},
+		{ID: 2, Kind: photon.P18String, Blob: []byte{0x06, 'o', 't', 'h', 'e', 'r', '2'}},
+	})
+	assertRetained("after same-type recurrence")
+	event = handler.GetDiscoveredEvents()[52]
+	if event.Count != 3 {
+		t.Errorf("Count = %d, want 3", event.Count)
+	}
+	if got := event.ParamTypes[3]; got != "bool" {
+		t.Errorf("after same-type recurrence: ParamTypes[3] = %q, want bool retained", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("after same-type recurrence: SampleData[3] = %#v, want recorded param retained", got)
+	}
+}
+
+// TestDiscoveryResolvesParamEventCode pins discovery keying on the resolved
+// actual event code: a header-0 event carrying ParamEventCode for a handled
+// code must be tracked under the resolved code, not header 0, and handled
+// events are tracked too.
+func TestDiscoveryResolvesParamEventCode(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	params := photon.MapParams{
+		events.ParamEventCode: int32(events.EventUpdateFame),
+		1:                     int32(7),
+	}
+	handler.OnEvent(0, params)
+
+	discovered := handler.GetDiscoveredEvents()
+	event, ok := discovered[int16(events.EventUpdateFame)]
+	if !ok {
+		t.Fatalf("resolved event code %d not tracked; discovered=%v", events.EventUpdateFame, discovered)
+	}
+	if event.Code != int16(events.EventUpdateFame) {
+		t.Fatalf("tracked code = %d, want resolved %d", event.Code, events.EventUpdateFame)
+	}
+	if _, ok := discovered[0]; ok {
+		t.Fatal("header code 0 tracked instead of the resolved code")
 	}
 }
