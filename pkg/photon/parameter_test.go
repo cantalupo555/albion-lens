@@ -140,6 +140,13 @@ func TestMapParamsGetAny(t *testing.T) {
 	if _, ok := params.GetAny(99); ok {
 		t.Fatal("GetAny(99) ok = true, want false")
 	}
+	presentNil := MapParams{7: nil}
+	if got, ok := presentNil.GetAny(7); !ok || got != nil {
+		t.Fatalf("MapParams{7:nil}.GetAny(7) = %v, %v; want nil, true (present-null distinct from missing)", got, ok)
+	}
+	if _, ok := presentNil.GetAny(99); ok {
+		t.Fatal("MapParams{7:nil}.GetAny(99) ok = true, want false")
+	}
 	keys := params.Keys()
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	if !reflect.DeepEqual(keys, []byte{1, 2, 3, 4, 5, 6}) {

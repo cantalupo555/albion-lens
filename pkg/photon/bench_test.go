@@ -10,6 +10,10 @@ func BenchmarkParsePacketLazy200Params(b *testing.B) {
 	body := reliableEventPayload(200, 0xF3, MessageTypeEventData, 1)
 	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
 
+	if err := parser.ParsePacket(packet); err != nil || handler.events != 1 {
+		b.Fatalf("warmup parse: err=%v events=%d, want nil/1", err, handler.events)
+	}
+
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
@@ -17,22 +21,33 @@ func BenchmarkParsePacketLazy200Params(b *testing.B) {
 	}
 }
 
-type decodeHandler struct{}
+type decodeHandler struct {
+	events int
+	oks    int
+}
 
-func (decodeHandler) OnRequest(byte, Params)                 {}
-func (decodeHandler) OnResponse(byte, int16, string, Params) {}
-func (decodeHandler) OnEvent(_ byte, params Params) {
-	_, _ = params.GetAny(0)
-	_, _ = params.GetAny(100)
-	_, _ = params.GetAny(199)
+func (*decodeHandler) OnRequest(byte, Params)                 {}
+func (*decodeHandler) OnResponse(byte, int16, string, Params) {}
+func (h *decodeHandler) OnEvent(_ byte, params Params) {
+	h.events++
+	for _, k := range []byte{0, 100, 199} {
+		if _, ok := params.GetAny(k); ok {
+			h.oks++
+		}
+	}
 }
 
 func BenchmarkParsePacketLazyDecode(b *testing.B) {
-	parser := NewParser(decodeHandler{})
+	handler := &decodeHandler{}
+	parser := NewParser(handler)
 	defer parser.Close()
 
 	body := reliableEventPayload(200, 0xF3, MessageTypeEventData, 1)
 	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
+
+	if err := parser.ParsePacket(packet); err != nil || handler.events != 1 || handler.oks != 3 {
+		b.Fatalf("warmup parse: err=%v events=%d oks=%d, want nil/1/3", err, handler.events, handler.oks)
+	}
 
 	b.ReportAllocs()
 	b.ResetTimer()

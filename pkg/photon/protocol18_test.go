@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -657,9 +658,11 @@ func TestScanParameters18HugeCount(t *testing.T) {
 }
 
 func TestScanParameter18Unsupported(t *testing.T) {
-	r := NewBufferReader([]byte{0x00})
-	if err := scanParameter18(r, 99, 0); err == nil {
-		t.Fatal("scanParameter18 returned nil error for unsupported type")
+	for _, kind := range []byte{99, 127} {
+		r := NewBufferReader(make([]byte, 8))
+		if err := scanParameter18(r, kind, 0); err == nil || !strings.Contains(err.Error(), "unsupported") {
+			t.Fatalf("scanParameter18(kind=%d) err = %v, want unsupported error", kind, err)
+		}
 	}
 }
 

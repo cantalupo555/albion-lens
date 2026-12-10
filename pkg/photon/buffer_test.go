@@ -187,6 +187,9 @@ func TestBufferReaderOffsetAndSlice(t *testing.T) {
 	if len(got) != 2 || got[0] != 20 || got[1] != 30 {
 		t.Fatalf("Slice(1,3) = %v, want [20 30]", got)
 	}
+	if got := r.Slice(0, 1); len(got) != 1 || r.Offset() != 3 {
+		t.Fatalf("Slice(0,1) at offset 3 = %v with Offset()=%d, want Slice not to advance", got, r.Offset())
+	}
 	if len(got) > 0 && &got[0] != &data[start] {
 		t.Fatalf("Slice(1,3) does not alias the backing array (&got[0]=%p, want &data[%d]=%p)", &got[0], start, &data[start])
 	}
@@ -203,6 +206,9 @@ func TestBufferReaderSliceClamps(t *testing.T) {
 	}
 	if got := r.Slice(0, 99); len(got) != 3 {
 		t.Fatalf("Slice(0,99) = %v, want len 3", got)
+	}
+	if got := r.Offset(); got != 0 {
+		t.Fatalf("Offset() after Slice(0,99) = %d, want 0 (Slice must not advance)", got)
 	}
 	if got := r.Slice(2, 1); got != nil {
 		t.Fatalf("Slice(2,1) = %v, want nil", got)

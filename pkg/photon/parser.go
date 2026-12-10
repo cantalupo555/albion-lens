@@ -263,18 +263,21 @@ commandLoop:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
 			if !p.handleSendReliable(commandData) {
 				malformed = true
+				break commandLoop
 			}
 
 		case CommandTypeSendReliable:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
 			if !p.handleSendReliable(commandData) {
 				malformed = true
+				break commandLoop
 			}
 
 		case CommandTypeSendFragment:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
 			if !p.handleSendFragment(commandData, sequenceNumber) {
 				malformed = true
+				break commandLoop
 			}
 
 		default:
@@ -371,11 +374,36 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		return false
 	}
 
+	// Validate the fragment fits the declared total before touching the
+	// pending entry: a corrupt offset must count as malformed instead of
+	// being silently skipped while the packet counts as processed.
+	fragOff := int(fragmentOffset)
+	if fragmentOffset >= uint32(totalLength) || fragmentLength > int(totalLength)-fragOff {
+		if p.debug {
+			fmt.Printf("  [Photon] Fragment out of bounds: offset=%d length=%d total=%d\n",
+				fragmentOffset, fragmentLength, totalLength)
+		}
+		return false
+	}
+
 	// Lock for concurrent access to pendingFragments
 	p.fragmentsMu.Lock()
 
 	// Get or create pending fragment
 	frag, exists := p.pendingFragments[startSequenceNumber]
+	if exists && frag.totalLength != totalLength {
+		// All fragments of one message must agree on the total length; a
+		// mismatch would index past the payload allocated by the first one.
+		// Unlock before logging so a debug-mode stdout stall cannot block
+		// every other fragment path behind fragmentsMu.
+		existingTotal := frag.totalLength
+		p.fragmentsMu.Unlock()
+		if p.debug {
+			fmt.Printf("  [Photon] Fragment totalLength mismatch: seq=%d existing=%d incoming=%d\n",
+				startSequenceNumber, existingTotal, totalLength)
+		}
+		return false
+	}
 	if !exists {
 		frag = &fragmentedPacket{
 			totalLength: totalLength,
@@ -385,13 +413,11 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		p.pendingFragments[startSequenceNumber] = frag
 	}
 
-	// Copy fragment data (with bounds check for destination)
-	fragOff := int(fragmentOffset)
-	if fragOff >= 0 && fragOff+fragmentLength <= int(totalLength) {
-		fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
-		copy(frag.payload[fragOff:], fragmentData)
-		frag.bytesWritten += fragmentLength
-	}
+	// Copy fragment data; bounds were validated above and the stored
+	// totalLength agrees with the incoming one.
+	fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
+	copy(frag.payload[fragOff:], fragmentData)
+	frag.bytesWritten += fragmentLength
 
 	// Check if complete
 	if frag.bytesWritten >= int(frag.totalLength) {
