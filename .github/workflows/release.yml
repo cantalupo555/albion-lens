@@ -14,7 +14,8 @@ permissions:
   contents: write
 
 env:
-  GO_VERSION: '1.26'
+  GO_VERSION: '1.27'
+  NFPM_VERSION: 'v2.49.1'
 
 jobs:
   # ===========================================================================
@@ -235,8 +236,21 @@ jobs:
             -o bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} \
             ./cmd/tui
 
-      - name: Install nfpm
-        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+      - name: Verify nfpm version floor
+        run: |
+          v="${{ env.NFPM_VERSION }}"
+          lowest="v2.49.0"
+          first="$(printf '%s\n%s\n' "$lowest" "$v" | sort -V | head -n1)"
+          if [ "$v" = "latest" ] || { [ "$first" = "$v" ] && [ "$v" != "$lowest" ]; }; then
+            echo "NFPM_VERSION '$v' unacceptable: must be pinned >= $lowest (GHSA-cfgx-mprf-xh64, GHSA-839m-5qhj-w4rm patched in 2.49.0)" >&2
+            exit 1
+          fi
+
+      - name: Install nfpm (pinned)
+        # Pinned via NFPM_VERSION: v2.49.1 requires Go >= 1.27.4, satisfied by the
+        # pinned 1.27 toolchain above. (v2.48.0 is affected by GHSA-cfgx-mprf-xh64
+        # and GHSA-839m-5qhj-w4rm, patched in 2.49.0 — do not downgrade the pin.)
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
 
       - name: Create nfpm config
         run: |
@@ -335,7 +349,7 @@ jobs:
           - os: macos-latest
             arch: arm64
             name: Apple Silicon
-          - os: macos-15
+          - os: macos-15-intel
             arch: amd64
             name: Intel
     runs-on: ${{ matrix.os }}
@@ -351,6 +365,14 @@ jobs:
       - name: Get version from tag
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Verify runner architecture
+        run: |
+          actual="$(go env GOARCH)"
+          if [ "$actual" != "${{ matrix.arch }}" ]; then
+            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
+            exit 1
+          fi
 
       - name: Build binary (${{ matrix.name }})
         run: |
