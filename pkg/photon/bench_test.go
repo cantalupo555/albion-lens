@@ -10,8 +10,8 @@ func BenchmarkParsePacketLazy200Params(b *testing.B) {
 	body := reliableEventPayload(200, 0xF3, MessageTypeEventData, 1)
 	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
 
-	if err := parser.ParsePacket(packet); err != nil || handler.events != 1 {
-		b.Fatalf("warmup parse: err=%v events=%d, want nil/1", err, handler.events)
+	if err := parser.ParsePacket(packet); err != nil || handler.events != 1 || handler.lastEventParams != 200 {
+		b.Fatalf("warmup parse: err=%v events=%d params=%d, want nil/1/200", err, handler.events, handler.lastEventParams)
 	}
 
 	b.ReportAllocs()

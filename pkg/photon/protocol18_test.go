@@ -892,3 +892,84 @@ func TestScanParameters18DepthLimitNested(t *testing.T) {
 		}
 	}
 }
+
+// TestScanParameters18RejectsSliceValuedKeys verifies that a dictionary or
+// hashtable whose key type decodes to an unhashable slice value fails the
+// scan instead of being accepted for a later Value() decode.
+func TestScanParameters18RejectsSliceValuedKeys(t *testing.T) {
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{
+			name: "dictionary_bytearray_key",
+			data: append(appendVarint(nil, 1), 1, P18Dictionary, P18ByteArray, P18Byte, 0x01, 0x01, 'A', 0x42),
+		},
+		{
+			name: "dictionary_unknown_resolves_bytearray_key",
+			data: append(appendVarint(nil, 1), 1, P18Dictionary, P18Unknown, P18Byte, 0x01, P18ByteArray, 0x01, 'A', 0x42),
+		},
+		{
+			name: "dictionary_array_bytearray_key",
+			data: append(appendVarint(nil, 1), 1, P18DictionaryArray, P18ByteArray, P18Byte, 0x01, 0x01, 0x01, 'A', 0x42),
+		},
+		{
+			name: "hashtable_bytearray_key",
+			data: append(appendVarint(nil, 1), 1, P18Hashtable, 0x01, P18ByteArray, 0x01, 'A', P18Byte, 0x42),
+		},
+		{
+			name: "hashtable_slim_custom_key",
+			data: append(appendVarint(nil, 1), 1, P18Hashtable, 0x01, 200, 0x01, 'A', P18Byte, 0x42),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewBufferReader(tc.data)
+			if _, err := scanParameters18(r, nil); err == nil || !strings.Contains(err.Error(), "non-scalar") {
+				t.Fatalf("scanParameters18 err = %v, want non-scalar key error", err)
+			}
+		})
+	}
+}
+
+// TestDeserializeDictSkipsNonHashableKeys verifies that a dictionary or
+// hashtable entry whose decoded key is an unhashable slice is skipped
+// instead of panicking on map insertion.
+func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
+	t.Run("dictionary_bytearray_key_skipped", func(t *testing.T) {
+		// keyType=ByteArray, valueType=Byte, size=1, key=[0x41], value=0x42.
+		data := []byte{P18ByteArray, P18Byte, 0x01, 0x01, 'A', 0x42}
+		dict := deserializeDictionary18(NewBufferReader(data))
+		if len(dict) != 0 {
+			t.Fatalf("dict = %v, want empty (slice key skipped)", dict)
+		}
+	})
+
+	t.Run("hashtable_bytearray_key_skipped", func(t *testing.T) {
+		// size=1, keyType=ByteArray key=[0x41], valueType=Byte value=0x42.
+		data := []byte{0x01, P18ByteArray, 0x01, 'A', P18Byte, 0x42}
+		dict := deserializeHashtable18(NewBufferReader(data))
+		if len(dict) != 0 {
+			t.Fatalf("dict = %v, want empty (slice key skipped)", dict)
+		}
+	})
+
+	t.Run("dictionary_slim_custom_key_skipped", func(t *testing.T) {
+		// keyType=200 (slim custom) decodes to a map value: length=1
+		// payload 'A', valueType=Byte value=0x42, size=1.
+		data := []byte{200, P18Byte, 0x01, 0x01, 'A', 0x42}
+		dict := deserializeDictionary18(NewBufferReader(data))
+		if len(dict) != 0 {
+			t.Fatalf("dict = %v, want empty (map key skipped)", dict)
+		}
+	})
+
+	t.Run("dictionary_string_key_kept", func(t *testing.T) {
+		// Positive control: a scalar string key still lands in the map.
+		data := []byte{P18String, P18Byte, 0x01, 0x01, 'k', 0x42}
+		dict := deserializeDictionary18(NewBufferReader(data))
+		if got, ok := dict["k"]; !ok || got != byte(0x42) {
+			t.Fatalf("dict = %v, want k=0x42", dict)
+		}
+	})
+}

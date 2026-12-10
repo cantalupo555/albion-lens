@@ -2563,3 +2563,62 @@ func TestNilParamsEntryPointsNoPanic(t *testing.T) {
 	handler.handleUpdateReSpecPoints(nil)
 	handler.handleNewMob(nil)
 }
+
+// TestDiscoveryRetainsFirstSample verifies that discovery keeps the first
+// occurrence's sample data and param types when the same event recurs with
+// different values, while still recording newly appearing params.
+func TestDiscoveryRetainsFirstSample(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	assertRetained := func(stage string) {
+		t.Helper()
+		event := handler.GetDiscoveredEvents()[52]
+		if event == nil {
+			t.Fatal("event code 52 not found in discovered events")
+		}
+		if got := event.SampleData[1]; got != int32(100) {
+			t.Errorf("%s: SampleData[1] = %#v, want first value int32(100) retained", stage, got)
+		}
+		if got := event.ParamTypes[1]; got != "int32" {
+			t.Errorf("%s: ParamTypes[1] = %q, want first type int32 retained", stage, got)
+		}
+		if got := event.SampleData[2]; got != "test" {
+			t.Errorf("%s: SampleData[2] = %#v, want first value test retained", stage, got)
+		}
+		if got := event.ParamTypes[2]; got != "string" {
+			t.Errorf("%s: ParamTypes[2] = %q, want first type string retained", stage, got)
+		}
+	}
+
+	handler.OnEvent(52, photon.MapParams{1: int32(100), 2: "test"})
+	assertRetained("after first event")
+
+	// Differing types for existing params plus a new param: types and
+	// samples for params 1-2 stay at their first occurrence, param 3 is
+	// recorded now. Asserting here (before the same-type third event)
+	// pins ParamTypes retention against overwrite-on-recurrence.
+	handler.OnEvent(52, photon.MapParams{1: "other", 2: int32(999), 3: true})
+	assertRetained("after differing-type recurrence")
+	event := handler.GetDiscoveredEvents()[52]
+	if got := event.ParamTypes[3]; got != "bool" {
+		t.Errorf("after differing-type recurrence: ParamTypes[3] = %q, want bool recorded", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("after differing-type recurrence: SampleData[3] = %#v, want newly appearing param recorded", got)
+	}
+
+	// Same types as the first event, different values: still retained.
+	handler.OnEvent(52, photon.MapParams{1: int32(200), 2: "other2"})
+	assertRetained("after same-type recurrence")
+	event = handler.GetDiscoveredEvents()[52]
+	if event.Count != 3 {
+		t.Errorf("Count = %d, want 3", event.Count)
+	}
+	if got := event.ParamTypes[3]; got != "bool" {
+		t.Errorf("after same-type recurrence: ParamTypes[3] = %q, want bool retained", got)
+	}
+	if got := event.SampleData[3]; got != true {
+		t.Errorf("after same-type recurrence: SampleData[3] = %#v, want recorded param retained", got)
+	}
+}

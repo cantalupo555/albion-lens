@@ -1,6 +1,9 @@
 package photon
 
-import "fmt"
+import (
+	"fmt"
+	"reflect"
+)
 
 // Protocol18 type codes (from Protocol18Type.cs)
 const (
@@ -303,6 +306,9 @@ func scanHashtable18(r *BufferReader, depth int) error {
 		if err != nil {
 			return err
 		}
+		if isNonScalarKind(keyType) {
+			return fmt.Errorf("non-scalar hashtable key type %d", keyType)
+		}
 		if err := scanParameter18(r, keyType, depth+1); err != nil {
 			return err
 		}
@@ -318,13 +324,16 @@ func scanHashtable18(r *BufferReader, depth int) error {
 }
 
 func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) error {
+	if keyType != P18Unknown && isNonScalarKind(keyType) {
+		return fmt.Errorf("non-scalar dictionary key type %d", keyType)
+	}
 	count, err := readCount18(r)
 	if err != nil {
 		return err
 	}
 	for i := uint32(0); i < count; i++ {
 		start := r.Offset()
-		if err := scanTypedValue18(r, keyType, depth+1); err != nil {
+		if err := scanTypedKey18(r, keyType, depth+1); err != nil {
 			return err
 		}
 		if err := scanTypedValue18(r, valueType, depth+1); err != nil {
@@ -338,6 +347,23 @@ func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) erro
 		}
 	}
 	return nil
+}
+
+// scanTypedKey18 scans one dictionary key, resolving an Unknown kind from
+// the wire and rejecting a resolved non-scalar kind before consuming its
+// value bytes.
+func scanTypedKey18(r *BufferReader, kind byte, depth int) error {
+	if kind == P18Unknown {
+		actual, err := r.ReadByte()
+		if err != nil {
+			return err
+		}
+		kind = actual
+	}
+	if isNonScalarKind(kind) {
+		return fmt.Errorf("non-scalar dictionary key type %d", kind)
+	}
+	return scanParameter18(r, kind, depth)
 }
 
 func scanTypedValue18(r *BufferReader, kind byte, depth int) error {
@@ -564,6 +590,37 @@ func readString18(r *BufferReader) string {
 	return string(b)
 }
 
+// isHashableKey reports whether a decoded dictionary/hashtable key can be
+// used as a Go map key. Slice and map key types decode to unhashable values
+// ([]byte, maps, ...) whose insertion would panic; such entries are skipped
+// in decode instead of crashing the caller.
+func isHashableKey(key interface{}) bool {
+	return key != nil && reflect.TypeOf(key).Comparable()
+}
+
+// isNonScalarKind reports whether a Protocol18 kind decodes to an
+// unhashable slice/sized value, so it can never be a dictionary or
+// hashtable key. The scanner rejects such key kinds outright: accepting
+// them would let a later Value() decode insert an unhashable key and
+// panic on the capture path. Dictionary/Hashtable kinds are exempt: they
+// decode to maps, which the decoder guard skips via isHashableKey, and
+// the scanner must still walk them to enforce the nesting depth bound at
+// key hops.
+func isNonScalarKind(kind byte) bool {
+	if kind >= P18CustomTypeSlim {
+		return true
+	}
+	switch kind {
+	case P18Custom, P18ObjectArray, P18Array,
+		P18BooleanArray, P18ByteArray, P18ShortArray, P18FloatArray,
+		P18DoubleArray, P18StringArray, P18CompressedIntArray,
+		P18CompressedLongArray, P18CustomTypeArray, P18DictionaryArray,
+		P18HashtableArray:
+		return true
+	}
+	return false
+}
+
 func deserializeDictionary18(r *BufferReader) map[interface{}]interface{} {
 	if r.Remaining() < 2 {
 		return nil
@@ -601,7 +658,7 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte) map[inte
 		} else {
 			val = deserialize18(r, valueType)
 		}
-		if key != nil {
+		if isHashableKey(key) {
 			dict[key] = val
 		}
 	}
@@ -628,7 +685,7 @@ func deserializeHashtable18(r *BufferReader) map[interface{}]interface{} {
 		}
 		vt, _ := r.ReadByte()
 		val := deserialize18(r, vt)
-		if key != nil {
+		if isHashableKey(key) {
 			dict[key] = val
 		}
 	}
