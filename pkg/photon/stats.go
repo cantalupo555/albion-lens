@@ -27,7 +27,10 @@ type Stats struct {
 	EventsDecoded    uint64 // Game events decoded
 	RequestsDecoded  uint64 // Operation requests decoded
 	ResponsesDecoded uint64 // Operation responses decoded
-	EventsDropped    uint64 // Events dropped due to full channels
+	// MessagesSignatureRejected counts reliable payloads dropped for a
+	// signature other than 0xF3 (encrypted handshake or corrupt data).
+	MessagesSignatureRejected uint64
+	EventsDropped             uint64 // Events dropped due to full channels
 
 	// Buffer Metrics
 	// BufferPeakDisplay is the peak buffer usage from the last snapshot interval.
@@ -101,6 +104,11 @@ func (s *Stats) IncrPacketsEncrypted() {
 	atomic.AddUint64(&s.PacketsEncrypted, 1)
 }
 
+// IncrMessagesSignatureRejected increments the rejected-signature counter.
+func (s *Stats) IncrMessagesSignatureRejected() {
+	atomic.AddUint64(&s.MessagesSignatureRejected, 1)
+}
+
 // IncrPacketsWithCRC increments the CRC packets counter.
 func (s *Stats) IncrPacketsWithCRC() {
 	atomic.AddUint64(&s.PacketsWithCRC, 1)
@@ -168,6 +176,11 @@ func (s *Stats) GetPacketsProcessed() uint64 {
 // GetPacketsEncrypted returns the encrypted packets count.
 func (s *Stats) GetPacketsEncrypted() uint64 {
 	return atomic.LoadUint64(&s.PacketsEncrypted)
+}
+
+// GetMessagesSignatureRejected returns the rejected-signature count.
+func (s *Stats) GetMessagesSignatureRejected() uint64 {
+	return atomic.LoadUint64(&s.MessagesSignatureRejected)
 }
 
 // GetPacketsWithCRC returns the CRC packets count.
@@ -278,6 +291,7 @@ func (s *Stats) Reset() {
 	atomic.StoreUint64(&s.PacketsReceived, 0)
 	atomic.StoreUint64(&s.PacketsProcessed, 0)
 	atomic.StoreUint64(&s.PacketsEncrypted, 0)
+	atomic.StoreUint64(&s.MessagesSignatureRejected, 0)
 	atomic.StoreUint64(&s.PacketsWithCRC, 0)
 	atomic.StoreUint64(&s.PacketsMalformed, 0)
 	atomic.StoreUint64(&s.FragmentsReceived, 0)

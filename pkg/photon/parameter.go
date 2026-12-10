@@ -32,6 +32,10 @@ type Params interface {
 	Len() int
 	Keys() []byte
 	GetAny(key byte) (any, bool)
+	// Range calls fn once per entry in iteration order, decoding each
+	// Parameters entry exactly once. Duplicate IDs are yielded per
+	// occurrence; MapParams yields each unique key once.
+	Range(fn func(id byte, value any))
 }
 
 // MapParams is a map-backed Params implementation for tests and callers that
@@ -69,6 +73,14 @@ func (p Parameters) GetAny(key byte) (any, bool) {
 	return nil, false
 }
 
+// Range calls fn once per entry in table order, decoding each entry
+// exactly once. Duplicate IDs are yielded per occurrence.
+func (p Parameters) Range(fn func(id byte, value any)) {
+	for i := range p {
+		fn(p[i].ID, p[i].Value())
+	}
+}
+
 // Len returns the number of unique keys.
 func (m MapParams) Len() int {
 	return len(m)
@@ -87,4 +99,11 @@ func (m MapParams) Keys() []byte {
 func (m MapParams) GetAny(key byte) (any, bool) {
 	value, ok := m[key]
 	return value, ok
+}
+
+// Range calls fn once per unique key in unspecified order.
+func (m MapParams) Range(fn func(id byte, value any)) {
+	for id, value := range m {
+		fn(id, value)
+	}
 }

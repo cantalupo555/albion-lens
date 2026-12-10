@@ -210,8 +210,8 @@ func TestParseEventAllocationBudget(t *testing.T) {
 	if delta := handler.events - eventsBefore; delta < 100 {
 		t.Fatalf("measured runs delivered %d events, want at least 100 (decode must run)", delta)
 	}
-	if allocs > 0 {
-		t.Fatalf("ParsePacket allocations = %.1f, want 0 after warmup", allocs)
+	if allocs > float64(budgetAllocsLimit(0)) {
+		t.Fatalf("ParsePacket allocations = %.1f, want at most %d after warmup", allocs, budgetAllocsLimit(0))
 	}
 }
 
@@ -278,8 +278,8 @@ func TestParseEventAllocationBudgetSizedBlobs(t *testing.T) {
 	// non-empty debug string once (byte copy + string conversion). Blob
 	// copying or a lost pooled release would allocate per
 	// parameter/packet and exceed this.
-	if allocs > 2 {
-		t.Fatalf("ParsePacket allocations = %.1f, want at most 2 (debug-string decode) for sized blobs after warmup", allocs)
+	if allocs > float64(budgetAllocsLimit(2)) {
+		t.Fatalf("ParsePacket allocations = %.1f, want at most %d (debug-string decode) for sized blobs after warmup", allocs, budgetAllocsLimit(2))
 	}
 }
 
@@ -1202,5 +1202,72 @@ func TestParameterBufferReuseClearsBlobsAfterMalformed(t *testing.T) {
 	}
 	if second != first {
 		t.Fatal("pooled buffer not reused after malformed scan: error-path release missing")
+	}
+}
+
+// TestParametersRange pins single-pass iteration: entries are yielded in
+// table order (duplicates included) with each value decoded once.
+func TestParametersRange(t *testing.T) {
+	// len<cap fixture mirrors pooled parser buffers (cap retained beyond
+	// len); ID 0 is a live entry and the null entry must yield a nil value.
+	params := make(Parameters, 0, 8)
+	params = append(params,
+		Parameter{ID: 2, Kind: P18String, Blob: []byte{0x01, 'a'}},
+		Parameter{ID: 1, Kind: P18CompressedInt, Blob: []byte{0xC8, 0x01}},
+		Parameter{ID: 2, Kind: P18String, Blob: []byte{0x01, 'c'}},
+		Parameter{ID: 0, Kind: P18IntZero},
+		Parameter{ID: 3, Kind: P18Null},
+	)
+	var ids []byte
+	values := make(map[byte][]any)
+	params.Range(func(id byte, value any) {
+		ids = append(ids, id)
+		values[id] = append(values[id], value)
+	})
+	if !reflect.DeepEqual(ids, []byte{2, 1, 2, 0, 3}) {
+		t.Fatalf("Range ids = %v, want [2 1 2 0 3] in table order", ids)
+	}
+	if got := values[2]; !reflect.DeepEqual(got, []any{"a", "c"}) {
+		t.Fatalf("Range values[2] = %v, want [a c]", got)
+	}
+	if got := values[1]; !reflect.DeepEqual(got, []any{int32(100)}) {
+		t.Fatalf("Range values[1] = %v, want [100]", got)
+	}
+	if got := values[0]; !reflect.DeepEqual(got, []any{int32(0)}) {
+		t.Fatalf("Range values[0] = %v, want [0] for live ID-0 entry", got)
+	}
+	if got := values[3]; !reflect.DeepEqual(got, []any{nil}) {
+		t.Fatalf("Range values[3] = %v, want [nil] for present-null entry", got)
+	}
+
+	// Decode-once: ranging the table allocates only the two string
+	// conversions; decoding any entry twice would exceed that.
+	allocs := testing.AllocsPerRun(100, func() {
+		params.Range(func(byte, any) {})
+	})
+	// Measured 2.0 in both normal and -race builds (two string decodes);
+	// a discarded second decode per entry would raise this to 4.
+	if allocs > 2 {
+		t.Fatalf("Range allocations = %.1f, want at most 2 (one decode per entry)", allocs)
+	}
+}
+
+// TestMapParamsRange pins iteration over unique keys with stored values.
+func TestMapParamsRange(t *testing.T) {
+	params := MapParams{1: "a", 2: int32(7), 3: nil}
+	got := make(map[byte]any)
+	calls := 0
+	params.Range(func(id byte, value any) {
+		calls++
+		got[id] = value
+	})
+	if calls != 3 {
+		t.Fatalf("Range calls = %d, want 3 (one per unique key, including present-nil)", calls)
+	}
+	if !reflect.DeepEqual(got, map[byte]any{1: "a", 2: int32(7), 3: nil}) {
+		t.Fatalf("Range = %v, want map[1:a 2:7 3:nil]", got)
+	}
+	if v, ok := got[3]; !ok || v != nil {
+		t.Fatalf("Range present-nil key 3 = %v, %v; want nil, true", v, ok)
 	}
 }

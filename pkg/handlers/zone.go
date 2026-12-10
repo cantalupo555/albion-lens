@@ -164,10 +164,8 @@ func parseChangeClusterResponse(params photon.Params) ZoneInfo {
 
 	info.IslandName = getString(params, 2)
 
-	if params != nil {
-		if _, ok := params.GetAny(3); ok {
-			info.HasDungeonInfo = true
-		}
+	if hasParam(params, 3) {
+		info.HasDungeonInfo = true
 	}
 
 	return info

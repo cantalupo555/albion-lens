@@ -339,8 +339,8 @@ func (c *totalCounters) dailyValueNow(now time.Time, field string) int64 {
 
 // AlbionHandler handles Albion Online game events
 type AlbionHandler struct {
-	debug     bool
-	discovery bool
+	debug     atomic.Bool
+	discovery atomic.Bool
 
 	// Fame tracking
 	totalFame atomic.Int64
@@ -435,12 +435,12 @@ func NewAlbionHandler() *AlbionHandler {
 
 // SetDebug enables or disables debug output
 func (h *AlbionHandler) SetDebug(debug bool) {
-	h.debug = debug
+	h.debug.Store(debug)
 }
 
 // SetDiscoveryMode enables discovery mode to log all unknown events
 func (h *AlbionHandler) SetDiscoveryMode(discovery bool) {
-	h.discovery = discovery
+	h.discovery.Store(discovery)
 }
 
 // SetEventCallback sets a callback function for TUI integration
@@ -583,7 +583,7 @@ func (h *AlbionHandler) notifyEvent(eventType, message string, data interface{})
 // diagnostic signals (identity capture, kill routing, override decisions) that
 // should not pollute the normal event log.
 func (h *AlbionHandler) debugNotify(message string, data interface{}) {
-	if h.debug {
+	if h.debug.Load() {
 		h.notifyEvent("debug", message, data)
 	}
 }
@@ -788,7 +788,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 		}
 
 		// Debug: surface the full OpJoin map identity for live confirmation.
-		if h.debug {
+		if h.debug.Load() {
 			sourceCluster := getString(parameters, 65)
 			posX, posY, hasPos := getFloatPair(parameters, 64)
 			if sourceCluster != "" || hasPos {
@@ -876,13 +876,13 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	case events.EventSimpleFeedback:
 		// Debug-only: capture params to confirm whether this is the dungeon
 		// "closed" notification. The reference defines it but does not handle it.
-		if h.debug {
+		if h.debug.Load() {
 			h.debugNotify(fmt.Sprintf("SimpleFeedback %s", dumpParams(parameters)), nil)
 		}
 		handled = true
 
 	default:
-		if h.debug {
+		if h.debug.Load() {
 			// Pass "debug" type and the raw event code as data.
 			// The TUI applies interactive filtering (high-frequency events are
 			// hidden by default but toggleable); see internal/tui debug filter.
@@ -891,16 +891,18 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	}
 
 	// Discovery mode: track all events (including handled ones for completeness)
-	if h.discovery {
+	if h.discovery.Load() {
 		h.trackDiscoveredEvent(int16(actualEventCode), parameters, handled)
 	}
 }
 
-// trackDiscoveredEvent records event details in discovery mode
+// maxSampledParams caps how many distinct parameters discovery stores per
+// event code, bounding sample memory on crafted wide tables.
+const maxSampledParams = 64
+
+// trackDiscoveredEvent records event details in discovery mode.
 func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, handled bool) {
 	h.discoveryMu.Lock()
-	defer h.discoveryMu.Unlock()
-
 	event, exists := h.discoveredEvents[code]
 	if !exists {
 		event = &DiscoveredEvent{
@@ -915,23 +917,60 @@ func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, h
 
 	event.Count++
 	event.LastSeen = time.Now()
+	known := make(map[byte]bool, len(event.ParamTypes))
+	for key := range event.ParamTypes {
+		known[key] = true
+	}
+	h.discoveryMu.Unlock()
 
-	// Store sample data and types (only first occurrence or if new params appear).
-	// GetAny returns decoded, copied values, so SampleData does not alias the
-	// parser's packet buffer. Params may be nil when a frontend reports an event
-	// without decoded parameters; the event is still counted.
-	if params != nil {
-		for _, key := range params.Keys() {
-			if _, exists := event.ParamTypes[key]; exists {
-				continue
-			}
-			val, ok := params.GetAny(key)
-			if !ok {
-				continue
-			}
-			event.ParamTypes[key] = fmt.Sprintf("%T", val)
-			event.SampleData[key] = val
+	// Store sample data and types (only first stored occurrence or if new
+	// params appear). Decoding happens outside discoveryMu so lazy
+	// materialization does not serialize concurrent event handling;
+	// candidates are stored under a second short lock with a recheck, so
+	// under concurrency the first sample to store wins. Unknown IDs are
+	// pre-filtered via Keys() (cheap, no decoding) outside the lock, and
+	// only those are decoded via GetAny — once the sample cap is full or
+	// no unknown IDs remain, nothing is decoded at all. For
+	// parser-supplied Parameters, GetAny decodes values out of the packet
+	// buffer, so SampleData does not alias it; MapParams values are
+	// stored as supplied. Params may be nil when a frontend reports an
+	// event without decoded parameters; the event is counted.
+	if params == nil {
+		return
+	}
+	if len(known) >= maxSampledParams {
+		return
+	}
+	unknown := make(map[byte]bool)
+	for _, id := range params.Keys() {
+		if !known[id] {
+			unknown[id] = true
 		}
+	}
+	if len(unknown) == 0 {
+		return
+	}
+	candidates := make(map[byte]interface{}, len(unknown))
+	for id := range unknown {
+		if val, ok := params.GetAny(id); ok {
+			candidates[id] = val
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+
+	h.discoveryMu.Lock()
+	defer h.discoveryMu.Unlock()
+	for key, val := range candidates {
+		if _, exists := event.ParamTypes[key]; exists {
+			continue
+		}
+		if len(event.ParamTypes) >= maxSampledParams {
+			continue
+		}
+		event.ParamTypes[key] = fmt.Sprintf("%T", val)
+		event.SampleData[key] = val
 	}
 }
 
@@ -1357,13 +1396,9 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 	// Parameter 3: Is silver
 	isSilver := getBool(params, 3)
 
-	// Parameter 4: Item ID
-	itemID := getInt32(params, 4)
-
-	// Parameter 5: Quantity
-	quantity := getInt32(params, 5)
-
 	if isSilver {
+		// Decode key 5 once: the int64 read is the silver amount; the
+		// redundant int32 quantity read would re-decode the same blob.
 		silverAmountRaw := getInt64(params, 5)
 		// Silver also uses FixPoint format (divide by 10000)
 		silverAmount := int64(math.Floor(float64(silverAmountRaw) / 10000.0))
@@ -1389,6 +1424,10 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 			Daily:      h.stats.dailyValueNow(h.nowFunc(), "silver"),
 		})
 	} else {
+		// Parameter 4: Item ID; Parameter 5: Quantity (item path only).
+		itemID := getInt32(params, 4)
+		quantity := getInt32(params, 5)
+
 		// Try to get item name from database
 		itemName := fmt.Sprintf("Item#%d", itemID)
 		if h.itemDB != nil && h.itemDB.IsLoaded() {
@@ -1604,7 +1643,7 @@ func (h *AlbionHandler) classifyRunFromUniqueName(uniqueName string) {
 // (param[3]) is used for lazy dungeon mode classification.
 func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 	uniqueName := getString(params, 3)
-	if h.debug {
+	if h.debug.Load() {
 		h.debugNotify(fmt.Sprintf("NewShrine uniqueName=%q", uniqueName), nil)
 	}
 	h.classifyRunFromUniqueName(uniqueName)
@@ -1614,7 +1653,7 @@ func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 // (param[3]) is used for lazy dungeon mode + faction classification.
 func (h *AlbionHandler) handleNewLootChest(params photon.Params) {
 	uniqueName := getString(params, 3)
-	if h.debug {
+	if h.debug.Load() {
 		h.debugNotify(fmt.Sprintf("NewLootChest uniqueName=%q", uniqueName), nil)
 	}
 	h.classifyRunFromUniqueName(uniqueName)
@@ -1628,7 +1667,7 @@ func (h *AlbionHandler) handleNewMob(params photon.Params) {
 		return
 	}
 	tier := h.mobDB.GetRandomDungeonMobTier(mobIndex)
-	if h.debug {
+	if h.debug.Load() {
 		h.debugNotify(fmt.Sprintf("NewMob index=%d tier=%d", mobIndex, tier), nil)
 	}
 	if tier >= 0 {
@@ -1694,6 +1733,37 @@ func getBool(params photon.Params, key byte) bool {
 	if val, ok := params.GetAny(key); ok {
 		if b, ok := val.(bool); ok {
 			return b
+		}
+	}
+	return false
+}
+
+// hasParam reports whether key is present in params. For the built-in
+// implementations it answers without decoding the value, so presence-only
+// checks (e.g. zone dungeon info) do not pay a full materialization.
+func hasParam(params photon.Params, key byte) bool {
+	if params == nil {
+		return false
+	}
+	var list photon.Parameters
+	switch p := params.(type) {
+	case *photon.Parameters:
+		if p == nil {
+			return false
+		}
+		list = *p
+	case photon.Parameters:
+		list = p
+	case photon.MapParams:
+		_, ok := p[key]
+		return ok
+	default:
+		_, ok := params.GetAny(key)
+		return ok
+	}
+	for _, param := range list {
+		if param.ID == key {
+			return true
 		}
 	}
 	return false
@@ -1773,17 +1843,21 @@ func dumpParams(params photon.Params) string {
 	if params == nil {
 		return "{}"
 	}
-	keys := params.Keys()
+	// Single pass: collect the last value per ID (matching GetAny's
+	// last-match rule for duplicate IDs) instead of scanning the table
+	// once per key.
+	values := make(map[byte]interface{})
+	params.Range(func(id byte, value any) {
+		values[id] = value
+	})
+	keys := make([]byte, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
 	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
 	parts := make([]string, 0, len(keys))
-	for i, k := range keys {
-		// Duplicate IDs keep only the last value (GetAny), so render each
-		// unique key once instead of repeating it per occurrence.
-		if i > 0 && k == keys[i-1] {
-			continue
-		}
-		v, _ := params.GetAny(k)
-		s := fmt.Sprintf("%v", v)
+	for _, k := range keys {
+		s := fmt.Sprintf("%v", values[k])
 		if len(s) > 40 {
 			s = s[:37] + "..."
 		}
