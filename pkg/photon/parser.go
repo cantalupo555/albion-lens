@@ -508,10 +508,7 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 		p.pendingBytes += pendingCost(totalLength)
 	}
 
-	// Copy fragment data; the destination bounds were validated above and
-	// the stored totalLength agrees with the incoming one. Only newly
-	// covered bytes advance completion, so a retransmitted or overlapping
-	// fragment cannot complete the message with zero-filled holes.
+	// Copy fragment data; the destination bounds were validated above.
 	fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
 	copy(frag.payload[fragOff:], fragmentData)
 	frag.bytesWritten += frag.addWritten(fragOff, fragOff+fragmentLength)
@@ -568,12 +565,19 @@ func (p *Parser) releaseParameters(buf *Parameters) {
 	// Check the cap before clearing: an oversized buffer is dropped, so the
 	// expensive clear would buy nothing. It is left to the GC.
 	if cap(*buf) > maxPooledParameters {
+		if p.debug {
+			fmt.Printf("  [Photon] Dropping oversized pooled parameter buffer: cap=%d (limit %d)\n",
+				cap(*buf), maxPooledParameters)
+		}
 		*buf = nil
 		return
 	}
-	full := (*buf)[:cap(*buf)]
-	clear(full)
-	*buf = full[:0]
+	// Clear only the live entries: entries past len are unreachable through
+	// the slice API and are overwritten by the next scan, so release costs
+	// O(len) instead of O(cap) after one large packet grew the buffer.
+	live := (*buf)[:len(*buf)]
+	clear(live)
+	*buf = live[:0]
 	p.paramPool.Put(buf)
 }
 

@@ -297,7 +297,7 @@ func TestDeserializeDictionary18(t *testing.T) {
 		0x01, 'y', // value: string len=1 "y"
 	}
 	r := NewBufferReader(data)
-	dict := deserializeDictionary18(r)
+	dict := deserializeDictionary18(r, 0)
 	if dict == nil {
 		t.Fatal("expected non-nil dictionary")
 	}
@@ -322,7 +322,7 @@ func TestDeserializeHashtable18(t *testing.T) {
 		0x07, 0x01, 'B', // valueType=String, "B"
 	}
 	r := NewBufferReader(data)
-	dict := deserializeHashtable18(r)
+	dict := deserializeHashtable18(r, 0)
 	if dict == nil {
 		t.Fatal("expected non-nil hashtable")
 	}
@@ -339,7 +339,7 @@ func TestDeserializeObjectArray18(t *testing.T) {
 		0x07, 0x02, 'h', 'i', // String, len=2 "hi"
 	}
 	r := NewBufferReader(data)
-	arr := deserializeObjectArray18(r)
+	arr := deserializeObjectArray18(r, 0)
 	if len(arr) != 2 {
 		t.Fatalf("expected 2 elements, got %d", len(arr))
 	}
@@ -395,7 +395,7 @@ func TestDeserializeHashtableArray18(t *testing.T) {
 		0x00, // hashtable 1: empty (size=0)
 	}
 	r := NewBufferReader(data)
-	arr := deserializeHashtableArray18(r)
+	arr := deserializeHashtableArray18(r, 0)
 	if arr == nil {
 		t.Fatal("expected non-nil array")
 	}
@@ -412,7 +412,7 @@ func TestDeserializeDictionaryArray18(t *testing.T) {
 		0x00, // value: varint 0
 	}
 	r := NewBufferReader(data)
-	arr := deserializeDictionaryArray18(r)
+	arr := deserializeDictionaryArray18(r, 0)
 	if arr == nil {
 		t.Fatal("expected non-nil array")
 	}
@@ -676,6 +676,9 @@ func TestScanParameters18Truncated(t *testing.T) {
 		{name: "dangling_id", data: append(appendVarint(nil, 2), 1, P18String, 0x01, 'a', 0x02)},
 		{name: "missing_count", data: nil},
 		{name: "unterminated_count", data: []byte{0x80}},
+		// Second entry's ID byte is missing entirely (the first entry is
+		// a 4-byte string so the count guard passes).
+		{name: "missing_parameter_id", data: append(appendVarint(nil, 2), 7, P18String, 0x01, 'a')},
 		// Truncated elements inside leaf collection loops: ignoring the
 		// element error would accept these tables instead of failing.
 		{name: "string_array_truncated_element", data: append(appendVarint(nil, 1), 1, P18StringArray, 0x02, 0x01, 'a', 0x05, 'b')},
@@ -703,6 +706,110 @@ func TestScanParameters18Truncated(t *testing.T) {
 	}
 }
 
+func TestScanParameters18ValueTruncated(t *testing.T) {
+	// These tables pass the count guard and fail inside the value scanner,
+	// covering scanSized18, readCount18 and scanFixedArray18 overruns.
+	cases := []struct {
+		name string
+		blob []byte
+	}{
+		{name: "string_size_overrun", blob: []byte{1, P18String, 0x05, 0xAA}},
+		{name: "string_array_count_overrun", blob: []byte{1, P18StringArray, 0x05, 0x01, 0xAA}},
+		{name: "byte_array_count_overrun", blob: []byte{1, P18ByteArray, 0x05, 0xAA}},
+		// Count 9 packs into two bytes; only one is present.
+		{name: "boolean_array_overrun", blob: []byte{1, P18BooleanArray, 0x09, 0xFF}},
+		{name: "short_array_element_overrun", blob: []byte{1, P18ShortArray, 0x05, 0x01, 0x00}},
+		// Sole-parameter branches with no nested collection: discarding
+		// any one branch's error would accept these truncated values.
+		{name: "slim_size_overrun", blob: []byte{1, P18CustomTypeSlim + 1, 0x05, 0xAA}},
+		{name: "custom_missing_type", blob: []byte{1, P18Custom}},
+		{name: "custom_size_overrun", blob: []byte{1, P18Custom, 0x7F, 0x05, 0xAA}},
+		{name: "compressed_int_unterminated", blob: []byte{1, P18CompressedInt, 0x80}},
+		{name: "compressed_int_overflow", blob: append([]byte{1, P18CompressedInt}, encodeVarint64(1<<35)...)},
+		{name: "compressed_long_unterminated", blob: []byte{1, P18CompressedLong, 0x80}},
+		{name: "byte_missing", blob: []byte{1, P18Byte}},
+		{name: "short_missing_byte", blob: []byte{1, P18Short, 0xAA}},
+		{name: "float_missing_bytes", blob: []byte{1, P18Float, 0xAA}},
+		{name: "double_missing_bytes", blob: []byte{1, P18Double, 0xAA, 0xBB, 0xCC, 0xDD}},
+		{name: "float_array_overrun", blob: []byte{1, P18FloatArray, 0x02, 0xAA}},
+		{name: "double_array_overrun", blob: []byte{1, P18DoubleArray, 0x02, 0xAA}},
+		// Unterminated count varints: discarding the count-read error in
+		// scanFixedArray18, scanBooleanArray18, or readCount18 would
+		// accept count 0 and skip the loop.
+		{name: "byte_array_unterminated_count", blob: []byte{1, P18ByteArray, 0x80}},
+		{name: "boolean_array_unterminated_count", blob: []byte{1, P18BooleanArray, 0x80}},
+		{name: "string_array_unterminated_count", blob: []byte{1, P18StringArray, 0x80}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := appendVarint(nil, 1)
+			data = append(data, tc.blob...)
+			r := NewBufferReader(data)
+			if _, err := scanParameters18(r, nil); err == nil {
+				t.Fatalf("scanParameters18 accepted truncated value for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestScanNestedValueTruncated(t *testing.T) {
+	// Nested collection scanners must propagate element errors instead of
+	// accepting a truncated body.
+	cases := []struct {
+		name string
+		blob []byte
+	}{
+		{name: "compressed_int_array", blob: []byte{1, P18CompressedIntArray, 0x02, 0x80, 0x80}},
+		{name: "compressed_long_array", blob: []byte{1, P18CompressedLongArray, 0x01, 0x80}},
+		{name: "object_array_element", blob: []byte{1, P18ObjectArray, 0x01, P18Float, 0x00}},
+		// The extra zero-width value slot ensures only the key error can
+		// reject the entry; swallowing it would let the scan succeed.
+		{name: "hashtable_key", blob: []byte{1, P18Hashtable, 0x01, P18Float, 0x00, P18Null}},
+		// Only the value scan fails; swallowing it would accept the entry.
+		{name: "hashtable_value", blob: []byte{1, P18Hashtable, 0x01, P18Byte, 0xAA, P18Float}},
+		{name: "custom_type_array", blob: []byte{1, P18CustomTypeArray, 0x01, P18CustomTypeSlim + 1, 0x05, 0xAA}},
+		// Count passes readCount18, then the single string overruns.
+		{name: "string_array_element", blob: []byte{1, P18StringArray, 0x01, 0x05, 0xAA}},
+		// Key float underruns but the value byte still advances the offset,
+		// so only the key error can reject the entry (no progress-guard mask).
+		{name: "dict_key_error", blob: []byte{1, P18Dictionary, P18Float, P18Byte, 0x01, 0xAA}},
+		// Key byte consumes the only byte; only the value error can reject.
+		{name: "dict_value_error", blob: []byte{1, P18Dictionary, P18Byte, P18Float, 0x01, 0xAA}},
+		// Inner dictionary value fails; the array wrapper must propagate it.
+		// Dict-array count=1, inner entry count=1, key byte present, then
+		// the inner Float value is missing.
+		{name: "dict_array_inner", blob: []byte{1, P18DictionaryArray, P18Byte, P18Float, 0x01, 0x01, 0xAA}},
+		// Inner hashtable value fails; the array wrapper must propagate it.
+		{name: "hashtable_array_inner", blob: []byte{1, P18HashtableArray, 0x01, 0x01, P18Byte, 0xAA, P18Float}},
+		// Header errors must propagate: count-overrun in each collection
+		// scanner, a missing element/type byte, a missing dictionary
+		// value-type byte, and an overflowing compressed-int element.
+		{name: "object_array_count_overrun", blob: []byte{1, P18ObjectArray, 0x05, 0xAA}},
+		{name: "object_array_missing_element", blob: []byte{1, P18ObjectArray, 0x02, P18Byte, 0xAA}},
+		{name: "hashtable_count_overrun", blob: []byte{1, P18Hashtable, 0x05, 0xAA}},
+		{name: "dict_count_overrun", blob: []byte{1, P18Dictionary, P18Byte, P18Byte, 0x05, 0xAA}},
+		{name: "compressed_int_array_overflow", blob: append([]byte{1, P18CompressedIntArray, 0x01}, encodeVarint64(1<<35)...)},
+		// Unterminated wrapper counts: discarding the readCount18 error
+		// in the array wrappers would accept count 0 and skip the loop.
+		{name: "dict_array_unterminated_count", blob: []byte{1, P18DictionaryArray, P18Byte, P18Byte, 0x80}},
+		{name: "hashtable_array_unterminated_count", blob: []byte{1, P18HashtableArray, 0x80}},
+		// Overflowing count varint (five continuation bytes) followed by
+		// the inline type byte: discarding the count error would accept
+		// count 0 and succeed after consuming the inline byte.
+		{name: "custom_type_array_count_overflow", blob: []byte{1, P18CustomTypeArray, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x05}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := appendVarint(nil, 1)
+			data = append(data, tc.blob...)
+			r := NewBufferReader(data)
+			if _, err := scanParameters18(r, nil); err == nil {
+				t.Fatalf("scanParameters18 accepted truncated nested value for %s", tc.name)
+			}
+		})
+	}
+}
+
 func TestScanParameters18HugeCount(t *testing.T) {
 	// Varint 0xFFFFFFF with almost no payload must be rejected without a
 	// huge allocation.
@@ -713,61 +820,9 @@ func TestScanParameters18HugeCount(t *testing.T) {
 	}
 }
 
-func TestScanParameter18Unsupported(t *testing.T) {
-	for _, kind := range []byte{99, 127} {
-		r := NewBufferReader(make([]byte, 8))
-		if err := scanParameter18(r, kind, 0); err == nil || !strings.Contains(err.Error(), "unsupported") {
-			t.Fatalf("scanParameter18(kind=%d) err = %v, want unsupported error", kind, err)
-		}
-	}
-}
-
-func TestScanParameters18MaxParametersBound(t *testing.T) {
-	// Literal 4096/4097 (not the maxParameters constant) so raising the
-	// constant itself is caught: the documented cap is exactly 4096.
-	const wantMax = 4096
-	count := wantMax + 1
-	data := appendVarint(nil, uint32(count))
-	// Enough bytes to satisfy the remaining/2 bound; only the hard cap can
-	// reject this table.
-	data = append(data, make([]byte, count*2)...)
-
-	r := NewBufferReader(data)
-	if _, err := scanParameters18(r, nil); err == nil {
-		t.Fatal("scanParameters18 accepted a table above the 4096 cap")
-	}
-
-	// Exactly 4096 zero-width entries must still be accepted.
-	data = appendVarint(nil, wantMax)
-	for i := 0; i < wantMax; i++ {
-		data = append(data, byte(i), P18IntZero)
-	}
-	r = NewBufferReader(data)
-	params, err := scanParameters18(r, nil)
-	if err != nil {
-		t.Fatalf("scanParameters18 rejected exactly 4096 entries: %v", err)
-	}
-	if len(params) != wantMax {
-		t.Fatalf("len(params) = %d, want %d", len(params), wantMax)
-	}
-	if got := r.Offset(); got != len(data) {
-		t.Fatalf("scanner offset = %d, want %d", got, len(data))
-	}
-}
-
-func TestScanParameters18ZeroProgressDictionary(t *testing.T) {
-	// Zero-width key and value types must not let a crafted count spin
-	// without consuming bytes.
-	const count = 1000
-	data := []byte{1, 1, P18Dictionary, P18BooleanTrue, P18BooleanTrue}
-	data = appendVarint(data, count)
-	data = append(data, make([]byte, count)...) // satisfy the remaining bound
-
-	r := NewBufferReader(data)
-	if _, err := scanParameters18(r, nil); err == nil {
-		t.Fatal("scanParameters18 accepted a zero-progress dictionary")
-	}
-}
+// TestScanParameters18DepthLimit verifies that deeply nested values are
+// rejected: a crafted ObjectArray chain costs two wire bytes per level, so
+// an unbounded recursive scan could exhaust the goroutine stack.
 func TestScanParameters18DepthLimit(t *testing.T) {
 	buildChain := func(levels int) []byte {
 		data := appendVarint(nil, 1)
@@ -805,6 +860,10 @@ func TestScanParameters18DepthLimit(t *testing.T) {
 		t.Fatalf("len(params) = %d, want 1", len(params))
 	}
 }
+
+// TestScanParameters18DepthLimitNested rewrites the depth bound through the
+// hashtable-value and dictionary-value hops: dropping depth+1 on either hop
+// must let a 200-deep chain through and go red here.
 func TestScanParameters18DepthLimitNested(t *testing.T) {
 	// Hashtable chain: each level is count=1, keyType=Byte key=0x01,
 	// valueType=Hashtable with the next level as the value. The innermost
@@ -954,6 +1013,166 @@ func TestScanParameters18DepthLimitNested(t *testing.T) {
 	}
 }
 
+func TestScanParameter18Unsupported(t *testing.T) {
+	for _, kind := range []byte{99, 127} {
+		r := NewBufferReader(make([]byte, 8))
+		if err := scanParameter18(r, kind, 0); err == nil || !strings.Contains(err.Error(), "unsupported") {
+			t.Fatalf("scanParameter18(kind=%d) err = %v, want unsupported error", kind, err)
+		}
+	}
+}
+
+// TestScanParameters18ExactFitBoundaries verifies that counts exactly equal
+// to the remaining bytes are accepted (the guards reject only strictly
+// greater counts), for each bounded collection scanner as the sole (last)
+// parameter, where no trailing bytes inflate Remaining.
+func TestScanParameters18ExactFitBoundaries(t *testing.T) {
+	cases := []struct {
+		name string
+		blob []byte
+	}{
+		// CompressedIntArray count=2, two 1-byte varints fill the buffer.
+		{name: "read_count_exact", blob: []byte{1, P18CompressedIntArray, 0x02, 0x02, 0x04}},
+		// ByteArray count=3, three payload bytes fill the buffer.
+		{name: "fixed_array_exact", blob: []byte{1, P18ByteArray, 0x03, 0xAA, 0xBB, 0xCC}},
+		// BooleanArray count=8 packs into exactly one byte.
+		{name: "boolean_array_exact", blob: []byte{1, P18BooleanArray, 0x08, 0xFF}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := appendVarint(nil, 1)
+			data = append(data, tc.blob...)
+			r := NewBufferReader(data)
+			params, err := scanParameters18(r, nil)
+			if err != nil {
+				t.Fatalf("scanParameters18 rejected exact-fit value: %v", err)
+			}
+			if len(params) != 1 {
+				t.Fatalf("len(params) = %d, want 1", len(params))
+			}
+			if got := r.Offset(); got != len(data) {
+				t.Fatalf("scanner offset = %d, want %d", got, len(data))
+			}
+		})
+	}
+}
+
+func TestScanParameters18MaxParametersBound(t *testing.T) {
+	// Literal 4096/4097 (not the maxParameters constant) so raising the
+	// constant itself is caught: the documented cap is exactly 4096.
+	const wantMax = 4096
+	count := wantMax + 1
+	data := appendVarint(nil, uint32(count))
+	// Enough bytes to satisfy the remaining/2 bound; only the hard cap can
+	// reject this table.
+	data = append(data, make([]byte, count*2)...)
+
+	r := NewBufferReader(data)
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 accepted a table above the 4096 cap")
+	}
+
+	// Exactly 4096 zero-width entries must still be accepted.
+	data = appendVarint(nil, wantMax)
+	for i := 0; i < wantMax; i++ {
+		data = append(data, byte(i), P18IntZero)
+	}
+	r = NewBufferReader(data)
+	params, err := scanParameters18(r, nil)
+	if err != nil {
+		t.Fatalf("scanParameters18 rejected exactly 4096 entries: %v", err)
+	}
+	if len(params) != wantMax {
+		t.Fatalf("len(params) = %d, want %d", len(params), wantMax)
+	}
+	if got := r.Offset(); got != len(data) {
+		t.Fatalf("scanner offset = %d, want %d", got, len(data))
+	}
+}
+
+func TestScanParameters18ZeroProgressDictionary(t *testing.T) {
+	// Zero-width key and value types must not let a crafted count spin
+	// without consuming bytes.
+	const count = 1000
+	data := []byte{1, 1, P18Dictionary, P18BooleanTrue, P18BooleanTrue}
+	data = appendVarint(data, count)
+	data = append(data, make([]byte, count)...) // satisfy the remaining bound
+
+	r := NewBufferReader(data)
+	if _, err := scanParameters18(r, nil); err == nil {
+		t.Fatal("scanParameters18 accepted a zero-progress dictionary")
+	}
+}
+
+func TestScanParameters18ErrorContext(t *testing.T) {
+	// Entry errors must identify the failing parameter while preserving the
+	// underflow sentinel, so debug logs can localize a malformed table.
+	data := []byte{2, 7, P18IntZero, 9, P18String, 50, 'a', 'b'}
+	_, err := scanParameters18(NewBufferReader(data), nil)
+	if !errors.Is(err, ErrBufferUnderflow) {
+		t.Fatalf("err = %v, want ErrBufferUnderflow", err)
+	}
+	if got, want := err.Error(), "parameter 1 id=9 kind=7: buffer underflow: not enough data to read"; got != want {
+		t.Fatalf("err = %q, want exact %q", got, want)
+	}
+
+	// A dangling ID (kind byte missing) is wrapped with the parameter index
+	// and ID, preserving the sentinel.
+	dangling := []byte{2, 7, P18Byte, 0x00, 9}
+	_, err = scanParameters18(NewBufferReader(dangling), nil)
+	if !errors.Is(err, ErrBufferUnderflow) {
+		t.Fatalf("dangling err = %v, want ErrBufferUnderflow", err)
+	}
+	if got, want := err.Error(), "parameter 1 id=9: buffer underflow: not enough data to read"; got != want {
+		t.Fatalf("dangling err = %q, want exact %q", got, want)
+	}
+
+	// A missing parameter ID (EOF before the second entry's ID byte) is
+	// wrapped with just the parameter index. The first entry is a
+	// 4-byte string so the count guard (2*count <= remaining) passes.
+	missingID := []byte{2, 7, P18String, 0x01, 'a'}
+	_, err = scanParameters18(NewBufferReader(missingID), nil)
+	if !errors.Is(err, ErrBufferUnderflow) {
+		t.Fatalf("missing-id err = %v, want ErrBufferUnderflow", err)
+	}
+	if got, want := err.Error(), "parameter 1: buffer underflow: not enough data to read"; got != want {
+		t.Fatalf("missing-id err = %q, want exact %q", got, want)
+	}
+
+	// Count-bound rejections must report the count (and remaining bytes) so a
+	// crafted huge count is distinguishable from a truncated value.
+	big := appendVarint(nil, 5000)
+	big = append(big, make([]byte, 11000)...)
+	_, err = scanParameters18(NewBufferReader(big), nil)
+	if !errors.Is(err, ErrBufferUnderflow) {
+		t.Fatalf("count err = %v, want ErrBufferUnderflow", err)
+	}
+	if got, want := err.Error(), "buffer underflow: not enough data to read: invalid parameter count 5000 with 11000 bytes remaining"; got != want {
+		t.Fatalf("count err = %q, want exact %q", got, want)
+	}
+}
+
+func TestScanParameters18GrowsGeometrically(t *testing.T) {
+	// A count just past current capacity must grow geometrically, not with an
+	// exact-fit allocation that a following slightly larger packet replaces
+	// again on the next parse.
+	data := []byte{17}
+	for i := 0; i < 17; i++ {
+		data = append(data, byte(i), P18IntZero)
+	}
+	dst := make(Parameters, 0, 16)
+	got, err := scanParameters18(NewBufferReader(data), dst)
+	if err != nil {
+		t.Fatalf("scanParameters18: %v", err)
+	}
+	if len(got) != 17 {
+		t.Fatalf("len = %d, want 17", len(got))
+	}
+	if cap(got) < 32 {
+		t.Fatalf("cap = %d, want geometric growth to at least 32", cap(got))
+	}
+}
+
 // TestScanParameters18RejectsSliceValuedKeys verifies that a dictionary or
 // hashtable whose key type decodes to an unhashable slice value fails the
 // scan instead of being accepted for a later Value() decode.
@@ -1025,7 +1244,7 @@ func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
 	t.Run("dictionary_bytearray_key_skipped", func(t *testing.T) {
 		// keyType=ByteArray, valueType=Byte, size=1, key=[0x41], value=0x42.
 		data := []byte{P18ByteArray, P18Byte, 0x01, 0x01, 'A', 0x42}
-		dict := deserializeDictionary18(NewBufferReader(data))
+		dict := deserializeDictionary18(NewBufferReader(data), 0)
 		if len(dict) != 0 {
 			t.Fatalf("dict = %v, want empty (slice key skipped)", dict)
 		}
@@ -1034,7 +1253,7 @@ func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
 	t.Run("hashtable_bytearray_key_skipped", func(t *testing.T) {
 		// size=1, keyType=ByteArray key=[0x41], valueType=Byte value=0x42.
 		data := []byte{0x01, P18ByteArray, 0x01, 'A', P18Byte, 0x42}
-		dict := deserializeHashtable18(NewBufferReader(data))
+		dict := deserializeHashtable18(NewBufferReader(data), 0)
 		if len(dict) != 0 {
 			t.Fatalf("dict = %v, want empty (slice key skipped)", dict)
 		}
@@ -1044,7 +1263,7 @@ func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
 		// keyType=200 (slim custom) decodes to a map value: length=1
 		// payload 'A', valueType=Byte value=0x42, size=1.
 		data := []byte{200, P18Byte, 0x01, 0x01, 'A', 0x42}
-		dict := deserializeDictionary18(NewBufferReader(data))
+		dict := deserializeDictionary18(NewBufferReader(data), 0)
 		if len(dict) != 0 {
 			t.Fatalf("dict = %v, want empty (map key skipped)", dict)
 		}
@@ -1055,7 +1274,7 @@ func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
 		// must be skipped, not inserted (reflect.TypeOf(nil) would panic
 		// without the nil guard).
 		data := []byte{P18Null, P18Byte, 0x01, 0x42}
-		dict := deserializeDictionary18(NewBufferReader(data))
+		dict := deserializeDictionary18(NewBufferReader(data), 0)
 		if len(dict) != 0 {
 			t.Fatalf("dict = %v, want empty (nil key skipped)", dict)
 		}
@@ -1064,7 +1283,7 @@ func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
 	t.Run("hashtable_null_key_skipped", func(t *testing.T) {
 		// size=1, keyType=Null key=nil, valueType=Byte value=0x42.
 		data := []byte{0x01, P18Null, P18Byte, 0x42}
-		dict := deserializeHashtable18(NewBufferReader(data))
+		dict := deserializeHashtable18(NewBufferReader(data), 0)
 		if len(dict) != 0 {
 			t.Fatalf("dict = %v, want empty (nil key skipped)", dict)
 		}
@@ -1073,7 +1292,7 @@ func TestDeserializeDictSkipsNonHashableKeys(t *testing.T) {
 	t.Run("dictionary_string_key_kept", func(t *testing.T) {
 		// Positive control: a scalar string key still lands in the map.
 		data := []byte{P18String, P18Byte, 0x01, 0x01, 'k', 0x42}
-		dict := deserializeDictionary18(NewBufferReader(data))
+		dict := deserializeDictionary18(NewBufferReader(data), 0)
 		if got, ok := dict["k"]; !ok || got != byte(0x42) {
 			t.Fatalf("dict = %v, want k=0x42", dict)
 		}
