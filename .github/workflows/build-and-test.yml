@@ -1,0 +1,206 @@
+# Build and test on every supported platform/architecture (Linux amd64/arm64, Windows amd64, macOS amd64/arm64).
+# Keep GO_VERSION and NFPM_VERSION in sync with release.yml; GitHub Actions does not share env across workflow files.
+name: Build and Test
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: '1.27'
+  NFPM_VERSION: 'v2.49.1'
+  SMOKE_VERSION: '0.0.0'
+
+jobs:
+  build-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # Unpinned on purpose: apt verifies signed archive metadata, and an exact
+      # version pin would break across the rolling ubuntu-latest label (mirrors release.yml).
+      - name: Install libpcap-dev
+        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+
+      - name: Check formatting
+        if: matrix.arch == 'amd64'
+        run: |
+          unformatted="$(gofmt -l cmd internal pkg)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      # No -race step yet: pkg/photon pool-reuse tests false-red under the race
+      # detector (sync.Pool private-slot misses); a dedicated fix for those
+      # tests is needed before a -race step can be enabled.
+      - name: Test
+        run: go test ./...
+
+      - name: Build binary for packaging smoke test
+        run: |
+          mkdir -p bin
+          go build -o bin/albion-lens_${{ env.SMOKE_VERSION }}_linux_${{ matrix.arch }} ./cmd/tui
+
+      - name: Verify nfpm version floor
+        run: |
+          v="${{ env.NFPM_VERSION }}"
+          lowest="v2.49.0"
+          first="$(printf '%s\n%s\n' "$lowest" "$v" | sort -V | head -n1)"
+          if [ "$v" = "latest" ] || { [ "$first" = "$v" ] && [ "$v" != "$lowest" ]; }; then
+            echo "NFPM_VERSION '$v' unacceptable: must be pinned >= $lowest (GHSA-cfgx-mprf-xh64, GHSA-839m-5qhj-w4rm patched in 2.49.0)" >&2
+            exit 1
+          fi
+
+      - name: Install nfpm (pinned)
+        # Pinned via NFPM_VERSION: v2.49.1 requires Go >= 1.27.4, satisfied by the
+        # pinned 1.27 toolchain above. (v2.48.0 is affected by GHSA-cfgx-mprf-xh64
+        # and GHSA-839m-5qhj-w4rm, patched in 2.49.0 — do not downgrade the pin.)
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
+
+      - name: Create nfpm config
+        run: |
+          cat > nfpm.yaml <<EOF
+          name: albion-lens
+          arch: ${{ matrix.arch }}
+          platform: linux
+          version: ${{ env.SMOKE_VERSION }}
+          maintainer: cantalupo555 <cantalupo@protonmail.com>
+          description: |
+            Real-time network traffic analyzer for Albion Online.
+            Captures and decodes game packets to provide insights into game events.
+          vendor: cantalupo555
+          homepage: https://github.com/cantalupo555/albion-lens
+          license: GPL-3.0
+          contents:
+            - src: ./bin/albion-lens_${{ env.SMOKE_VERSION }}_linux_${{ matrix.arch }}
+              dst: /usr/bin/albion-lens
+              file_info:
+                mode: 0755
+            - src: ./README.md
+              dst: /usr/share/doc/albion-lens/README.md
+              file_info:
+                mode: 0644
+          depends:
+            - libpcap0.8
+          EOF
+
+      - name: Smoke test .deb packaging
+        run: |
+          nfpm package -p deb -f nfpm.yaml
+          test -f albion-lens_${{ env.SMOKE_VERSION }}_${{ matrix.arch }}.deb
+
+      - name: Smoke test .rpm packaging
+        run: |
+          nfpm package -p rpm -f nfpm.yaml
+          ls albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm >/dev/null
+
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: '1'
+      CGO_CFLAGS: '-IC:/WpdPack/Include'
+      CGO_LDFLAGS: '-LC:/WpdPack/Lib/x64'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Install WinPcap SDK
+        shell: powershell
+        run: |
+          Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
+          if ((Get-FileHash .\WpdPack.zip -Algorithm SHA256).Hash -ne "ea799cf2f26e4afb1892938070fd2b1ca37ce5cf75fec4349247df12b784edbd") { throw "WpdPack.zip SHA-256 mismatch" }
+          Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
+
+      - name: Vet
+        shell: bash
+        run: go vet ./...
+
+      - name: Build
+        shell: bash
+        run: go build ./...
+
+      - name: Test
+        shell: bash
+        run: go test ./...
+
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+          - os: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Verify runner architecture
+        run: |
+          actual="$(go env GOARCH)"
+          if [ "$actual" != "${{ matrix.arch }}" ]; then
+            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test ./...
