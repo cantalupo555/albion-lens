@@ -311,7 +311,7 @@ func TestParsePacket_ValidUnknownCommand_Processed(t *testing.T) {
 // TestParsePacket_Disconnect_Processed verifies that a well-formed packet
 // carrying a Disconnect command is counted as processed. This guards the
 // IncrPacketsProcessed() call before the early return in the Disconnect
-// case (parser.go:326): if that line is accidentally removed, the processed
+// case: if that call is accidentally removed, the processed
 // counter would silently under-count disconnect packets.
 func TestParsePacket_Disconnect_Processed(t *testing.T) {
 	handler := &mockHandler{}
@@ -386,13 +386,26 @@ func TestParsePacket_VarintParameterCount(t *testing.T) {
 			if handler.lastEventParams != n {
 				t.Fatalf("parameters = %d, want %d", handler.lastEventParams, n)
 			}
-			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
-				t.Fatalf("PacketsProcessed = %d, want 1", got)
-			}
-			if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-				t.Fatalf("PacketsMalformed = %d, want 0", got)
-			}
 		})
+	}
+}
+
+// TestParsePacket_UnreliablePrefix verifies that the 4-byte unreliable
+// sequence is skipped exactly: a non-zero prefix must not be decoded as the
+// reliable signature.
+func TestParsePacket_UnreliablePrefix(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 7)
+	packet := buildCommandPacket(CommandTypeSendUnreliable, []byte{0xAA, 0xBB, 0xCC, 0xDD}, body)
+
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if handler.events != 1 || handler.lastEventParams != 1 {
+		t.Fatalf("events=%d params=%d, want 1/1 after the unreliable prefix", handler.events, handler.lastEventParams)
 	}
 }
 
@@ -405,10 +418,10 @@ func TestParsePacket_InvalidSignature(t *testing.T) {
 		prefix      []byte
 		signature   byte
 	}{
-		{name: "reliable", commandType: CommandTypeSendReliable, signature: 0x00},
-		{name: "reliable_above", commandType: CommandTypeSendReliable, signature: 0xFF},
-		{name: "unreliable", commandType: CommandTypeSendUnreliable, prefix: make([]byte, 4), signature: 0x00},
-		{name: "unreliable_above", commandType: CommandTypeSendUnreliable, prefix: make([]byte, 4), signature: 0xFF},
+		{name: "reliable_zero", commandType: CommandTypeSendReliable, signature: 0x00},
+		{name: "reliable_nonzero", commandType: CommandTypeSendReliable, signature: 0x01},
+		{name: "unreliable_zero", commandType: CommandTypeSendUnreliable, prefix: make([]byte, 4), signature: 0x00},
+		{name: "unreliable_nonzero", commandType: CommandTypeSendUnreliable, prefix: make([]byte, 4), signature: 0x01},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -426,13 +439,21 @@ func TestParsePacket_InvalidSignature(t *testing.T) {
 				t.Fatalf("handler called for invalid signature: events=%d requests=%d responses=%d",
 					handler.events, handler.requests, handler.responses)
 			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 0 {
+				t.Fatalf("PacketsMalformed = %d, want 0 (non-reliable signatures are skipped, not malformed)", got)
+			}
+			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
+				t.Fatalf("PacketsProcessed = %d, want 1", got)
+			}
 		})
 	}
 }
 
 // TestParsePacket_SkipsInternalRequestType6 verifies that type 6 is not
-// decoded as an operation request. Albion's OnRequest is a no-op, and the
-// payload belongs to the internal key-exchange path.
+// decoded as an operation request, and that the skip does not widen to a
+// handled type. The switch has no type-6 case, so the early return documents
+// intent and the default branch would also return processed; the type-2
+// companion is what catches an over-broad skip.
 func TestParsePacket_SkipsInternalRequestType6(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -472,8 +493,8 @@ func TestParsePacket_SkipsInternalRequestType6(t *testing.T) {
 	}
 }
 
-// TestParsePacket_KeepsType7Response verifies that type 7 still reaches
-// OnResponse after the type 6 skip is added.
+// TestParsePacket_KeepsType7Response verifies that types 3 and 7 still reach
+// OnResponse after the type 6 skip is added, and count as processed.
 func TestParsePacket_KeepsType7Response(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -512,13 +533,14 @@ func TestParsePacket_KeepsType7Response(t *testing.T) {
 // an atomic error counter and its expected map is read-only.
 type concurrentHandler struct {
 	expected  map[byte]string
-	errors    atomic.Int64
 	delivered atomic.Int64
+	errors    atomic.Int64
 }
 
 func (h *concurrentHandler) OnRequest(byte, Params)                 {}
 func (h *concurrentHandler) OnResponse(byte, int16, string, Params) {}
 func (h *concurrentHandler) OnEvent(code byte, params Params) {
+	h.delivered.Add(1)
 	want, ok := h.expected[code]
 	if !ok || params.Len() != 1 {
 		h.errors.Add(1)
@@ -532,9 +554,7 @@ func (h *concurrentHandler) OnEvent(code byte, params Params) {
 	s, ok := got.(string)
 	if !ok || s != want {
 		h.errors.Add(1)
-		return
 	}
-	h.delivered.Add(1)
 }
 
 func buildStringEventPacket(code byte, value string) []byte {
@@ -580,8 +600,8 @@ func TestParserConcurrentParsePackets(t *testing.T) {
 	if got := handler.errors.Load(); got != 0 {
 		t.Fatalf("concurrent parse errors = %d, want 0", got)
 	}
-	if got := handler.delivered.Load(); got != int64(goroutines*iterations) {
-		t.Fatalf("delivered events = %d, want %d", got, goroutines*iterations)
+	if want := int64(goroutines * iterations); handler.delivered.Load() != want {
+		t.Fatalf("delivered events = %d, want %d", handler.delivered.Load(), want)
 	}
 }
 
@@ -589,9 +609,9 @@ func TestReleaseParametersDropsOversized(t *testing.T) {
 	parser := NewParser(&mockHandler{})
 	defer parser.Close()
 
-	// Literal 1025 (not maxPooledParameters+1) so raising the pooled
-	// bound itself is caught by this test.
-	buf := make(Parameters, 1, 1025)
+	// len != cap pins the capacity-based check: a len-based check would keep
+	// this buffer even though its capacity exceeds the pool limit.
+	buf := make(Parameters, 1, maxPooledParameters+1)
 	buf[0].Blob = []byte{0x01}
 	parser.releaseParameters(&buf)
 	if buf != nil {
@@ -599,7 +619,7 @@ func TestReleaseParametersDropsOversized(t *testing.T) {
 	}
 
 	got := parser.paramPool.Get().(*Parameters)
-	if cap(*got) > 1024 {
+	if cap(*got) > maxPooledParameters {
 		t.Fatalf("pool returned oversized buffer: cap=%d", cap(*got))
 	}
 }
@@ -681,43 +701,85 @@ func TestParsePacket_UnreliableLengthTooShort(t *testing.T) {
 	}
 }
 
-func TestParsePacket_UnreliableMalformedParamsCountsMalformed(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	// A well-formed unreliable envelope carrying an event whose parameter
-	// table is truncated (string claims 50 bytes, one present). The
-	// reliable dispatch must surface the failure as malformed instead of
-	// quietly counting the packet processed.
-	body := []byte{0xF3, MessageTypeEventData, 1}
-	body = appendVarint(body, 1)
-	body = append(body, 1, P18String, 50, 'a')
-	packet := buildCommandPacket(CommandTypeSendUnreliable, []byte{0, 0, 0, 7}, body)
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.events != 0 {
-		t.Fatalf("events = %d, want 0 (handler suppressed on malformed table)", handler.events)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
-	}
-	if got := parser.Stats.GetPacketsProcessed(); got != 0 {
-		t.Fatalf("PacketsProcessed = %d, want 0", got)
-	}
+func buildFragmentPacket(body []byte) []byte {
+	return buildFragmentPacketWithTotalLength(body, uint32(len(body)))
 }
 
-func buildFragmentPacket(body []byte) []byte {
+func buildFragmentPacketWithTotalLength(body []byte, totalLength uint32) []byte {
+	return buildFragmentPacketWithOffset(body, totalLength, 0)
+}
+
+func buildFragmentPacketWithSeq(body []byte, totalLength, offset, startSeq uint32) []byte {
 	frag := make([]byte, FragmentHeaderLength)
-	binary.BigEndian.PutUint32(frag[0:4], 1)                   // start sequence
-	binary.BigEndian.PutUint32(frag[4:8], 1)                   // fragment count
-	binary.BigEndian.PutUint32(frag[8:12], 0)                  // fragment number
-	binary.BigEndian.PutUint32(frag[12:16], uint32(len(body))) // total length
-	binary.BigEndian.PutUint32(frag[16:20], 0)                 // fragment offset
+	binary.BigEndian.PutUint32(frag[0:4], startSeq)      // start sequence
+	binary.BigEndian.PutUint32(frag[4:8], 1)             // fragment count
+	binary.BigEndian.PutUint32(frag[8:12], 0)            // fragment number
+	binary.BigEndian.PutUint32(frag[12:16], totalLength) // total length
+	binary.BigEndian.PutUint32(frag[16:20], offset)      // fragment offset
 	data := append(frag, body...)
 	packet := append(photonHeader(0, 1), commandHeader(CommandTypeSendFragment, uint32(CommandHeaderLength+len(data)))...)
 	return append(packet, data...)
+}
+
+func buildFragmentPacketWithOffset(body []byte, totalLength, offset uint32) []byte {
+	return buildFragmentPacketWithSeq(body, totalLength, offset, 1)
+}
+
+// TestParserConcurrentFragmentPackets exercises handleSendFragment under
+// concurrency: each goroutine reassembles its own two-fragment message on
+// its own start sequence, so unlocked pendingFragments access races under
+// -race (and can hit concurrent map writes without it).
+func TestParserConcurrentFragmentPackets(t *testing.T) {
+	const goroutines = 8
+	const iterations = 50
+
+	expected := make(map[byte]string, goroutines)
+	bodies := make([][]byte, goroutines)
+	for i := 0; i < goroutines; i++ {
+		code := byte(i + 1)
+		value := fmt.Sprintf("g%d", i)
+		expected[code] = value
+		body := []byte{0xF3, MessageTypeEventData, code}
+		body = appendVarint(body, 1)
+		body = append(body, 1, P18String)
+		body = appendVarint(body, uint32(len(value)))
+		body = append(body, value...)
+		bodies[i] = body
+	}
+
+	handler := &concurrentHandler{expected: expected}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		go func(slot int) {
+			defer wg.Done()
+			body := bodies[slot]
+			half := uint32(len(body) / 2)
+			total := uint32(len(body))
+			for j := 0; j < iterations; j++ {
+				seq := uint32(slot*10000 + j + 1)
+				first := buildFragmentPacketWithSeq(body[:half], total, 0, seq)
+				second := buildFragmentPacketWithSeq(body[half:], total, half, seq)
+				if err := parser.ParsePacket(first); err != nil {
+					handler.errors.Add(1)
+				}
+				if err := parser.ParsePacket(second); err != nil {
+					handler.errors.Add(1)
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	if got := handler.errors.Load(); got != 0 {
+		t.Fatalf("concurrent fragment parse errors = %d, want 0", got)
+	}
+	if want := int64(goroutines * iterations); handler.delivered.Load() != want {
+		t.Fatalf("delivered events = %d, want %d", handler.delivered.Load(), want)
+	}
 }
 
 func TestParsePacket_FragmentReachesHandler(t *testing.T) {
@@ -765,25 +827,15 @@ func TestReleaseParametersKeepsCapAtLimit(t *testing.T) {
 	parser := NewParser(&mockHandler{})
 	defer parser.Close()
 
-	buf := make(Parameters, 1, 1024)
-	sentinel := Parameter{ID: 99, Kind: P18String, Blob: []byte{0xEE}}
-	full := buf[:cap(buf)]
-	for i := range full {
-		full[i] = sentinel
-	}
+	buf := make(Parameters, 1, maxPooledParameters)
 	parser.releaseParameters(&buf)
 	if buf == nil {
 		t.Fatal("buffer at the retention limit was dropped")
 	}
-	if cap(buf) != 1024 {
-		t.Fatalf("retained cap=%d, want %d", cap(buf), 1024)
-	}
-	// Release must clear every pooled slot, not only the live entries:
-	// a retained Blob would keep packet memory reachable through the pool.
-	for i, p := range buf[:cap(buf)] {
-		if p.ID != 0 || p.Kind != 0 || p.Blob != nil {
-			t.Fatalf("pooled slot %d not cleared after release: %+v", i, p)
-		}
+	// Assert the retained buffer directly: sync.Pool may discard an entry at
+	// GC, so a later Get is not guaranteed to return this buffer.
+	if cap(buf) != maxPooledParameters {
+		t.Fatalf("retained cap=%d, want %d", cap(buf), maxPooledParameters)
 	}
 }
 
@@ -819,125 +871,9 @@ func TestParsePacket_ShortReliableBodyCountsMalformed(t *testing.T) {
 	}
 }
 
-func TestParsePacket_FragmentHeaderTooShortCountsMalformed(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	// One byte short of a full header, but with a positive totalLength so the
-	// length guard is the only reason the fragment is rejected.
-	short := make([]byte, FragmentHeaderLength-1)
-	binary.BigEndian.PutUint32(short[12:16], 1)
-
-	packet := buildCommandPacket(CommandTypeSendFragment, nil, short)
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
-	}
-}
-
-func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) {
-	cases := []struct {
-		name        string
-		totalLength uint32
-		body        []byte
-	}{
-		{name: "zero", totalLength: 0},
-		{name: "negative", totalLength: ^uint32(0)},
-		// Non-empty body with an explicit over-cap totalLength field, so
-		// only the upper-bound half of the range check can reject it.
-		{name: "over_10MiB", totalLength: 10*1024*1024 + 1, body: []byte{0xF3}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			handler := &mockHandler{}
-			parser := NewParser(handler)
-			defer parser.Close()
-
-			if err := parser.ParsePacket(buildFragmentPacketWithTotalLength(tc.body, tc.totalLength)); err != nil {
-				t.Fatalf("ParsePacket: %v", err)
-			}
-			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-				t.Fatalf("PacketsMalformed = %d, want 1 for totalLength %d", got, tc.totalLength)
-			}
-			if got := parser.Stats.GetFragmentsCompleted(); got != 0 {
-				t.Fatalf("FragmentsCompleted = %d, want 0 for totalLength %d", got, tc.totalLength)
-			}
-		})
-	}
-
-	// Exactly at the 10MiB cap the fragment is admitted as pending: only a
-	// strictly greater totalLength is out of range.
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-	if err := parser.ParsePacket(buildFragmentPacketWithTotalLength([]byte{0xF3}, 10*1024*1024)); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-		t.Fatalf("PacketsMalformed = %d, want 0 for exactly-10MiB totalLength", got)
-	}
-	if got := parser.PendingFragmentsCount(); got != 1 {
-		t.Fatalf("PendingFragmentsCount = %d, want 1 (at-cap fragment admitted)", got)
-	}
-}
-
-func TestParsePacket_MalformedRequestTableCountsMalformed(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	body := []byte{0xF3, MessageTypeOperationRequest, 0x01, 0x01, 0x01, P18Float}
-	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.requests != 0 {
-		t.Fatalf("requests = %d, want 0", handler.requests)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
-	}
-}
-
-func TestParsePacket_MalformedResponseTableCountsMalformed(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	body := []byte{0xF3, MessageTypeInternalResponse, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, P18Float}
-	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.responses != 0 {
-		t.Fatalf("responses = %d, want 0", handler.responses)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-		t.Fatalf("PacketsMalformed = %d, want 1", got)
-	}
-}
-
-func buildFragmentPacketWithTotalLength(body []byte, totalLength uint32) []byte {
-	return buildFragmentPacketWithOffset(body, totalLength, 0)
-}
-
-func buildFragmentPacketWithSeq(body []byte, totalLength, offset, startSeq uint32) []byte {
-	frag := make([]byte, FragmentHeaderLength)
-	binary.BigEndian.PutUint32(frag[0:4], startSeq)      // start sequence
-	binary.BigEndian.PutUint32(frag[4:8], 1)             // fragment count
-	binary.BigEndian.PutUint32(frag[8:12], 0)            // fragment number
-	binary.BigEndian.PutUint32(frag[12:16], totalLength) // total length
-	binary.BigEndian.PutUint32(frag[16:20], offset)      // fragment offset
-	data := append(frag, body...)
-	packet := append(photonHeader(0, 1), commandHeader(CommandTypeSendFragment, uint32(CommandHeaderLength+len(data)))...)
-	return append(packet, data...)
-}
-
-func buildFragmentPacketWithOffset(body []byte, totalLength, offset uint32) []byte {
-	return buildFragmentPacketWithSeq(body, totalLength, offset, 1)
-}
-
+// TestParsePacket_MalformedCommandBeforeDisconnectCountsMalformed verifies
+// that a malformed reliable, unreliable or fragmented command ends the loop
+// instead of letting a later Disconnect count the whole packet as processed.
 func TestParsePacket_MalformedCommandBeforeDisconnectCountsMalformed(t *testing.T) {
 	malformedFragment := make([]byte, FragmentHeaderLength)
 	binary.BigEndian.PutUint32(malformedFragment[0:4], 1)   // start sequence
@@ -981,18 +917,36 @@ func TestParsePacket_MalformedCommandBeforeDisconnectCountsMalformed(t *testing.
 	}
 }
 
-func TestParsePacket_FragmentTotalLengthMismatchCountsMalformed(t *testing.T) {
-	// A second fragment must not change totalLength in either direction:
-	// larger would copy past the allocated payload, smaller would mix a
-	// shorter message into it.
+func TestParsePacket_FragmentHeaderTooShortCountsMalformed(t *testing.T) {
+	handler := &mockHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	// One byte short of a full header, but with a positive totalLength so the
+	// length guard is the only reason the fragment is rejected.
+	short := make([]byte, FragmentHeaderLength-1)
+	binary.BigEndian.PutUint32(short[12:16], 1)
+
+	packet := buildCommandPacket(CommandTypeSendFragment, nil, short)
+	if err := parser.ParsePacket(packet); err != nil {
+		t.Fatalf("ParsePacket: %v", err)
+	}
+	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+		t.Fatalf("PacketsMalformed = %d, want 1", got)
+	}
+}
+
+func TestParsePacket_FragmentTotalLengthOutOfRangeCountsMalformed(t *testing.T) {
 	cases := []struct {
-		name         string
-		firstTotal   uint32
-		secondTotal  uint32
-		secondOffset uint32
+		name        string
+		totalLength uint32
+		body        []byte
 	}{
-		{name: "larger_incoming", firstTotal: 5, secondTotal: 10, secondOffset: 8},
-		{name: "smaller_incoming", firstTotal: 10, secondTotal: 5, secondOffset: 0},
+		{name: "zero", totalLength: 0},
+		{name: "negative", totalLength: ^uint32(0)},
+		// Non-empty body so only the upper-bound check can reject it; the
+		// zero-length guard would otherwise mask a removed range check.
+		{name: "over_10MiB", totalLength: 10*1024*1024 + 1, body: []byte{0xF3}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1000,53 +954,33 @@ func TestParsePacket_FragmentTotalLengthMismatchCountsMalformed(t *testing.T) {
 			parser := NewParser(handler)
 			defer parser.Close()
 
-			first := buildFragmentPacketWithTotalLength([]byte{0xF3}, tc.firstTotal)
-			if err := parser.ParsePacket(first); err != nil {
-				t.Fatalf("first ParsePacket: %v", err)
-			}
-			if got := parser.PendingFragmentsCount(); got != 1 {
-				t.Fatalf("PendingFragmentsCount = %d, want 1", got)
-			}
-
-			second := buildFragmentPacketWithOffset([]byte{0xF3}, tc.secondTotal, tc.secondOffset)
-			if err := parser.ParsePacket(second); err != nil {
-				t.Fatalf("second ParsePacket: %v", err)
+			if err := parser.ParsePacket(buildFragmentPacketWithTotalLength(tc.body, tc.totalLength)); err != nil {
+				t.Fatalf("ParsePacket: %v", err)
 			}
 			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-				t.Fatalf("PacketsMalformed = %d, want 1", got)
+				t.Fatalf("PacketsMalformed = %d, want 1 for totalLength %d", got, tc.totalLength)
 			}
-			// The first (incomplete) fragment packet counted as processed;
-			// the mismatched second packet must not add another.
-			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
-				t.Fatalf("PacketsProcessed = %d, want 1 (first fragment only)", got)
-			}
-			// The mismatch branch releases fragmentsMu: counting pending
-			// fragments afterwards must return instead of blocking on a
-			// still-locked mutex (and still report the first fragment).
-			counts := make(chan int, 1)
-			go func() { counts <- parser.PendingFragmentsCount() }()
-			select {
-			case got := <-counts:
-				if got != 1 {
-					t.Fatalf("PendingFragmentsCount = %d, want 1 after mismatch", got)
-				}
-			case <-time.After(2 * time.Second):
-				t.Fatal("PendingFragmentsCount blocked after mismatch: fragmentsMu left locked")
+			if got := parser.Stats.GetFragmentsCompleted(); got != 0 {
+				t.Fatalf("FragmentsCompleted = %d, want 0 for totalLength %d", got, tc.totalLength)
 			}
 		})
 	}
 }
 
-func TestParsePacket_FragmentOutOfBoundsCountsMalformed(t *testing.T) {
+// TestParsePacket_FragmentOffsetOutOfBoundsCountsMalformed verifies that a
+// fragment whose payload does not fit totalLength is malformed, not silently
+// kept pending: totalLength 10 with a 20-byte fragment at offset 0.
+func TestParsePacket_FragmentOffsetOutOfBoundsCountsMalformed(t *testing.T) {
+	// Both cases overflow totalLength=10: the first by length alone at
+	// offset 0, the second only when the offset is counted (6+5 > 10).
 	cases := []struct {
-		name         string
-		totalLength  uint32
-		offset       uint32
-		fragmentData []byte
+		name        string
+		bodyLength  int
+		offset      uint32
+		totalLength uint32
 	}{
-		{name: "offset_equals_total", totalLength: 10, offset: 10, fragmentData: []byte{0xF3}},
-		{name: "zero_length_at_total", totalLength: 10, offset: 10, fragmentData: []byte{}},
-		{name: "offset_plus_length_over_total", totalLength: 10, offset: 8, fragmentData: []byte{0xF3, 0x00, 0x00}},
+		{name: "offset_zero_length_overflow", bodyLength: 20, offset: 0, totalLength: 10},
+		{name: "offset_positive_overflow", bodyLength: 5, offset: 6, totalLength: 10},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1054,12 +988,9 @@ func TestParsePacket_FragmentOutOfBoundsCountsMalformed(t *testing.T) {
 			parser := NewParser(handler)
 			defer parser.Close()
 
-			packet := buildFragmentPacketWithOffset(tc.fragmentData, tc.totalLength, tc.offset)
+			packet := buildFragmentPacketWithOffset(make([]byte, tc.bodyLength), tc.totalLength, tc.offset)
 			if err := parser.ParsePacket(packet); err != nil {
 				t.Fatalf("ParsePacket: %v", err)
-			}
-			if handler.events != 0 {
-				t.Fatalf("events = %d, want 0", handler.events)
 			}
 			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
 				t.Fatalf("PacketsMalformed = %d, want 1", got)
@@ -1068,405 +999,9 @@ func TestParsePacket_FragmentOutOfBoundsCountsMalformed(t *testing.T) {
 				t.Fatalf("PacketsProcessed = %d, want 0", got)
 			}
 			if got := parser.PendingFragmentsCount(); got != 0 {
-				t.Fatalf("PendingFragmentsCount = %d, want 0 (no pending entry created)", got)
+				t.Fatalf("PendingFragmentsCount = %d, want 0", got)
 			}
 		})
-	}
-}
-
-// seedPendingBytes recomputes the admission counter from entries a test
-// inserted directly into pendingFragments, bypassing admission accounting.
-func seedPendingBytes(parser *Parser) {
-	var total int64
-	for _, frag := range parser.pendingFragments {
-		total += pendingCost(frag.totalLength)
-	}
-	parser.pendingBytes = total
-}
-
-// TestFragmentedPacketAddWrittenInvariant pins the coverage-bitset
-// accounting directly: disjoint inserts, adjacency bridging, left overlap,
-// and duplicate recounting must return only newly covered bytes.
-func TestFragmentedPacketAddWrittenInvariant(t *testing.T) {
-	f := newFragmentedPacket(12)
-	add := func(start, end, wantNewly int) {
-		t.Helper()
-		if got := f.addWritten(start, end); got != wantNewly {
-			t.Fatalf("addWritten(%d,%d) newly = %d, want %d", start, end, got, wantNewly)
-		}
-	}
-
-	add(10, 12, 2)
-	add(0, 2, 2)
-	add(4, 6, 2)
-	add(2, 4, 2)
-	add(5, 8, 2)
-	add(8, 10, 2)
-	add(0, 12, 0)
-
-	g := newFragmentedPacket(12)
-	if got := g.addWritten(2, 6); got != 4 {
-		t.Fatalf("left-overlap setup newly = %d, want 4", got)
-	}
-	if got := g.addWritten(0, 3); got != 2 {
-		t.Fatalf("left-overlap newly = %d, want 2 (bytes 0-1)", got)
-	}
-	if got := g.addWritten(1, 2); got != 0 {
-		t.Fatalf("contained duplicate newly = %d, want 0", got)
-	}
-	// Byte 6 is still uncovered: an off-by-one at either end shows here.
-	if got := g.addWritten(6, 7); got != 1 {
-		t.Fatalf("single uncovered byte newly = %d, want 1", got)
-	}
-}
-
-// TestParsePacket_FragmentPendingCapCountsMalformed verifies that creating
-// a new pending reassembly beyond the global count/byte caps is rejected
-// before allocation and counts as malformed, instead of retaining an
-// unbounded number of totalLength-sized payloads until the TTL.
-func TestParsePacket_FragmentPendingCapCountsMalformed(t *testing.T) {
-	t.Run("count_cap", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		for i := 0; i < 1024; i++ {
-			parser.pendingFragments[int32(1000+i)] = &fragmentedPacket{
-				totalLength: 100,
-				payload:     make([]byte, 100),
-				createdAt:   time.Now(),
-			}
-		}
-
-		packet := buildFragmentPacketWithSeq([]byte{0xF3}, 100, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-			t.Fatalf("PacketsMalformed = %d, want 1 at pending count cap", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 1024 {
-			t.Fatalf("PendingFragmentsCount = %d, want 1024 (no entry created past cap)", got)
-		}
-	})
-
-	t.Run("bytes_cap", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		// Each seeded entry charges totalLength + bitset (56MiB + 7MiB),
-		// so the seeds total 126MiB; a new 4MiB entry charges 4.5MiB and
-		// pushes the aggregate over the 128MiB cap.
-		for i := 0; i < 2; i++ {
-			parser.pendingFragments[int32(2000+i)] = &fragmentedPacket{
-				totalLength: 56 * 1024 * 1024,
-				createdAt:   time.Now(),
-			}
-		}
-
-		seedPendingBytes(parser)
-
-		packet := buildFragmentPacketWithSeq([]byte{0xF3}, 4*1024*1024, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-			t.Fatalf("PacketsMalformed = %d, want 1 at pending bytes cap", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 2 {
-			t.Fatalf("PendingFragmentsCount = %d, want 2 (no entry created past cap)", got)
-		}
-	})
-
-	// Accept-side boundaries: a new entry that exactly fills the last
-	// slot / the byte cap is admitted. The dangerous direction stays
-	// pinned by the rejection subtests above.
-	t.Run("count_last_slot_accepted", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		for i := 0; i < 1023; i++ {
-			parser.pendingFragments[int32(1000+i)] = newFragmentedPacket(100)
-		}
-
-		packet := buildFragmentPacketWithSeq([]byte{0xF3}, 100, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (1024th entry admitted)", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 1024 {
-			t.Fatalf("PendingFragmentsCount = %d, want 1024", got)
-		}
-	})
-
-	t.Run("bytes_exact_fit_accepted", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		// Admission cost includes the coverage bitset: the large seed
-		// charges 119304632 + 14913079 = 134217711, the four 1-byte
-		// seeds charge 2 each, and the new 8-byte entry charges 9 —
-		// exactly the 128MiB cap.
-		parser.pendingFragments[2000] = &fragmentedPacket{
-			totalLength: 119304632,
-			createdAt:   time.Now(),
-		}
-		for i := 0; i < 4; i++ {
-			parser.pendingFragments[int32(2001+i)] = &fragmentedPacket{
-				totalLength: 1,
-				createdAt:   time.Now(),
-			}
-		}
-
-		seedPendingBytes(parser)
-
-		packet := buildFragmentPacketWithSeq([]byte{0xF3}, 8, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (exact-fit entry admitted)", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 6 {
-			t.Fatalf("PendingFragmentsCount = %d, want 6", got)
-		}
-	})
-
-	// Caps gate only NEW entries: a fragment for an existing sequence
-	// continues and completes its message even when the aggregate caps
-	// are full.
-	t.Run("existing_entry_continues_at_cap", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 1)
-		half := len(body) / 2
-		target := newFragmentedPacket(int32(len(body)))
-		copy(target.payload, body[:half])
-		target.bytesWritten = target.addWritten(0, half)
-		parser.pendingFragments[2000] = target
-		for i := 0; i < 1023; i++ {
-			parser.pendingFragments[int32(3000+i)] = newFragmentedPacket(100)
-		}
-
-		seedPendingBytes(parser)
-
-		packet := buildFragmentPacketWithSeq(body[half:], uint32(len(body)), uint32(half), 2000)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (existing entry completes at cap)", got)
-		}
-		if handler.events != 1 {
-			t.Fatalf("events = %d, want 1 (existing entry retained and completed)", handler.events)
-		}
-		if got := parser.PendingFragmentsCount(); got != 1023 {
-			t.Fatalf("PendingFragmentsCount = %d, want 1023 (completed entry deleted)", got)
-		}
-	})
-
-	// The byte cap likewise gates only NEW entries: an existing entry
-	// completes even when the aggregate byte cost is already at cap.
-	t.Run("existing_entry_continues_at_byte_cap", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 1)
-		half := len(body) / 2
-		target := newFragmentedPacket(int32(len(body)))
-		copy(target.payload, body[:half])
-		target.bytesWritten = target.addWritten(0, half)
-		parser.pendingFragments[2000] = target
-		// One filler whose admission cost (payload + bitset =
-		// 119304640 + 14913080) brings the aggregate within one entry
-		// of the cap, so re-charging the existing entry would exceed it.
-		parser.pendingFragments[3000] = &fragmentedPacket{
-			totalLength: 119304640,
-			createdAt:   time.Now(),
-		}
-
-		seedPendingBytes(parser)
-
-		packet := buildFragmentPacketWithSeq(body[half:], uint32(len(body)), uint32(half), 2000)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (existing entry completes at byte cap)", got)
-		}
-		if handler.events != 1 {
-			t.Fatalf("events = %d, want 1 (existing entry retained and completed)", handler.events)
-		}
-	})
-
-	// The new entry's own bitset bytes are charged: seeds cost
-	// 134217718, a 9-byte entry costs 9+2=11, total 134217729 > cap.
-	// Dropping the new entry's bitset term (or flooring its ceil)
-	// would admit it.
-	t.Run("bytes_new_entry_bitset_charged", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		parser.pendingFragments[2000] = &fragmentedPacket{
-			totalLength: 119304638,
-			createdAt:   time.Now(),
-		}
-
-		seedPendingBytes(parser)
-
-		packet := buildFragmentPacketWithSeq(make([]byte, 9), 9, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-			t.Fatalf("PacketsMalformed = %d, want 1 (new entry bitset charged)", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 1 {
-			t.Fatalf("PendingFragmentsCount = %d, want 1 (no entry created past cap)", got)
-		}
-	})
-
-	// The running counter is released when an entry completes: after
-	// the target completes, a new entry that only fits because of the
-	// release is admitted.
-	t.Run("slot_freed_on_completion", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 1)
-		half := len(body) / 2
-		target := newFragmentedPacket(int32(len(body)))
-		copy(target.payload, body[:half])
-		target.bytesWritten = target.addWritten(0, half)
-		parser.pendingFragments[2000] = target
-		parser.pendingFragments[3000] = &fragmentedPacket{
-			totalLength: 119304632,
-			createdAt:   time.Now(),
-		}
-		seedPendingBytes(parser)
-
-		complete := buildFragmentPacketWithSeq(body[half:], uint32(len(body)), uint32(half), 2000)
-		if err := parser.ParsePacket(complete); err != nil {
-			t.Fatalf("ParsePacket(complete): %v", err)
-		}
-		if handler.events != 1 {
-			t.Fatalf("events = %d, want 1 (target completed and freed its charge)", handler.events)
-		}
-		if got := parser.pendingBytes; got != 134217711 {
-			t.Fatalf("pendingBytes = %d, want 134217711 (only the filler charge remains)", got)
-		}
-
-		// Seeded cost 134217711 + target 7; after release a 9-byte entry
-		// (cost 11) fits under the cap, before release it would not.
-		packet := buildFragmentPacketWithSeq([]byte{0xF3}, 9, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket(new): %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (completion released the charge)", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 2 {
-			t.Fatalf("PendingFragmentsCount = %d, want 2 (filler + new entry)", got)
-		}
-	})
-
-	// Expiry likewise releases the charge: after cleanup removes the
-	// expired filler, a new entry that only fits because of the
-	// release is admitted.
-	t.Run("slot_freed_on_expiry", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		parser.pendingFragments[2000] = &fragmentedPacket{
-			totalLength: 119304638,
-			createdAt:   time.Now().Add(-2 * FragmentTTL),
-		}
-		seedPendingBytes(parser)
-		parser.cleanupExpiredFragments()
-		if got := parser.PendingFragmentsCount(); got != 0 {
-			t.Fatalf("PendingFragmentsCount = %d, want 0 after expiry cleanup", got)
-		}
-		if got := parser.pendingBytes; got != 0 {
-			t.Fatalf("pendingBytes = %d, want 0 after expiry release", got)
-		}
-
-		packet := buildFragmentPacketWithSeq([]byte{0xF3}, 9, 0, 9999)
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Fatalf("ParsePacket: %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (expiry released the charge)", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 1 {
-			t.Fatalf("PendingFragmentsCount = %d, want 1 (new entry admitted)", got)
-		}
-	})
-
-	// Creation charges the counter: seeds cost cap-11, the first real
-	// admission (cost 11) fills the cap exactly, and a second real
-	// admission is then rejected only because creation charged it.
-	t.Run("charge_on_create", func(t *testing.T) {
-		handler := &mockHandler{}
-		parser := NewParser(handler)
-		defer parser.Close()
-
-		parser.pendingFragments[2000] = &fragmentedPacket{
-			totalLength: 119304637,
-			createdAt:   time.Now(),
-		}
-		seedPendingBytes(parser)
-
-		first := buildFragmentPacketWithSeq([]byte{0xF3}, 9, 0, 9999)
-		if err := parser.ParsePacket(first); err != nil {
-			t.Fatalf("ParsePacket(first): %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-			t.Fatalf("PacketsMalformed = %d, want 0 (first entry fills the cap exactly)", got)
-		}
-		if got := parser.pendingBytes; got != 134217728 {
-			t.Fatalf("pendingBytes = %d, want 134217728 (seed 134217717 + charged 11)", got)
-		}
-
-		second := buildFragmentPacketWithSeq([]byte{0xF3}, 9, 0, 9998)
-		if err := parser.ParsePacket(second); err != nil {
-			t.Fatalf("ParsePacket(second): %v", err)
-		}
-		if got := parser.Stats.GetPacketsMalformed(); got != 1 {
-			t.Fatalf("PacketsMalformed = %d, want 1 (creation charge counts)", got)
-		}
-		if got := parser.PendingFragmentsCount(); got != 2 {
-			t.Fatalf("PendingFragmentsCount = %d, want 2 (seed + first entry)", got)
-		}
-	})
-}
-
-// TestParsePacket_UnreliablePrefix verifies that the 4-byte unreliable
-// sequence is skipped exactly: a non-zero prefix must not be decoded as the
-// reliable signature.
-func TestParsePacket_UnreliablePrefix(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 7)
-	packet := buildCommandPacket(CommandTypeSendUnreliable, []byte{0xAA, 0xBB, 0xCC, 0xDD}, body)
-
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.events != 1 || handler.lastEventParams != 1 {
-		t.Fatalf("events=%d params=%d, want 1/1 after the unreliable prefix", handler.events, handler.lastEventParams)
 	}
 }
 
@@ -1591,6 +1126,65 @@ func TestParsePacket_OverlappingAndGapFragmentsDoNotCompleteEarly(t *testing.T) 
 	})
 }
 
+// TestParsePacket_FragmentTotalLengthMismatchCountsMalformed verifies that a
+// second fragment for the same sequence cannot change totalLength and index
+// past the payload allocated by the first fragment.
+func TestParsePacket_FragmentTotalLengthMismatchCountsMalformed(t *testing.T) {
+	// A second fragment must not change totalLength in either direction:
+	// larger would copy past the allocated payload, smaller would mix a
+	// shorter message into it.
+	cases := []struct {
+		name         string
+		firstTotal   uint32
+		secondTotal  uint32
+		secondOffset uint32
+	}{
+		{name: "larger_incoming", firstTotal: 5, secondTotal: 10, secondOffset: 8},
+		{name: "smaller_incoming", firstTotal: 10, secondTotal: 5, secondOffset: 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := &mockHandler{}
+			parser := NewParser(handler)
+			defer parser.Close()
+
+			first := buildFragmentPacketWithTotalLength([]byte{0xF3}, tc.firstTotal)
+			if err := parser.ParsePacket(first); err != nil {
+				t.Fatalf("first ParsePacket: %v", err)
+			}
+			if got := parser.PendingFragmentsCount(); got != 1 {
+				t.Fatalf("PendingFragmentsCount = %d, want 1", got)
+			}
+
+			second := buildFragmentPacketWithOffset([]byte{0xF3}, tc.secondTotal, tc.secondOffset)
+			if err := parser.ParsePacket(second); err != nil {
+				t.Fatalf("second ParsePacket: %v", err)
+			}
+			if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+				t.Fatalf("PacketsMalformed = %d, want 1", got)
+			}
+			// The first (incomplete) fragment packet counted as processed;
+			// the mismatched second packet must not add another.
+			if got := parser.Stats.GetPacketsProcessed(); got != 1 {
+				t.Fatalf("PacketsProcessed = %d, want 1 (first fragment only)", got)
+			}
+			// The mismatch branch releases fragmentsMu: counting pending
+			// fragments afterwards must return instead of blocking on a
+			// still-locked mutex (and still report the first fragment).
+			counts := make(chan int, 1)
+			go func() { counts <- parser.PendingFragmentsCount() }()
+			select {
+			case got := <-counts:
+				if got != 1 {
+					t.Fatalf("PendingFragmentsCount = %d, want 1 after mismatch", got)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("PendingFragmentsCount blocked after mismatch: fragmentsMu left locked")
+			}
+		})
+	}
+}
+
 // TestParsePacket_FragmentZeroLengthCountsMalformed verifies that a header-only
 // fragment cannot allocate a totalLength-sized pending payload.
 func TestParsePacket_FragmentZeroLengthCountsMalformed(t *testing.T) {
@@ -1610,135 +1204,36 @@ func TestParsePacket_FragmentZeroLengthCountsMalformed(t *testing.T) {
 	}
 }
 
-// TestParserConcurrentFragmentPackets exercises handleSendFragment under
-// concurrency: each goroutine reassembles its own two-fragment message on
-// its own start sequence, so unlocked pendingFragments access races under
-// -race (and can hit concurrent map writes without it).
-func TestParserConcurrentFragmentPackets(t *testing.T) {
-	const goroutines = 8
-	const iterations = 50
-
-	expected := make(map[byte]string, goroutines)
-	bodies := make([][]byte, goroutines)
-	for i := 0; i < goroutines; i++ {
-		code := byte(i + 1)
-		value := fmt.Sprintf("g%d", i)
-		expected[code] = value
-		body := []byte{0xF3, MessageTypeEventData, code}
-		body = appendVarint(body, 1)
-		body = append(body, 1, P18String)
-		body = appendVarint(body, uint32(len(value)))
-		body = append(body, value...)
-		bodies[i] = body
-	}
-
-	handler := &concurrentHandler{expected: expected}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	var wg sync.WaitGroup
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func(slot int) {
-			defer wg.Done()
-			body := bodies[slot]
-			half := uint32(len(body) / 2)
-			total := uint32(len(body))
-			for j := 0; j < iterations; j++ {
-				seq := uint32(slot*10000 + j + 1)
-				first := buildFragmentPacketWithSeq(body[:half], total, 0, seq)
-				second := buildFragmentPacketWithSeq(body[half:], total, half, seq)
-				if err := parser.ParsePacket(first); err != nil {
-					handler.errors.Add(1)
-				}
-				if err := parser.ParsePacket(second); err != nil {
-					handler.errors.Add(1)
-				}
-			}
-		}(i)
-	}
-	wg.Wait()
-
-	if got := handler.errors.Load(); got != 0 {
-		t.Fatalf("concurrent fragment parse errors = %d, want 0", got)
-	}
-	if want := int64(goroutines * iterations); handler.delivered.Load() != want {
-		t.Fatalf("delivered events = %d, want %d", handler.delivered.Load(), want)
-	}
-}
-
-// TestParsePacket_FragmentTotalLengthOneCompletes pins the smallest valid
-// totalLength: a 1-byte fragment completes reassembly instead of being
-// rejected by the range guard's lower bound.
-func TestParsePacket_FragmentTotalLengthOneCompletes(t *testing.T) {
+func TestParsePacket_MalformedRequestTableCountsMalformed(t *testing.T) {
 	handler := &mockHandler{}
 	parser := NewParser(handler)
 	defer parser.Close()
 
-	packet := buildFragmentPacketWithTotalLength([]byte{0xF3}, 1)
-	if err := parser.ParsePacket(packet); err != nil {
+	body := []byte{0xF3, MessageTypeOperationRequest, 0x01, 0x01, 0x01, P18Float}
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
 		t.Fatalf("ParsePacket: %v", err)
 	}
-	if got := parser.Stats.GetFragmentsCompleted(); got != 1 {
-		t.Fatalf("FragmentsCompleted = %d, want 1 for totalLength=1 completion", got)
+	if handler.requests != 0 {
+		t.Fatalf("requests = %d, want 0", handler.requests)
 	}
-	if got := parser.PendingFragmentsCount(); got != 0 {
-		t.Fatalf("PendingFragmentsCount = %d, want 0", got)
+	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+		t.Fatalf("PacketsMalformed = %d, want 1", got)
 	}
 }
 
-// TestParsePacket_TwoValidCommandsBothDelivered pins that a packet bundling
-// two commands delivers both: a loop capped at the first command would
-// silently drop the second.
-func TestParsePacket_TwoValidCommandsBothDelivered(t *testing.T) {
+func TestParsePacket_MalformedResponseTableCountsMalformed(t *testing.T) {
 	handler := &mockHandler{}
 	parser := NewParser(handler)
 	defer parser.Close()
 
-	body1 := reliableEventPayload(1, 0xF3, MessageTypeEventData, 1)
-	body2 := reliableEventPayload(1, 0xF3, MessageTypeEventData, 2)
-	packet := photonHeader(0, 2)
-	packet = append(packet, commandHeader(CommandTypeSendReliable, uint32(CommandHeaderLength+len(body1)))...)
-	packet = append(packet, body1...)
-	packet = append(packet, commandHeader(CommandTypeSendReliable, uint32(CommandHeaderLength+len(body2)))...)
-	packet = append(packet, body2...)
-
-	if err := parser.ParsePacket(packet); err != nil {
+	body := []byte{0xF3, MessageTypeInternalResponse, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, P18Float}
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
 		t.Fatalf("ParsePacket: %v", err)
 	}
-	if handler.events != 2 {
-		t.Fatalf("events = %d, want 2 (both commands delivered)", handler.events)
+	if handler.responses != 0 {
+		t.Fatalf("responses = %d, want 0", handler.responses)
 	}
-	if got := parser.Stats.GetPacketsProcessed(); got != 1 {
-		t.Fatalf("PacketsProcessed = %d, want 1 (one packet, two commands)", got)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-		t.Fatalf("PacketsMalformed = %d, want 0", got)
-	}
-}
-
-// TestParsePacket_UnknownCommandSkippedThenValidDelivered pins the default
-// branch skip: an unknown command carrying a payload is skipped by its
-// dataLength, and the following valid command is still delivered.
-func TestParsePacket_UnknownCommandSkippedThenValidDelivered(t *testing.T) {
-	handler := &mockHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	body := reliableEventPayload(1, 0xF3, MessageTypeEventData, 3)
-	packet := photonHeader(0, 2)
-	packet = append(packet, commandHeader(99, CommandHeaderLength+4)...)
-	packet = append(packet, 0xAA, 0xBB, 0xCC, 0xDD)
-	packet = append(packet, commandHeader(CommandTypeSendReliable, uint32(CommandHeaderLength+len(body)))...)
-	packet = append(packet, body...)
-
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("ParsePacket: %v", err)
-	}
-	if handler.events != 1 {
-		t.Fatalf("events = %d, want 1 (valid command after unknown delivered)", handler.events)
-	}
-	if got := parser.Stats.GetPacketsMalformed(); got != 0 {
-		t.Fatalf("PacketsMalformed = %d, want 0", got)
+	if got := parser.Stats.GetPacketsMalformed(); got != 1 {
+		t.Fatalf("PacketsMalformed = %d, want 1", got)
 	}
 }

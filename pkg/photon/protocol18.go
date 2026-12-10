@@ -306,9 +306,6 @@ func scanHashtable18(r *BufferReader, depth int) error {
 		if err != nil {
 			return err
 		}
-		if isNonScalarKind(keyType) {
-			return fmt.Errorf("non-scalar hashtable key type %d", keyType)
-		}
 		if err := scanParameter18(r, keyType, depth+1); err != nil {
 			return err
 		}
@@ -324,16 +321,13 @@ func scanHashtable18(r *BufferReader, depth int) error {
 }
 
 func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) error {
-	if keyType != P18Unknown && isNonScalarKind(keyType) {
-		return fmt.Errorf("non-scalar dictionary key type %d", keyType)
-	}
 	count, err := readCount18(r)
 	if err != nil {
 		return err
 	}
 	for i := uint32(0); i < count; i++ {
 		start := r.Offset()
-		if err := scanTypedKey18(r, keyType, depth+1); err != nil {
+		if err := scanTypedValue18(r, keyType, depth+1); err != nil {
 			return err
 		}
 		if err := scanTypedValue18(r, valueType, depth+1); err != nil {
@@ -347,23 +341,6 @@ func scanDictEntries18(r *BufferReader, keyType, valueType byte, depth int) erro
 		}
 	}
 	return nil
-}
-
-// scanTypedKey18 scans one dictionary key, resolving an Unknown kind from
-// the wire and rejecting a resolved non-scalar kind before consuming its
-// value bytes.
-func scanTypedKey18(r *BufferReader, kind byte, depth int) error {
-	if kind == P18Unknown {
-		actual, err := r.ReadByte()
-		if err != nil {
-			return err
-		}
-		kind = actual
-	}
-	if isNonScalarKind(kind) {
-		return fmt.Errorf("non-scalar dictionary key type %d", kind)
-	}
-	return scanParameter18(r, kind, depth)
 }
 
 func scanTypedValue18(r *BufferReader, kind byte, depth int) error {
@@ -429,6 +406,17 @@ func scanCustomTypeArray18(r *BufferReader) error {
 
 // deserialize18 dispatches based on Protocol18 type code.
 func deserialize18(r *BufferReader, typeCode byte) interface{} {
+	return deserialize18Depth(r, typeCode, 0)
+}
+
+// deserialize18Depth is deserialize18 with a nesting bound mirroring the
+// scanner's: decoders reached without a prior scan (Parameter.Value, the
+// operation-response debug value) must not recurse unbounded on crafted
+// input and overflow the goroutine stack.
+func deserialize18Depth(r *BufferReader, typeCode byte, depth int) interface{} {
+	if depth > maxScanDepth {
+		return nil
+	}
 	if typeCode >= P18CustomTypeSlim {
 		return deserializeCustomType18(r, typeCode)
 	}
@@ -504,22 +492,22 @@ func deserialize18(r *BufferReader, typeCode byte) interface{} {
 		return -int64(val)
 
 	case P18Dictionary:
-		return deserializeDictionary18(r)
+		return deserializeDictionary18(r, depth)
 
 	case P18Hashtable:
-		return deserializeHashtable18(r)
+		return deserializeHashtable18(r, depth)
 
 	case P18ObjectArray, P18Array:
-		return deserializeObjectArray18(r)
+		return deserializeObjectArray18(r, depth)
 
 	case P18CustomTypeArray:
 		return deserializeCustomTypeArray18(r)
 
 	case P18DictionaryArray:
-		return deserializeDictionaryArray18(r)
+		return deserializeDictionaryArray18(r, depth)
 
 	case P18HashtableArray:
-		return deserializeHashtableArray18(r)
+		return deserializeHashtableArray18(r, depth)
 
 	case P18BooleanFalse:
 		return false
@@ -598,39 +586,16 @@ func isHashableKey(key interface{}) bool {
 	return key != nil && reflect.TypeOf(key).Comparable()
 }
 
-// isNonScalarKind reports whether a Protocol18 kind decodes to an
-// unhashable slice/sized value, so it can never be a dictionary or
-// hashtable key. The scanner rejects such key kinds outright: accepting
-// them would let a later Value() decode insert an unhashable key and
-// panic on the capture path. Dictionary/Hashtable kinds are exempt: they
-// decode to maps, which the decoder guard skips via isHashableKey, and
-// the scanner must still walk them to enforce the nesting depth bound at
-// key hops.
-func isNonScalarKind(kind byte) bool {
-	if kind >= P18CustomTypeSlim {
-		return true
-	}
-	switch kind {
-	case P18Custom, P18ObjectArray, P18Array,
-		P18BooleanArray, P18ByteArray, P18ShortArray, P18FloatArray,
-		P18DoubleArray, P18StringArray, P18CompressedIntArray,
-		P18CompressedLongArray, P18CustomTypeArray, P18DictionaryArray,
-		P18HashtableArray:
-		return true
-	}
-	return false
-}
-
-func deserializeDictionary18(r *BufferReader) map[interface{}]interface{} {
+func deserializeDictionary18(r *BufferReader, depth int) map[interface{}]interface{} {
 	if r.Remaining() < 2 {
 		return nil
 	}
 	keyType, _ := r.ReadByte()
 	valueType, _ := r.ReadByte()
-	return deserializeDictEntries18(r, keyType, valueType)
+	return deserializeDictEntries18(r, keyType, valueType, depth)
 }
 
-func deserializeDictEntries18(r *BufferReader, keyType, valueType byte) map[interface{}]interface{} {
+func deserializeDictEntries18(r *BufferReader, keyType, valueType byte, depth int) map[interface{}]interface{} {
 	size, err := r.ReadVarint32()
 	if err != nil || size == 0 || size > uint32(r.Remaining()) {
 		return make(map[interface{}]interface{})
@@ -645,18 +610,18 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte) map[inte
 				break
 			}
 			kt, _ := r.ReadByte()
-			key = deserialize18(r, kt)
+			key = deserialize18Depth(r, kt, depth+1)
 		} else {
-			key = deserialize18(r, keyType)
+			key = deserialize18Depth(r, keyType, depth+1)
 		}
 		if valueType == P18Unknown {
 			if r.IsEmpty() {
 				break
 			}
 			vt, _ := r.ReadByte()
-			val = deserialize18(r, vt)
+			val = deserialize18Depth(r, vt, depth+1)
 		} else {
-			val = deserialize18(r, valueType)
+			val = deserialize18Depth(r, valueType, depth+1)
 		}
 		if isHashableKey(key) {
 			dict[key] = val
@@ -666,7 +631,7 @@ func deserializeDictEntries18(r *BufferReader, keyType, valueType byte) map[inte
 	return dict
 }
 
-func deserializeHashtable18(r *BufferReader) map[interface{}]interface{} {
+func deserializeHashtable18(r *BufferReader, depth int) map[interface{}]interface{} {
 	size, err := r.ReadVarint32()
 	if err != nil || size == 0 || size > uint32(r.Remaining()) {
 		return make(map[interface{}]interface{})
@@ -679,12 +644,12 @@ func deserializeHashtable18(r *BufferReader) map[interface{}]interface{} {
 			break
 		}
 		kt, _ := r.ReadByte()
-		key := deserialize18(r, kt)
+		key := deserialize18Depth(r, kt, depth+1)
 		if r.IsEmpty() {
 			break
 		}
 		vt, _ := r.ReadByte()
-		val := deserialize18(r, vt)
+		val := deserialize18Depth(r, vt, depth+1)
 		if isHashableKey(key) {
 			dict[key] = val
 		}
@@ -693,7 +658,7 @@ func deserializeHashtable18(r *BufferReader) map[interface{}]interface{} {
 	return dict
 }
 
-func deserializeObjectArray18(r *BufferReader) []interface{} {
+func deserializeObjectArray18(r *BufferReader, depth int) []interface{} {
 	size, err := r.ReadVarint32()
 	if err != nil || size > uint32(r.Remaining()) {
 		return nil
@@ -702,7 +667,7 @@ func deserializeObjectArray18(r *BufferReader) []interface{} {
 	arr := make([]interface{}, size)
 	for i := uint32(0); i < size && !r.IsEmpty(); i++ {
 		elemType, _ := r.ReadByte()
-		arr[i] = deserialize18(r, elemType)
+		arr[i] = deserialize18Depth(r, elemType, depth+1)
 	}
 	return arr
 }
@@ -879,7 +844,7 @@ func deserializeCustomTypeArray18(r *BufferReader) []interface{} {
 	return arr
 }
 
-func deserializeDictionaryArray18(r *BufferReader) []map[interface{}]interface{} {
+func deserializeDictionaryArray18(r *BufferReader, depth int) []map[interface{}]interface{} {
 	if r.Remaining() < 2 {
 		return nil
 	}
@@ -891,19 +856,19 @@ func deserializeDictionaryArray18(r *BufferReader) []map[interface{}]interface{}
 	}
 	arr := make([]map[interface{}]interface{}, arrLen)
 	for i := uint32(0); i < arrLen && !r.IsEmpty(); i++ {
-		arr[i] = deserializeDictEntries18(r, keyType, valueType)
+		arr[i] = deserializeDictEntries18(r, keyType, valueType, depth+1)
 	}
 	return arr
 }
 
-func deserializeHashtableArray18(r *BufferReader) []map[interface{}]interface{} {
+func deserializeHashtableArray18(r *BufferReader, depth int) []map[interface{}]interface{} {
 	arrLen, err := r.ReadVarint32()
 	if err != nil || arrLen > uint32(r.Remaining()) {
 		return nil
 	}
 	arr := make([]map[interface{}]interface{}, arrLen)
 	for i := uint32(0); i < arrLen && !r.IsEmpty(); i++ {
-		arr[i] = deserializeHashtable18(r)
+		arr[i] = deserializeHashtable18(r, depth+1)
 	}
 	return arr
 }

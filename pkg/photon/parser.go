@@ -4,6 +4,7 @@ package photon
 
 import (
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 )
@@ -46,8 +47,7 @@ type PhotonHandler interface {
 type Parser struct {
 	handler          PhotonHandler
 	pendingFragments map[int32]*fragmentedPacket
-	pendingBytes     int64        // Aggregate pendingCost over pendingFragments; fragmentsMu
-	fragmentsMu      sync.RWMutex // Protects pendingFragments and pendingBytes
+	fragmentsMu      sync.RWMutex // Protects pendingFragments
 	debug            bool
 	stopCleanup      chan struct{}  // Signal to stop cleanup goroutine
 	closeOnce        sync.Once      // Ensures Close is idempotent
@@ -61,73 +61,45 @@ type Parser struct {
 // buffers keeps every later parse from clearing a huge capacity.
 const maxPooledParameters = 1024
 
-// Pending reassembly retention is bounded in aggregate: each new entry
-// allocates a totalLength-sized payload (up to the 10MiB per-message cap)
-// held until completion or the TTL, so uncapped distinct sequence numbers
-// would let a peer force unbounded retained memory with tiny fragments.
-// The caps are generous for real captures, which keep only a handful of
-// fragmented messages in flight.
-const (
-	maxPendingFragments     = 1024
-	maxPendingFragmentBytes = 128 << 20 // aggregate admission cost over pending entries
-)
-
-// pendingCost is the retained memory one pending entry charges against
-// maxPendingFragmentBytes: its payload plus its coverage bitset.
-func pendingCost(totalLength int32) int64 {
-	return int64(totalLength) + int64((totalLength+7)/8)
-}
-
-// subPendingCost releases one entry's admission charge and reports the
-// clamped charge when the release underflows. Callers hold fragmentsMu
-// and log the clamp after unlocking, so a debug-mode stdout stall cannot
-// block every other fragment path. The clamp guards entries tests insert
-// directly into the map, bypassing admission accounting; production
-// charge/release paths are symmetric, so engaging the clamp signals an
-// accounting asymmetry instead of silently over-admitting past the cap.
-func (p *Parser) subPendingCost(totalLength int32) int64 {
-	charge := pendingCost(totalLength)
-	p.pendingBytes -= charge
-	if p.pendingBytes < 0 {
-		p.pendingBytes = 0
-		return charge
-	}
-	return 0
-}
-
 // fragmentedPacket holds data for reassembling fragmented packets
 type fragmentedPacket struct {
 	totalLength  int32
 	payload      []byte
-	covered      []byte // bitset over payload offsets already copied in
+	written      []writtenRange
 	bytesWritten int
 	createdAt    time.Time // When the fragment was first received
 }
 
-func newFragmentedPacket(totalLength int32) *fragmentedPacket {
-	return &fragmentedPacket{
-		totalLength: totalLength,
-		payload:     make([]byte, totalLength),
-		covered:     make([]byte, (int(totalLength)+7)/8),
-		createdAt:   time.Now(),
-	}
+// writtenRange is a half-open interval already copied into the payload.
+type writtenRange struct {
+	start int
+	end   int
 }
 
-// addWritten records [start, end) in the coverage bitset and returns how
-// many bytes were not already covered. Overlapping or duplicate fragments
-// therefore cannot complete a message before every byte is present. Update
-// cost is proportional to the fragment length, not to previously received
-// ranges.
+// addWritten records [start, end) and returns how many bytes were not already
+// covered. Overlapping or duplicate fragments therefore cannot complete a
+// message before every byte is present.
 func (f *fragmentedPacket) addWritten(start, end int) int {
-	newly := 0
-	for i := start; i < end; i++ {
-		mask := byte(1 << (uint(i) & 7))
-		if f.covered[i>>3]&mask == 0 {
-			f.covered[i>>3] |= mask
-			newly++
+	previous := f.bytesWritten
+	f.written = append(f.written, writtenRange{start: start, end: end})
+	sort.Slice(f.written, func(i, j int) bool { return f.written[i].start < f.written[j].start })
+
+	merged := f.written[:0]
+	covered := 0
+	for _, r := range f.written {
+		if len(merged) == 0 || r.start > merged[len(merged)-1].end {
+			merged = append(merged, r)
+			covered += r.end - r.start
+			continue
+		}
+		last := &merged[len(merged)-1]
+		if r.end > last.end {
+			covered += r.end - last.end
+			last.end = r.end
 		}
 	}
-	return newly
+	f.written = merged
+	return covered - previous
 }
 
 // NewParser creates a new Photon parser
@@ -185,36 +157,21 @@ func (p *Parser) cleanupLoop() {
 // cleanupExpiredFragments removes fragments older than FragmentTTL
 func (p *Parser) cleanupExpiredFragments() {
 	p.fragmentsMu.Lock()
+	defer p.fragmentsMu.Unlock()
 
 	now := time.Now()
 	expired := 0
-	clampEntries := 0
-	var clampCharge int64
 
 	for seqNum, frag := range p.pendingFragments {
 		if now.Sub(frag.createdAt) > FragmentTTL {
 			delete(p.pendingFragments, seqNum)
-			if charge := p.subPendingCost(frag.totalLength); charge != 0 {
-				clampEntries++
-				clampCharge += charge
-			}
 			expired++
 			p.Stats.IncrFragmentsExpired()
 		}
 	}
 
-	// Unlock before logging so a debug-mode stdout stall cannot block
-	// every other fragment path behind fragmentsMu.
-	p.fragmentsMu.Unlock()
-
-	if p.debug {
-		if clampEntries > 0 {
-			fmt.Printf("  [Photon] Pending fragment bytes underflow clamped: entries=%d charge=%d\n",
-				clampEntries, clampCharge)
-		}
-		if expired > 0 {
-			fmt.Printf("  [Photon] Cleaned up %d expired fragments\n", expired)
-		}
+	if p.debug && expired > 0 {
+		fmt.Printf("  [Photon] Cleaned up %d expired fragments\n", expired)
 	}
 }
 
@@ -472,46 +429,19 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 	if exists && frag.totalLength != totalLength {
 		// All fragments of one message must agree on the total length; a
 		// mismatch would index past the payload allocated by the first one.
-		// Unlock before logging so a debug-mode stdout stall cannot block
-		// every other fragment path behind fragmentsMu.
-		existingTotal := frag.totalLength
 		p.fragmentsMu.Unlock()
-		if p.debug {
-			fmt.Printf("  [Photon] Fragment totalLength mismatch: seq=%d existing=%d incoming=%d\n",
-				startSequenceNumber, existingTotal, totalLength)
-		}
 		return false
 	}
 	if !exists {
-		// Cap rejections unlock before logging, like the mismatch branch
-		// above: a debug-mode stdout stall must not block fragment paths.
-		if len(p.pendingFragments) >= maxPendingFragments {
-			pending := len(p.pendingFragments)
-			p.fragmentsMu.Unlock()
-			if p.debug {
-				fmt.Printf("  [Photon] Fragment pending cap reached: pending=%d limit=%d seq=%d\n",
-					pending, maxPendingFragments, startSequenceNumber)
-			}
-			return false
+		frag = &fragmentedPacket{
+			totalLength: totalLength,
+			payload:     make([]byte, totalLength),
+			createdAt:   time.Now(),
 		}
-		if cost := pendingCost(totalLength); p.pendingBytes+cost > maxPendingFragmentBytes {
-			pendingBytes := p.pendingBytes
-			p.fragmentsMu.Unlock()
-			if p.debug {
-				fmt.Printf("  [Photon] Fragment pending bytes cap reached: pendingBytes=%d cost=%d limit=%d seq=%d\n",
-					pendingBytes, cost, maxPendingFragmentBytes, startSequenceNumber)
-			}
-			return false
-		}
-		frag = newFragmentedPacket(totalLength)
 		p.pendingFragments[startSequenceNumber] = frag
-		p.pendingBytes += pendingCost(totalLength)
 	}
 
-	// Copy fragment data; the destination bounds were validated above and
-	// the stored totalLength agrees with the incoming one. Only newly
-	// covered bytes advance completion, so a retransmitted or overlapping
-	// fragment cannot complete the message with zero-filled holes.
+	// Copy fragment data; the destination bounds were validated above.
 	fragmentData, _ := r.ReadBytesNoCopy(fragmentLength)
 	copy(frag.payload[fragOff:], fragmentData)
 	frag.bytesWritten += frag.addWritten(fragOff, fragOff+fragmentLength)
@@ -519,16 +449,11 @@ func (p *Parser) handleSendFragment(data []byte, sequenceNumber int32) bool {
 	// Check if complete
 	if frag.bytesWritten >= int(frag.totalLength) {
 		delete(p.pendingFragments, startSequenceNumber)
-		clampedCharge := p.subPendingCost(frag.totalLength)
 		p.fragmentsMu.Unlock()
 
 		p.Stats.IncrFragmentsCompleted()
 
 		if p.debug {
-			if clampedCharge != 0 {
-				fmt.Printf("  [Photon] Pending fragment bytes underflow clamped: charge=%d totalLength=%d\n",
-					clampedCharge, frag.totalLength)
-			}
 			fmt.Printf("  [Photon] Reassembled fragmented packet: %d bytes\n", frag.totalLength)
 		}
 
