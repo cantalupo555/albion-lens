@@ -156,8 +156,30 @@ func TestMapParamsGetAny(t *testing.T) {
 	}
 }
 
+// budgetHandler calls GetAny on the first and last IntZero entries during
+// OnEvent, so the allocation budget also covers the lookup path: decoding
+// every entry into a map to answer one lookup would allocate per run.
+type budgetHandler struct {
+	events     int
+	lastParams int
+	getAnyOK   int
+}
+
+func (h *budgetHandler) OnRequest(byte, Params)                 {}
+func (h *budgetHandler) OnResponse(byte, int16, string, Params) {}
+func (h *budgetHandler) OnEvent(_ byte, params Params) {
+	h.events++
+	h.lastParams = params.Len()
+	if _, ok := params.GetAny(0); ok {
+		h.getAnyOK++
+	}
+	if _, ok := params.GetAny(199); ok {
+		h.getAnyOK++
+	}
+}
+
 func TestParseEventAllocationBudget(t *testing.T) {
-	handler := &mockHandler{}
+	handler := &budgetHandler{}
 	parser := NewParser(handler)
 	defer parser.Close()
 
@@ -169,9 +191,9 @@ func TestParseEventAllocationBudget(t *testing.T) {
 	if err := parser.ParsePacket(packet); err != nil {
 		t.Fatalf("warmup ParsePacket: %v", err)
 	}
-	if handler.events != 1 || handler.lastEventParams != 200 {
-		t.Fatalf("warmup did not deliver 200 params: events=%d params=%d",
-			handler.events, handler.lastEventParams)
+	if handler.events != 1 || handler.lastParams != 200 || handler.getAnyOK != 2 {
+		t.Fatalf("warmup did not deliver 200 params with GetAny hits: events=%d params=%d getAnyOK=%d",
+			handler.events, handler.lastParams, handler.getAnyOK)
 	}
 
 	// Prevent an automatic GC from evicting the warmed pool between runs;
@@ -196,7 +218,8 @@ func TestParseEventAllocationBudget(t *testing.T) {
 // TestParseEventAllocationBudgetSizedBlobs pins the zero-allocation scan path
 // for sized (string) parameters too: copying blobs in Slice or eagerly
 // decoding sized kinds would allocate per parameter even when the handler
-// only calls Len().
+// only calls Len(). The measured loop also parses request and response
+// packets, so losing the pooled buffer release on those paths allocates.
 func TestParseEventAllocationBudgetSizedBlobs(t *testing.T) {
 	handler := &mockHandler{}
 	parser := NewParser(handler)
@@ -209,28 +232,54 @@ func TestParseEventAllocationBudgetSizedBlobs(t *testing.T) {
 	}
 	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
 
-	if err := parser.ParsePacket(packet); err != nil {
-		t.Fatalf("warmup ParsePacket: %v", err)
+	reqBody := []byte{0xF3, MessageTypeOperationRequest, 7}
+	reqBody = appendVarint(reqBody, 1)
+	reqBody = append(reqBody, 1, P18String, 1, 'x')
+	reqPacket := buildCommandPacket(CommandTypeSendReliable, nil, reqBody)
+
+	respBody := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x02, 'o', 'k'}
+	respBody = appendVarint(respBody, 1)
+	respBody = append(respBody, 1, P18String, 1, 'x')
+	respPacket := buildCommandPacket(CommandTypeSendReliable, nil, respBody)
+
+	for _, p := range [][]byte{packet, reqPacket, respPacket} {
+		if err := parser.ParsePacket(p); err != nil {
+			t.Fatalf("warmup ParsePacket: %v", err)
+		}
 	}
-	if handler.events != 1 || handler.lastEventParams != 200 {
-		t.Fatalf("warmup did not deliver 200 params: events=%d params=%d",
-			handler.events, handler.lastEventParams)
+	if handler.events != 1 || handler.requests != 1 || handler.responses != 1 || handler.lastEventParams != 200 {
+		t.Fatalf("warmup did not deliver event/request/response: events=%d requests=%d responses=%d params=%d",
+			handler.events, handler.requests, handler.responses, handler.lastEventParams)
 	}
 
 	oldGC := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(oldGC)
 
 	eventsBefore := handler.events
+	requestsBefore := handler.requests
+	responsesBefore := handler.responses
 	allocs := testing.AllocsPerRun(100, func() {
-		if err := parser.ParsePacket(packet); err != nil {
-			t.Errorf("measured ParsePacket: %v", err)
+		for _, p := range [][]byte{packet, reqPacket, respPacket} {
+			if err := parser.ParsePacket(p); err != nil {
+				t.Errorf("measured ParsePacket: %v", err)
+			}
 		}
 	})
 	if delta := handler.events - eventsBefore; delta < 100 {
 		t.Fatalf("measured runs delivered %d events, want at least 100 (decode must run)", delta)
 	}
-	if allocs > 0 {
-		t.Fatalf("ParsePacket allocations = %.1f, want 0 for sized blobs after warmup", allocs)
+	if delta := handler.requests - requestsBefore; delta < 100 {
+		t.Fatalf("measured runs delivered %d requests, want at least 100 (decode must run)", delta)
+	}
+	if delta := handler.responses - responsesBefore; delta < 100 {
+		t.Fatalf("measured runs delivered %d responses, want at least 100 (decode must run)", delta)
+	}
+	// At most two allocations per run: the response path decodes its
+	// non-empty debug string once (byte copy + string conversion). Blob
+	// copying or a lost pooled release would allocate per
+	// parameter/packet and exceed this.
+	if allocs > 2 {
+		t.Fatalf("ParsePacket allocations = %.1f, want at most 2 (debug-string decode) for sized blobs after warmup", allocs)
 	}
 }
 
@@ -340,9 +389,9 @@ func TestParameterBufferReuseClearsBlobsOnResponse(t *testing.T) {
 	parser := NewParser(handler)
 	defer parser.Close()
 
-	// Op code 7, return code 0, empty debug string (type + zero length),
-	// then one string parameter.
-	body := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x00}
+	// Op code 7, return code 0, non-empty debug string "ok"
+	// (type + length-prefixed bytes), then one string parameter.
+	body := []byte{0xF3, MessageTypeOperationResponse, 7, 0, 0, P18String, 0x02, 'o', 'k'}
 	body = appendVarint(body, 1)
 	body = append(body, 1, P18String, 2, 'o', 'k')
 	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, body)); err != nil {
@@ -361,12 +410,13 @@ func TestParameterBufferReuseClearsBlobsOnResponse(t *testing.T) {
 	}
 }
 
-// TestReleaseParametersClearsWholeCapacity verifies that release clears the
-// live entries (through len) before truncating to zero length. Entries past
-// len are unreachable through the slice API and are overwritten by the next
-// scan, so clearing costs O(len) instead of O(cap); the live range must not
-// retain Blob references into the previous packet.
-func TestReleaseParametersClearsWholeCapacity(t *testing.T) {
+// TestReleaseParametersClearsLiveEntriesAtCapacityLimit verifies that
+// release clears the live entries (through len) before truncating to zero
+// length. Entries past len are unreachable through the slice API and are
+// overwritten by the next scan, so clearing costs O(len) instead of
+// O(cap); the live range must not retain Blob references into the
+// previous packet.
+func TestReleaseParametersClearsLiveEntriesAtCapacityLimit(t *testing.T) {
 	parser := NewParser(&captureParamsHandler{})
 	defer parser.Close()
 
@@ -444,6 +494,17 @@ func TestParametersLenKeysUseLengthNotCapacity(t *testing.T) {
 	// Zero-value tail entries beyond len (ID 0) must not be found.
 	if got, ok := params.GetAny(0); ok || got != nil {
 		t.Fatalf("GetAny(0) = %v, %v; want nil, false for tail beyond len", got, ok)
+	}
+
+	// A live entry with ID 0 must be found: key 0 is a real parameter ID
+	// (handlers read the cluster string from param 0), not a sentinel.
+	live := make(Parameters, 1, 4)
+	live[0] = Parameter{ID: 0, Kind: P18String, Blob: []byte{0x01, 'x'}}
+	if got, ok := live.GetAny(0); !ok || got != "x" {
+		t.Fatalf("GetAny(0) = %v, %v; want \"x\", true for live ID-0 entry", got, ok)
+	}
+	if keys := live.Keys(); !reflect.DeepEqual(keys, []byte{0}) {
+		t.Fatalf("Keys() = %v, want [0]", keys)
 	}
 }
 
@@ -863,17 +924,20 @@ func TestParameterValueZeroProgressDictionary(t *testing.T) {
 		t.Fatalf("zero-progress dict Value() = %#v, want map[true:true]", got)
 	}
 
-	// Nested amplification: 300 outer entries each carry an inner
-	// zero-progress dictionary declaring 200000 entries. Without the
-	// zero-progress break the inner loops multiply to ~6e7 iterations.
-	const entries = 300
+	// Nested amplification: 3000 outer entries each carry an inner
+	// zero-progress dictionary declaring 2000000 entries. Without the
+	// zero-progress break the inner loops multiply to ~6e9 iterations
+	// (tens of seconds), while the break returns after one entry per
+	// inner dictionary, so the 5s bound passes with orders of magnitude
+	// of margin on correct code.
+	const entries = 3000
 	nested := []byte{P18Byte, P18Dictionary}
 	nested = appendVarint(nested, entries)
 	for i := 0; i < entries; i++ {
 		nested = append(nested, 0x01, P18BooleanTrue, P18BooleanTrue)
-		nested = appendVarint(nested, 200000)
+		nested = appendVarint(nested, 2000000)
 	}
-	nested = append(nested, make([]byte, 300000)...)
+	nested = append(nested, make([]byte, 3000000)...)
 
 	done := make(chan interface{}, 1)
 	go func() {
@@ -889,7 +953,7 @@ func TestParameterValueZeroProgressDictionary(t *testing.T) {
 		if !ok || len(inner) != 1 || inner[true] != true {
 			t.Fatalf("inner zero-progress dict = %#v, want map[true:true]", m[byte(0x01)])
 		}
-	case <-time.After(400 * time.Millisecond):
+	case <-time.After(5 * time.Second):
 		t.Fatal("nested zero-progress dictionary decode did not terminate promptly")
 	}
 }
@@ -1088,5 +1152,55 @@ func TestParametersGetAnyLastDuplicate(t *testing.T) {
 	got, ok := params.GetAny(1)
 	if !ok || got != "b" {
 		t.Fatalf("GetAny(1) = %v, %v; want \"b\", true (last match)", got, ok)
+	}
+}
+
+// TestParameterBufferReuseClearsBlobsAfterMalformed pins the error-path
+// release in decodeParameters: a malformed scan must return its pooled
+// buffer, so the next valid packet reuses the same pooled storage.
+func TestParameterBufferReuseClearsBlobsAfterMalformed(t *testing.T) {
+	// Lock the goroutine to one OS thread so the pooled buffer Put/Get
+	// pair cannot miss the previous P's private slot and false-red.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	handler := &captureParamsHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	oldGC := debug.SetGCPercent(-1)
+	defer debug.SetGCPercent(oldGC)
+
+	validBody := []byte{0xF3, MessageTypeEventData, 1}
+	validBody = appendVarint(validBody, 1)
+	validBody = append(validBody, 1, P18String, 2, 'o', 'k')
+	valid := buildCommandPacket(CommandTypeSendReliable, nil, validBody)
+
+	if err := parser.ParsePacket(valid); err != nil {
+		t.Fatalf("valid ParsePacket: %v", err)
+	}
+	first, ok := handler.params.(*Parameters)
+	if !ok {
+		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
+	}
+
+	// Malformed: string parameter claims 5 bytes but carries only 1, so
+	// the scan fails partway through the entry.
+	badBody := []byte{0xF3, MessageTypeEventData, 1}
+	badBody = appendVarint(badBody, 1)
+	badBody = append(badBody, 1, P18String, 0x05, 'a')
+	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, badBody)); err != nil {
+		t.Fatalf("malformed ParsePacket: %v", err)
+	}
+
+	if err := parser.ParsePacket(valid); err != nil {
+		t.Fatalf("valid-after-malformed ParsePacket: %v", err)
+	}
+	second, ok := handler.params.(*Parameters)
+	if !ok {
+		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
+	}
+	if second != first {
+		t.Fatal("pooled buffer not reused after malformed scan: error-path release missing")
 	}
 }

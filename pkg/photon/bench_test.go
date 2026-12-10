@@ -60,7 +60,8 @@ func BenchmarkParsePacketLazyDecode(b *testing.B) {
 // fixed-width (int16) parameters through the scan and selective decode
 // paths, complementing the zero-width IntZero payloads above.
 func BenchmarkParsePacketLazyMixedParams(b *testing.B) {
-	parser := NewParser(&decodeHandler{})
+	handler := &decodeHandler{}
+	parser := NewParser(handler)
 	defer parser.Close()
 
 	body := []byte{0xF3, MessageTypeEventData, 1}
@@ -73,6 +74,10 @@ func BenchmarkParsePacketLazyMixedParams(b *testing.B) {
 		}
 	}
 	packet := buildCommandPacket(CommandTypeSendReliable, nil, body)
+
+	if err := parser.ParsePacket(packet); err != nil || handler.events != 1 || handler.oks != 3 {
+		b.Fatalf("warmup parse: err=%v events=%d oks=%d, want nil/1/3", err, handler.events, handler.oks)
+	}
 
 	b.ReportAllocs()
 	b.ResetTimer()
