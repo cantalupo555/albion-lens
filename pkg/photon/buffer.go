@@ -129,6 +129,31 @@ func (r *BufferReader) RemainingBytes() []byte {
 	return r.data[r.offset:]
 }
 
+// Offset returns the current read offset.
+func (r *BufferReader) Offset() int {
+	return r.offset
+}
+
+// Slice returns the bytes in [start, end) without advancing. The result
+// aliases the reader's underlying data and must not outlive it; bounds are
+// clamped, and nil is returned when start > end. It is used to capture the
+// exact wire bytes consumed by a lazy parameter scan.
+func (r *BufferReader) Slice(start, end int) []byte {
+	if start < 0 {
+		start = 0
+	}
+	if start > len(r.data) {
+		start = len(r.data)
+	}
+	if end > len(r.data) {
+		end = len(r.data)
+	}
+	if start > end {
+		return nil
+	}
+	return r.data[start:end]
+}
+
 // ============================================
 // Protocol18: Varint reads (protobuf-style)
 // ============================================
