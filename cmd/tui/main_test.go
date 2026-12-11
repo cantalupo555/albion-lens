@@ -18,13 +18,14 @@ import (
 
 func TestEnqueueInitialStatusSendsWhenSpace(t *testing.T) {
 	ch := make(chan tui.BulkEventMsg, 1)
-	if !enqueueInitialStatus(ch, time.Now()) {
+	now := time.Date(2026, 12, 6, 15, 4, 5, 0, time.UTC)
+	if !enqueueInitialStatus(ch, now) {
 		t.Fatal("enqueueInitialStatus returned false with an empty channel")
 	}
 	select {
 	case batch := <-ch:
-		if len(batch) != 1 || batch[0].Type != "info" {
-			t.Errorf("batch = %#v, want one info event", batch)
+		if len(batch) != 1 || batch[0].Type != "info" || batch[0].Message != "Waiting for Albion Online traffic..." || !batch[0].Timestamp.Equal(now) {
+			t.Errorf("batch = %#v, want one info event with the status message at the injected time", batch)
 		}
 	default:
 		t.Fatal("enqueueInitialStatus did not enqueue the status event")
@@ -57,17 +58,23 @@ func TestEnqueueInitialStatusDoesNotBlockWhenFull(t *testing.T) {
 func TestNotifierSendsToBulkChannel(t *testing.T) {
 	ch := make(chan tui.BulkEventMsg, 1)
 	var uiDone atomic.Bool
-	notify := newNotifier(ch, &uiDone, &bytes.Buffer{})
+	out := &bytes.Buffer{}
+	notify := newNotifier(ch, &uiDone, out)
 
+	before := time.Now()
 	notify("warning", "hello")
+	after := time.Now()
 
 	select {
 	case batch := <-ch:
-		if len(batch) != 1 || batch[0].Type != "warning" || batch[0].Message != "hello" {
-			t.Errorf("batch = %#v, want one warning event with message hello", batch)
+		if len(batch) != 1 || batch[0].Type != "warning" || batch[0].Message != "hello" || batch[0].Timestamp.Before(before) || batch[0].Timestamp.After(after) {
+			t.Errorf("batch = %#v, want one warning event with message hello at the call time", batch)
 		}
 	default:
 		t.Fatal("notifier did not send to the bulk channel")
+	}
+	if out.Len() != 0 {
+		t.Errorf("stdout = %q, want empty on successful enqueue", out.String())
 	}
 }
 
