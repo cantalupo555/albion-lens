@@ -1,19 +1,108 @@
 package main
 
 import (
-	"context"
-	"errors"
-	"sync"
+	"bytes"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/internal/tui"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
-	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
+
+// ============================================
+// enqueueInitialStatus tests
+// ============================================
+
+func TestEnqueueInitialStatusSendsWhenSpace(t *testing.T) {
+	ch := make(chan tui.BulkEventMsg, 1)
+	if !enqueueInitialStatus(ch, time.Now()) {
+		t.Fatal("enqueueInitialStatus returned false with an empty channel")
+	}
+	select {
+	case batch := <-ch:
+		if len(batch) != 1 || batch[0].Type != "info" {
+			t.Errorf("batch = %#v, want one info event", batch)
+		}
+	default:
+		t.Fatal("enqueueInitialStatus did not enqueue the status event")
+	}
+}
+
+func TestEnqueueInitialStatusDoesNotBlockWhenFull(t *testing.T) {
+	ch := make(chan tui.BulkEventMsg, 1)
+	ch <- tui.BulkEventMsg{{Type: "filler", Message: "filler"}}
+
+	done := make(chan bool, 1)
+	go func() {
+		done <- enqueueInitialStatus(ch, time.Now())
+	}()
+
+	select {
+	case ok := <-done:
+		if ok {
+			t.Error("enqueueInitialStatus queued into a full channel")
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("enqueueInitialStatus blocked on a full channel")
+	}
+}
+
+// ============================================
+// newNotifier tests
+// ============================================
+
+func TestNotifierSendsToBulkChannel(t *testing.T) {
+	ch := make(chan tui.BulkEventMsg, 1)
+	var uiDone atomic.Bool
+	notify := newNotifier(ch, &uiDone, &bytes.Buffer{})
+
+	notify("warning", "hello")
+
+	select {
+	case batch := <-ch:
+		if len(batch) != 1 || batch[0].Type != "warning" || batch[0].Message != "hello" {
+			t.Errorf("batch = %#v, want one warning event with message hello", batch)
+		}
+	default:
+		t.Fatal("notifier did not send to the bulk channel")
+	}
+}
+
+func TestNotifierFallsBackWhenChannelFull(t *testing.T) {
+	ch := make(chan tui.BulkEventMsg, 1)
+	ch <- tui.BulkEventMsg{{Type: "filler", Message: "filler"}}
+	var uiDone atomic.Bool
+	var out bytes.Buffer
+	notify := newNotifier(ch, &uiDone, &out)
+
+	notify("warning", "dropped message")
+
+	if !strings.Contains(out.String(), "dropped message") {
+		t.Errorf("stdout fallback = %q, want it to contain the dropped message", out.String())
+	}
+}
+
+func TestNotifierUsesOutputAfterUIDone(t *testing.T) {
+	ch := make(chan tui.BulkEventMsg, 1)
+	var uiDone atomic.Bool
+	var out bytes.Buffer
+	notify := newNotifier(ch, &uiDone, &out)
+
+	uiDone.Store(true)
+	notify("info", "post-ui")
+
+	if !strings.Contains(out.String(), "post-ui") {
+		t.Errorf("post-ui output = %q, want it to contain the message", out.String())
+	}
+	select {
+	case batch := <-ch:
+		t.Errorf("notifier queued %#v after uiDone; want stdout only", batch)
+	default:
+	}
+}
 
 // ============================================
 // bridgeEvents tests
@@ -161,133 +250,4 @@ func TestConstantsHaveExpectedValues(t *testing.T) {
 	if eventFlushInterval != 50*time.Millisecond {
 		t.Errorf("expected eventFlushInterval=50ms, got %v", eventFlushInterval)
 	}
-	if saveInterval != 5*time.Minute {
-		t.Errorf("expected saveInterval=5m, got %v", saveInterval)
-	}
-}
-
-// ============================================
-// periodicSave tests
-// ============================================
-
-func TestPeriodicSaveFiresAndStopsOnCancel(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var calls atomic.Int32
-
-	done := make(chan struct{})
-	go func() {
-		periodicSave(ctx, 10*time.Millisecond, func() error {
-			calls.Add(1)
-			return nil
-		}, nil)
-		close(done)
-	}()
-
-	// Allow at least one tick to fire.
-	time.Sleep(35 * time.Millisecond)
-	cancel()
-
-	select {
-	case <-done:
-		// goroutine exited cleanly after cancel
-	case <-time.After(time.Second):
-		t.Fatal("periodicSave did not exit after cancel")
-	}
-
-	if calls.Load() < 1 {
-		t.Errorf("expected periodic save to fire at least once, got %d", calls.Load())
-	}
-}
-
-func TestPeriodicSaveContinuesAfterError(t *testing.T) {
-	// A failing save must not stop the loop; it should keep ticking until
-	// cancelled so the user can recover if the filesystem issue is transient.
-	ctx, cancel := context.WithCancel(context.Background())
-	var calls atomic.Int32
-
-	done := make(chan struct{})
-	go func() {
-		periodicSave(ctx, 10*time.Millisecond, func() error {
-			calls.Add(1)
-			return errBoom
-		}, nil)
-		close(done)
-	}()
-
-	time.Sleep(35 * time.Millisecond)
-	cancel()
-	<-done
-
-	if calls.Load() < 2 {
-		t.Errorf("expected periodic save to keep firing after errors, got %d calls", calls.Load())
-	}
-}
-
-// errBoom is a sentinel error used only by TestPeriodicSaveContinuesAfterError.
-var errBoom = errors.New("boom")
-
-// TestShutdownSequenceNoPanicOrDeadlock exercises the exact shutdown sequence
-// from main() with concurrent cluster-save activity and an active region
-// watcher. A future refactor that reorders the steps or drops the
-// shuttingDown gate would panic (WaitGroup re-use) or deadlock here.
-func TestShutdownSequenceNoPanicOrDeadlock(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	h := handlers.NewAlbionHandler()
-	h.SetLocalPlayer("Test")
-	paths := newPersistPaths("", nil)
-
-	// Cluster-save setup — mirrors main.go's callback pattern.
-	var clusterShutdown bool
-	var clusterMu sync.Mutex
-	var saveWg sync.WaitGroup
-
-	// Concurrent goroutine simulating the capture path firing callbacks.
-	stop := make(chan struct{})
-	go func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				// Same gate+mutex pattern as main.go's cluster-change callback.
-				clusterMu.Lock()
-				if !clusterShutdown {
-					saveWg.Add(1)
-					clusterMu.Unlock()
-					go func() {
-						defer saveWg.Done()
-						time.Sleep(2 * time.Millisecond) // simulate I/O latency
-						_ = paths.Save(h)
-					}()
-				} else {
-					clusterMu.Unlock()
-				}
-				time.Sleep(time.Millisecond)
-			}
-		}
-	}()
-
-	// Region watcher — mirrors main.go's watchServerChanges goroutine.
-	changes := make(chan serverdetect.ChangeEvent, 4)
-	var watchWg sync.WaitGroup
-	watchWg.Add(1)
-	go func() {
-		defer watchWg.Done()
-		watchServerChanges(changes, h, paths, nil)
-	}()
-
-	// Let concurrent activity accumulate.
-	time.Sleep(20 * time.Millisecond)
-
-	// Shutdown sequence — exact order from main.go.
-	clusterMu.Lock()
-	clusterShutdown = true
-	clusterMu.Unlock()
-	close(stop)
-	saveWg.Wait()  // drain in-flight saves (no panic)
-	close(changes) // simulates svc.Stop() closing ServerChanged
-	watchWg.Wait() // drain watcher (no deadlock)
-
-	// Reaching this point means the shutdown sequence is panic-free.
 }
