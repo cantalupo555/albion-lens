@@ -36,12 +36,13 @@ type Service struct {
 	detectorOpts    []serverdetect.Option
 
 	// Internal components
-	handler  *handlers.AlbionHandler
-	parser   *photon.Parser
-	capture  *capture.Capture
-	detector *serverdetect.Detector
-	stopChan chan struct{}
-	wg       sync.WaitGroup // Tracks statsUpdater goroutine
+	handler        *handlers.AlbionHandler
+	parser         *photon.Parser
+	capture        *capture.Capture
+	detector       *serverdetect.Detector
+	stopChan       chan struct{}
+	wg             sync.WaitGroup // Tracks statsUpdater goroutine
+	captureStarter func() error   // Test hook; nil uses the real capture path
 
 	// serverChangesDropped counts region transitions that could not be forwarded
 	// to serverChangedCh because its buffer was full. Exposed for diagnostics
@@ -68,6 +69,7 @@ type Service struct {
 
 	// State
 	running bool
+	stopped bool
 	mu      sync.RWMutex
 }
 
@@ -103,23 +105,40 @@ func New(opts ...Option) *Service {
 }
 
 // Start initializes and starts the packet capture and event processing.
-// Returns an error if capture fails to start.
+// Returns an error if capture fails to start. A Service is single-use after a
+// Stop on a running Service or a failed Start; construct a new Service to
+// retry. Stop on a never-started Service is a no-op and leaves it startable.
 func (s *Service) Start() error {
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
 		return fmt.Errorf("service already running")
 	}
+	if s.stopped {
+		s.mu.Unlock()
+		return fmt.Errorf("service already stopped; create a new Service to retry")
+	}
 	s.running = true
 	s.mu.Unlock()
 
-	// Create handler
-	s.handler = handlers.NewAlbionHandler()
-	s.handler.SetDebug(s.debug)
-	s.handler.SetDiscoveryMode(s.discovery)
+	// Read the mutable configuration under the lock. SetDebug may run before
+	// capture starts; discovery is fixed at construction but stays under the
+	// same lock for consistency.
+	s.mu.RLock()
+	debug := s.debug
+	discovery := s.discovery
+	s.mu.RUnlock()
 
-	// Set event callback to send events to channel
-	s.handler.SetEventCallback(func(eventType, message string, data interface{}) {
+	// Create handler
+	handler := handlers.NewAlbionHandler()
+	handler.SetDebug(debug)
+	handler.SetDiscoveryMode(discovery)
+
+	// The parser is created below but the handler callback may only run once
+	// capture starts, after the local is assigned and the components are
+	// published. Capturing the local avoids a lock on the event hot path.
+	var parser *photon.Parser
+	handler.SetEventCallback(func(eventType, message string, data interface{}) {
 		event := GameEvent{
 			Type:      EventType(eventType),
 			Message:   message,
@@ -128,22 +147,22 @@ func (s *Service) Start() error {
 		}
 
 		// Update peak buffer usage stats before sending
-		if s.parser != nil && s.parser.Stats != nil {
-			s.parser.Stats.UpdateBufferPeak(len(s.eventsChan))
+		if parser != nil && parser.Stats != nil {
+			parser.Stats.UpdateBufferPeak(len(s.eventsChan))
 		}
 
 		s.emitEvent(event)
 	})
 
 	// Load item database (errors are non-fatal)
-	_ = s.loadItemDatabase()
+	_ = s.loadItemDatabase(handler)
 
 	// Load mob database for dungeon tier classification (errors are non-fatal)
-	_ = s.loadMobDatabase()
+	_ = s.loadMobDatabase(handler)
 
 	// Create parser
-	s.parser = photon.NewParser(s.handler)
-	s.parser.Stats.BufferCapacity = cap(s.eventsChan) // Set once at startup
+	parser = photon.NewParser(handler)
+	parser.Stats.BufferCapacity = cap(s.eventsChan) // Set once at startup
 	// Note: Parser debug is not enabled because it uses fmt.Printf which interferes with TUI
 
 	// Server region detector: identifies Americas/Europe/Asia from the Photon
@@ -161,15 +180,15 @@ func (s *Service) Start() error {
 			s.serverChangesDropped.Add(1)
 		}
 	}))
-	s.detector = serverdetect.NewDetector(detectorOpts...)
+	detector := serverdetect.NewDetector(detectorOpts...)
 
 	// Create capture. NewCaptureWithFilter falls back to the default Albion
 	// port set when s.bpfFilter is empty, so WithBPFFilter("") and omitting
 	// the option behave identically.
-	s.capture = capture.NewCaptureWithFilter(s.handlePacket, s.bpfFilter)
+	captureLayer := capture.NewCaptureWithFilter(s.handlePacket, s.bpfFilter)
 
 	// Set online/offline callback
-	s.capture.OnlineCallback = func(online bool) {
+	captureLayer.OnlineCallback = func(online bool) {
 		select {
 		case s.onlineStatusChan <- online:
 		default:
@@ -192,7 +211,7 @@ func (s *Service) Start() error {
 	// failures during Start) as warning events so the user knows some capture
 	// interfaces were skipped. Fatal "no device opened" errors are returned
 	// from Start() instead and handled by the caller.
-	s.capture.DeviceErrorCallback = func(deviceName string, err error) {
+	captureLayer.DeviceErrorCallback = func(deviceName string, err error) {
 		s.emitEvent(GameEvent{
 			Type:      EventTypeWarning,
 			Message:   fmt.Sprintf("Could not capture on %s: %v", deviceName, err),
@@ -200,22 +219,33 @@ func (s *Service) Start() error {
 		})
 	}
 
+	// Publish the components under the lock before any goroutine can observe
+	// them. Frontends may subscribe to Events before Start; accessors take the
+	// read lock and must never see a partially initialized service.
+	s.mu.Lock()
+	s.handler = handler
+	s.parser = parser
+	s.detector = detector
+	s.capture = captureLayer
+	s.mu.Unlock()
+
 	// Start stats updater
 	s.wg.Add(1)
 	go s.statsUpdater()
 
 	// Start capture
 	var err error
-	if s.device != "" {
-		err = s.capture.StartOnDevice(s.device)
-	} else {
-		err = s.capture.Start()
+	switch {
+	case s.captureStarter != nil:
+		err = s.captureStarter()
+	case s.device != "":
+		err = captureLayer.StartOnDevice(s.device)
+	default:
+		err = captureLayer.Start()
 	}
 
 	if err != nil {
-		s.mu.Lock()
-		s.running = false
-		s.mu.Unlock()
+		s.failStart()
 		return fmt.Errorf("failed to start capture: %w", err)
 	}
 
@@ -227,32 +257,62 @@ func (s *Service) Start() error {
 // capture. The detector's onChange callback is NOT wired to serverChangedCh,
 // so CurrentServer() works but ServerChanged() will not emit events.
 func (s *Service) SetDetectorForTest(d *serverdetect.Detector) {
+	s.mu.Lock()
 	s.detector = d
+	s.mu.Unlock()
 }
 
 // Stop stops the service and cleans up resources. It blocks until the
 // statsUpdater goroutine has fully exited, then closes all public channels.
-// Safe to call multiple times (subsequent calls are no-ops).
+// Safe to call multiple times (subsequent calls are no-ops). Stop on a Service
+// that was never started is a no-op and leaves it startable. After a Stop on a
+// running Service (or a failed Start), the Service is terminal; construct a
+// new one to retry.
 func (s *Service) Stop() {
-	s.mu.Lock()
-	if !s.running {
-		s.mu.Unlock()
+	if !s.markStopped(true) {
 		return
 	}
-	s.running = false
-	s.mu.Unlock()
+	s.teardown()
+}
 
+// failStart tears the service down after a failed Start so callers can retry
+// with a fresh Service without leaking the statsUpdater goroutine or leaving
+// public channels open.
+func (s *Service) failStart() {
+	if !s.markStopped(false) {
+		return
+	}
+	s.teardown()
+}
+
+// markStopped performs the single running/stopped transition that makes
+// teardown single-shot. onlyIfRunning preserves Stop's historical no-op
+// behavior for a Service that was never started.
+func (s *Service) markStopped(onlyIfRunning bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || (onlyIfRunning && !s.running) {
+		return false
+	}
+	s.running = false
+	s.stopped = true
+	return true
+}
+
+// teardown releases every resource acquired by Start. Callers must transition
+// through markStopped so exactly one Stop/failStart reaches teardown.
+func (s *Service) teardown() {
 	// Signal stop
 	close(s.stopChan)
 
 	// Stop capture
-	if s.capture != nil {
-		s.capture.Stop()
+	if c := s.currentCapture(); c != nil {
+		c.Stop()
 	}
 
 	// Close parser
-	if s.parser != nil {
-		s.parser.Close()
+	if p := s.currentParser(); p != nil {
+		p.Close()
 	}
 
 	// Wait for statsUpdater to exit before closing channels,
@@ -317,30 +377,61 @@ func aoBinDumpsPaths() []string {
 	}
 }
 
-// loadItemDatabase attempts to load the item database.
-func (s *Service) loadItemDatabase() error {
+// loadItemDatabase attempts to load the item database into h.
+func (s *Service) loadItemDatabase(h *handlers.AlbionHandler) error {
+	if h == nil {
+		return nil
+	}
 	if s.itemDBPath != "" {
-		return s.handler.LoadItemDatabase(s.itemDBPath)
+		return h.LoadItemDatabase(s.itemDBPath)
 	}
 
 	for _, path := range aoBinDumpsPaths() {
 		if _, err := os.Stat(filepath.Join(path, "items.json")); err == nil {
-			return s.handler.LoadItemDatabase(path)
+			return h.LoadItemDatabase(path)
 		}
 	}
 
 	return nil
 }
 
-// loadMobDatabase attempts to load the mob database for dungeon tier classification.
-func (s *Service) loadMobDatabase() error {
+// loadMobDatabase attempts to load the mob database into h for dungeon tier
+// classification.
+func (s *Service) loadMobDatabase(h *handlers.AlbionHandler) error {
+	if h == nil {
+		return nil
+	}
 	for _, path := range aoBinDumpsPaths() {
 		if _, err := os.Stat(filepath.Join(path, "mobs.json")); err == nil {
-			return s.handler.LoadMobDatabase(path)
+			return h.LoadMobDatabase(path)
 		}
 	}
 
 	return nil
+}
+
+func (s *Service) currentHandler() *handlers.AlbionHandler {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.handler
+}
+
+func (s *Service) currentParser() *photon.Parser {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.parser
+}
+
+func (s *Service) currentCapture() *capture.Capture {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.capture
+}
+
+func (s *Service) currentDetector() *serverdetect.Detector {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.detector
 }
 
 // IsRunning returns whether the service is currently running.
@@ -352,99 +443,111 @@ func (s *Service) IsRunning() bool {
 
 // IsOnline returns whether Albion Online traffic is currently being detected.
 func (s *Service) IsOnline() bool {
-	if s.capture == nil {
+	c := s.currentCapture()
+	if c == nil {
 		return false
 	}
-	return s.capture.IsOnline()
+	return c.IsOnline()
 }
 
 // TotalFame returns the cumulative fame gained across all launches.
 func (s *Service) TotalFame() int64 {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalFame()
+	return h.GetTotalFame()
 }
 
 // TotalSilver returns the cumulative silver gained across all launches.
 func (s *Service) TotalSilver() int64 {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalSilver()
+	return h.GetTotalSilver()
 }
 
 // TotalRespec returns the cumulative combat fame credits gained across all launches.
 func (s *Service) TotalRespec() int64 {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalRespec()
+	return h.GetTotalRespec()
 }
 
 // TotalRespecSilver returns the cumulative silver spent on auto-respec across all launches.
 func (s *Service) TotalRespecSilver() int64 {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalRespecSilver()
+	return h.GetTotalRespecSilver()
 }
 
 // TotalKills returns the cumulative number of kills across all launches.
 func (s *Service) TotalKills() int {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalKills()
+	return h.GetTotalKills()
 }
 
 // TotalDeaths returns the cumulative number of deaths across all launches.
 func (s *Service) TotalDeaths() int {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalDeaths()
+	return h.GetTotalDeaths()
 }
 
 // TotalLoot returns the cumulative number of loot items across all launches.
 func (s *Service) TotalLoot() int {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return 0
 	}
-	return s.handler.GetTotalLoot()
+	return h.GetTotalLoot()
 }
 
 // LocalPlayerName returns the auto-detected local player name, or "" if the
 // OpJoin response has not been captured yet.
 func (s *Service) LocalPlayerName() string {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return ""
 	}
-	return s.handler.GetLocalPlayer()
+	return h.GetLocalPlayer()
 }
 
 // CurrentZone returns the current zone identity, or a zero-value ZoneInfo if
 // the ChangeCluster response has not been captured yet.
 func (s *Service) CurrentZone() handlers.ZoneInfo {
-	if s.handler == nil {
+	h := s.currentHandler()
+	if h == nil {
 		return handlers.ZoneInfo{}
 	}
-	return s.handler.GetCurrentZone()
+	return h.GetCurrentZone()
 }
 
 // CurrentServer returns the currently detected Albion server region, or
 // ServerLocationUnknown if no region has been confirmed yet (the detector
 // requires a stable Photon server IP for 5 seconds before promoting).
 func (s *Service) CurrentServer() serverdetect.ServerLocation {
-	if s.detector == nil {
+	d := s.currentDetector()
+	if d == nil {
 		return serverdetect.ServerLocationUnknown
 	}
-	return s.detector.Current().Location
+	return d.Current().Location
 }
 
 // ServerChanged returns a channel that receives an event each time the
 // detected Albion server region transitions (Unknown→region, region→Unknown,
-// or region→region). The channel is closed when the service stops.
+// or region→region). The channel is closed when the service stops or fails to
+// start.
 //
 // Frontends use this to re-resolve per-region persistence directories and
 // reload state for the newly active region.
@@ -479,16 +582,17 @@ func (s *Service) handlePacket(payload []byte, srcIP, dstIP net.IP, srcPort, dst
 
 // ParserStats returns the current parser statistics.
 func (s *Service) ParserStats() *photon.Stats {
-	if s.parser == nil {
+	p := s.currentParser()
+	if p == nil {
 		return nil
 	}
-	return s.parser.Stats
+	return p.Stats
 }
 
 // Handler returns the underlying AlbionHandler for advanced usage.
 // This is useful for discovery mode operations.
 func (s *Service) Handler() *handlers.AlbionHandler {
-	return s.handler
+	return s.currentHandler()
 }
 
 // SetDebug enables or disables debug mode at runtime.
@@ -498,8 +602,8 @@ func (s *Service) SetDebug(debug bool) {
 	s.debug = debug
 	s.mu.Unlock()
 
-	if s.handler != nil {
-		s.handler.SetDebug(debug)
+	if h := s.currentHandler(); h != nil {
+		h.SetDebug(debug)
 	}
 	// Note: We don't propagate to parser because it uses fmt.Printf
 	// which interferes with the TUI. Handler sends events via callback instead.
@@ -510,4 +614,11 @@ func (s *Service) IsDebug() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.debug
+}
+
+// IsDiscovery returns whether discovery mode is enabled.
+func (s *Service) IsDiscovery() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.discovery
 }

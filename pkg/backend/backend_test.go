@@ -1,7 +1,11 @@
 package backend
 
 import (
+	"errors"
 	"net"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -431,6 +435,17 @@ func TestServiceSessionMetricsWithoutHandler(t *testing.T) {
 	}
 }
 
+// TestWithDiscoveryAccessor verifies the backend exposes the discovery mode
+// configured at construction. Manager.New relies on this being authoritative.
+func TestWithDiscoveryAccessor(t *testing.T) {
+	if New().IsDiscovery() {
+		t.Error("default IsDiscovery() = true, want false")
+	}
+	if !New(WithDiscovery(true)).IsDiscovery() {
+		t.Error("WithDiscovery(true) not reflected by IsDiscovery()")
+	}
+}
+
 // TestServiceParserStatsWithoutParser tests parser stats without parser
 func TestServiceParserStatsWithoutParser(t *testing.T) {
 	s := New()
@@ -731,6 +746,149 @@ func newServiceWithStatsUpdater(t *testing.T) *Service {
 	s.wg.Add(1)
 	go s.statsUpdater()
 	return s
+}
+
+// TestServiceStartFailureCleansUp verifies that a capture startup failure does
+// not leak the statsUpdater goroutine or leave public channels open, and that
+// the failed service cannot be started again. This is the contract the GUI
+// retry path relies on: a failed session is discarded and a fresh Service is
+// created for the next attempt.
+func TestServiceStartFailureCleansUp(t *testing.T) {
+	s := New()
+	s.captureStarter = func() error {
+		return errors.New("simulated capture failure")
+	}
+
+	if err := s.Start(); err == nil {
+		t.Fatal("Start() with a failing captureStarter returned nil, want error")
+	}
+	if s.IsRunning() {
+		t.Error("IsRunning() = true after failed Start, want false")
+	}
+
+	select {
+	case _, ok := <-s.Events:
+		if ok {
+			t.Error("Events channel still open after failed Start")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Events channel was not closed after failed Start")
+	}
+	select {
+	case _, ok := <-s.Stats:
+		if ok {
+			t.Error("Stats channel still open after failed Start")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Stats channel was not closed after failed Start")
+	}
+	select {
+	case _, ok := <-s.OnlineStatus:
+		if ok {
+			t.Error("OnlineStatus channel still open after failed Start")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("OnlineStatus channel was not closed after failed Start")
+	}
+	select {
+	case _, ok := <-s.ServerChanged():
+		if ok {
+			t.Error("ServerChanged channel still open after failed Start")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ServerChanged channel was not closed after failed Start")
+	}
+	waited := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("statsUpdater goroutine was not joined after failed Start")
+	}
+
+	// Stop after a failed Start must be a safe no-op.
+	s.Stop()
+
+	// A torn-down service must not be restartable.
+	if err := s.Start(); err == nil {
+		t.Fatal("Start() after failed Start returned nil, want error")
+	}
+	if s.IsRunning() {
+		t.Error("IsRunning() = true after restart attempt, want false")
+	}
+}
+
+// TestServiceAccessorsConcurrentWithStart exercises the pre-start subscription
+// contract: frontends may call the read accessors while Start publishes
+// handler/parser/detector/capture. If the accessors bypass the publication lock
+// (the pre-fix behavior), -race would report the concurrent access; this test
+// guards that regression.
+func TestServiceAccessorsConcurrentWithStart(t *testing.T) {
+	s := New()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	s.captureStarter = func() error {
+		close(entered)
+		<-release
+		return errors.New("simulated capture failure")
+	}
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_ = s.Handler()
+				_ = s.ParserStats()
+				_ = s.IsOnline()
+				_ = s.CurrentServer()
+				_ = s.CurrentZone()
+				_ = s.TotalFame()
+				runtime.Gosched()
+			}
+		}()
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = s.Start()
+	}()
+
+	<-entered
+	close(release)
+	<-done
+	close(stop)
+	wg.Wait()
+}
+
+// TestServiceStopBeforeStartIsNoOp verifies Stop on a never-started Service
+// leaves it startable (onlyIfRunning preserves the historical no-op).
+func TestServiceStopBeforeStartIsNoOp(t *testing.T) {
+	s := New()
+	s.Stop()
+	if s.stopped {
+		t.Error("Stop before Start set stopped")
+	}
+
+	s.captureStarter = func() error { return errors.New("boom") }
+	err := s.Start()
+	if err == nil {
+		t.Fatal("Start after Stop-before-Start returned nil")
+	}
+	if strings.Contains(err.Error(), "already stopped") {
+		t.Errorf("Start was rejected as already stopped: %v", err)
+	}
 }
 
 // TestServiceStopClosesAllChannels verifies that Stop() closes all four
