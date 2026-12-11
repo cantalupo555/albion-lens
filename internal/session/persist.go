@@ -1,6 +1,7 @@
-package main
+package session
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,12 +15,6 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
-// clusterSaveWindow is the minimum interval between two cluster-change saves.
-// It coalesces rapid map transitions (e.g. hopping through several zones) into
-// a single write, matching the reference's 15-minute rate limit. The periodic
-// 5-minute ticker remains as a separate safety net.
-const clusterSaveWindow = 15 * time.Minute
-
 // Names of the three persisted JSON state files plus the server-hint override
 // file. Kept in one place so the resolver, the legacy migration, and any
 // diagnostics reference the same constants.
@@ -30,6 +25,13 @@ const (
 	serverHintFile   = "server-hint.txt"
 )
 
+// warnFn delivers a diagnostic message to the user-visible event log. It
+// has the same func(string, string, ...any) shape as the coordinator and
+// periodic callbacks; the level is "warning" for persistence diagnostics.
+// When nil (tests, pre-TUI init), callers fall back to fmt.Printf so the
+// message is not lost.
+type warnFn func(level, format string, args ...any)
+
 // persistPaths owns the on-disk locations of the persisted state files for the
 // currently active server region, and serializes all save/load/switch
 // operations through a single mutex.
@@ -38,11 +40,6 @@ const (
 // the empty string means the legacy/shared root. When the detected region
 // changes, SwitchRegion flushes the old region to disk, resets in-memory state,
 // and loads the new region — observed as one atomic transition by savers.
-// warnFn delivers a diagnostic message to the user-visible event log. When
-// nil (tests, pre-TUI init), callers fall back to fmt.Printf so the message
-// is not lost.
-type warnFn func(format string, args ...any)
-
 type persistPaths struct {
 	mu      sync.Mutex
 	enabled bool
@@ -58,7 +55,7 @@ type persistPaths struct {
 // fmt.Printf when no callback is set (tests).
 func (p *persistPaths) warnf(format string, args ...any) {
 	if p.warn != nil {
-		p.warn(format, args...)
+		p.warn("warning", format, args...)
 		return
 	}
 	fmt.Printf(format, args...)
@@ -259,7 +256,7 @@ func (p *persistPaths) SwitchRegion(newRegion string, h *handlers.AlbionHandler)
 // Returns ServerLocationUnknown (no override) if the file is absent, empty, or
 // holds an unrecognized value. A read error is treated as "no override" with a
 // warning, since the hint is best-effort.
-func serverHintOverride() serverdetect.ServerLocation {
+func serverHintOverride(warn warnFn) serverdetect.ServerLocation {
 	root, err := storage.DataDir()
 	if err != nil {
 		return serverdetect.ServerLocationUnknown
@@ -267,14 +264,23 @@ func serverHintOverride() serverdetect.ServerLocation {
 	data, err := os.ReadFile(filepath.Join(root, serverHintFile))
 	if err != nil {
 		if !os.IsNotExist(err) {
-			fmt.Printf("Warning: could not read %s: %v\n", serverHintFile, err)
+			if warn != nil {
+				warn("warning", "Warning: could not read %s: %v\n", serverHintFile, err)
+			} else {
+				fmt.Printf("Warning: could not read %s: %v\n", serverHintFile, err)
+			}
 		}
 		return serverdetect.ServerLocationUnknown
 	}
 	loc := parseServerHint(string(data))
 	if loc == serverdetect.ServerLocationUnknown && strings.TrimSpace(string(data)) != "" {
-		fmt.Printf("Warning: unrecognized value %q in %s; expected Americas, Europe, or Asia\n",
-			strings.TrimSpace(string(data)), serverHintFile)
+		if warn != nil {
+			warn("warning", "Warning: unrecognized value %q in %s; expected Americas, Europe, or Asia\n",
+				strings.TrimSpace(string(data)), serverHintFile)
+		} else {
+			fmt.Printf("Warning: unrecognized value %q in %s; expected Americas, Europe, or Asia\n",
+				strings.TrimSpace(string(data)), serverHintFile)
+		}
 	}
 	return loc
 }
@@ -338,4 +344,63 @@ func (r *rateLimiter) Allow(now time.Time) bool {
 		return false
 	}
 	return r.last.CompareAndSwap(last, nowN)
+}
+
+// periodicSave calls save at each interval until ctx is cancelled. Used to
+// bound the data-loss window on crash/kill while a frontend is running. A
+// non-nil error from save is surfaced via notify (or fmt.Printf when nil) so
+// the user learns mid-session that persistence has degraded.
+func periodicSave(ctx context.Context, interval time.Duration, save func() error, notify func(msgType, format string, args ...any)) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := save(); err != nil {
+				if notify != nil {
+					notify("warning", "Warning: periodic save failed: %v\n", err)
+				} else {
+					fmt.Printf("Warning: periodic save failed: %v\n", err)
+				}
+			}
+		}
+	}
+}
+
+// watchServerChanges consumes region transitions from changes and re-points
+// persistence at the newly active region. A transition to a known region
+// triggers SwitchRegion (flush old → reset → migrate → load new); a transition
+// back to Unknown (the detector lost confidence after seeing a different
+// region) is ignored so paths stay on the last known region rather than
+// churning to the shared root. Returns when the service stops and closes the
+// changes channel.
+//
+// notify routes diagnostics to the frontend event log (nil falls back to
+// fmt.Printf for tests). The handler is captured once (it lives for the whole
+// capture session) so the function depends only on its arguments, making it
+// unit-testable without a real Service.
+func watchServerChanges(changes <-chan serverdetect.ChangeEvent, h *handlers.AlbionHandler, paths *persistPaths, notify func(msgType, format string, args ...any)) {
+	for ev := range changes {
+		region := ev.Current.Location
+		if !region.IsKnown() {
+			continue
+		}
+		dir := region.DirName()
+		if h == nil {
+			continue
+		}
+		if err := paths.SwitchRegion(dir, h); err != nil {
+			if notify != nil {
+				notify("warning", "Warning: region switch to %s failed: %v\n", dir, err)
+			} else {
+				fmt.Printf("Warning: region switch to %s failed: %v\n", dir, err)
+			}
+			continue
+		}
+		if notify != nil {
+			notify("info", "Persistence switched to region %s (%s)\n", region, dir)
+		}
+	}
 }
