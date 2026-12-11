@@ -162,6 +162,22 @@ jobs:
         shell: bash
         run: go build ./...
 
+      - name: Provision Npcap runtime DLLs
+        shell: bash
+        run: |
+          # WpdPack is build-only (headers/import libs); pcap-linked test
+          # binaries need wpcap.dll/Packet.dll at load time. Extract the
+          # x64 DLLs from the checksum-pinned official Npcap installer
+          # (no driver install: tests that open live devices skip when
+          # unavailable, and the free installer cannot run unattended).
+          curl -sSL -o "$RUNNER_TEMP/npcap-installer.exe" "https://npcap.com/dist/npcap-1.90.exe"
+          echo "682b57e1c05ef375931975c9d6ded40888f4bfdf9f4b11571e654f962f1199b6  $RUNNER_TEMP/npcap-installer.exe" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/npcap-dlls"
+          7z x -y -o"$RUNNER_TEMP/npcap-extract" "$RUNNER_TEMP/npcap-installer.exe" >/dev/null
+          cp "$RUNNER_TEMP/npcap-extract/wpcap_x64.dll" "$RUNNER_TEMP/npcap-dlls/wpcap.dll"
+          cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
+          echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
+
       - name: Test
         shell: bash
         run: go test ./...
