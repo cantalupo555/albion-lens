@@ -28,6 +28,7 @@ func TestDataDirFallsBackToHome(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	got, err := DataDir()
 	if err != nil {
