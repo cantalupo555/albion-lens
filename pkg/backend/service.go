@@ -43,6 +43,13 @@ type Service struct {
 	stopChan       chan struct{}
 	wg             sync.WaitGroup // Tracks statsUpdater goroutine
 	captureStarter func() error   // Test hook; nil uses the real capture path
+	preCaptureHook func(*handlers.AlbionHandler)
+
+	// lifecycleMu serializes Start and Stop so a Stop issued during Start
+	// blocks until startup resolves instead of tearing down a
+	// half-initialized service. failStart is only called from Start paths
+	// that already hold it and must never lock it.
+	lifecycleMu sync.Mutex
 
 	// serverChangesDropped counts region transitions that could not be forwarded
 	// to serverChangedCh because its buffer was full. Exposed for diagnostics
@@ -105,10 +112,18 @@ func New(opts ...Option) *Service {
 }
 
 // Start initializes and starts the packet capture and event processing.
+// Start is serialized with Stop: a Stop issued while Start is running
+// blocks until startup succeeds or fails, and a concurrent second Start
+// blocks then fails. Callbacks and the pre-capture hook invoked during
+// Start must not call Start or Stop synchronously.
+//
 // Returns an error if capture fails to start. A Service is single-use after a
 // Stop on a running Service or a failed Start; construct a new Service to
 // retry. Stop on a never-started Service is a no-op and leaves it startable.
 func (s *Service) Start() error {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
@@ -227,7 +242,17 @@ func (s *Service) Start() error {
 	s.parser = parser
 	s.detector = detector
 	s.capture = captureLayer
+	// Apply the latest debug setting under the same lock that publishes
+	// the handler: SetDebug calls that landed while Start was preparing
+	// (when currentHandler was still nil) take effect here instead of
+	// leaving the handler with the snapshot taken at Start entry.
+	handler.SetDebug(s.debug)
 	s.mu.Unlock()
+
+	if err := s.invokePreCaptureHook(handler); err != nil {
+		s.failStart()
+		return err
+	}
 
 	// Start stats updater
 	s.wg.Add(1)
@@ -252,6 +277,23 @@ func (s *Service) Start() error {
 	return nil
 }
 
+// invokePreCaptureHook runs the registered pre-capture hook, converting
+// a panic into a Start failure so the service is torn down through the
+// same single-shot path as a capture failure instead of being left
+// running with no goroutines started.
+func (s *Service) invokePreCaptureHook(h *handlers.AlbionHandler) (err error) {
+	if s.preCaptureHook == nil {
+		return nil
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("pre-capture hook panicked: %v", r)
+		}
+	}()
+	s.preCaptureHook(h)
+	return nil
+}
+
 // SetDetectorForTest attaches a pre-configured detector, bypassing Start().
 // Intended only for tests that need a known server region without live packet
 // capture. The detector's onChange callback is NOT wired to serverChangedCh,
@@ -264,11 +306,15 @@ func (s *Service) SetDetectorForTest(d *serverdetect.Detector) {
 
 // Stop stops the service and cleans up resources. It blocks until the
 // statsUpdater goroutine has fully exited, then closes all public channels.
-// Safe to call multiple times (subsequent calls are no-ops). Stop on a Service
+// Safe to call multiple times (subsequent calls are no-ops). If Start is
+// still running, Stop blocks until startup succeeds or fails. Stop on a Service
 // that was never started is a no-op and leaves it startable. After a Stop on a
 // running Service (or a failed Start), the Service is terminal; construct a
 // new one to retry.
 func (s *Service) Stop() {
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+
 	if !s.markStopped(true) {
 		return
 	}
@@ -555,6 +601,13 @@ func (s *Service) ServerChanged() <-chan serverdetect.ChangeEvent {
 	return s.serverChanged
 }
 
+// AddServerChangesDroppedForTest increments the dropped-change counter
+// by n. Intended only for tests that need a known dropped count without
+// driving live region transitions.
+func (s *Service) AddServerChangesDroppedForTest(n int64) {
+	s.serverChangesDropped.Add(n)
+}
+
 // ServerChangesDropped returns the count of region transitions that were
 // discarded because the ServerChanged buffer was full. Non-zero in normal use
 // means the frontend is not draining the channel fast enough.
@@ -599,11 +652,10 @@ func (s *Service) Handler() *handlers.AlbionHandler {
 // This propagates to the handler only (not parser, which uses fmt.Printf).
 func (s *Service) SetDebug(debug bool) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.debug = debug
-	s.mu.Unlock()
-
-	if h := s.currentHandler(); h != nil {
-		h.SetDebug(debug)
+	if s.handler != nil {
+		s.handler.SetDebug(debug)
 	}
 	// Note: We don't propagate to parser because it uses fmt.Printf
 	// which interferes with the TUI. Handler sends events via callback instead.

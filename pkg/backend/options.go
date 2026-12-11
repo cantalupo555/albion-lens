@@ -1,7 +1,10 @@
 // Package backend provides a unified service layer for Albion Online packet capture and event processing.
 package backend
 
-import "github.com/cantalupo555/albion-lens/internal/serverdetect"
+import (
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
+)
 
 // Option configures the Service using functional options pattern
 type Option func(*Service)
@@ -52,6 +55,20 @@ func WithEventBufferSize(size int) Option {
 func WithStatsBufferSize(size int) Option {
 	return func(s *Service) {
 		s.statsBufferSize = size
+	}
+}
+
+// WithPreCaptureHook registers a hook that Start invokes after the
+// handler and the other components are published, but before the stats
+// goroutine and packet capture start. The hook runs synchronously on
+// the Start goroutine while Start holds the service lifecycle lock: it
+// must not call Start or Stop synchronously, and a slow hook delays
+// capture startup.
+// Frontends use it to load persisted state into the fresh handler and
+// wire handler callbacks before any packet can be processed.
+func WithPreCaptureHook(hook func(*handlers.AlbionHandler)) Option {
+	return func(s *Service) {
+		s.preCaptureHook = hook
 	}
 }
 

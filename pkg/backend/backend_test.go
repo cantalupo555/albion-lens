@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -854,6 +856,13 @@ func TestServiceAccessorsConcurrentWithStart(t *testing.T) {
 				_ = s.CurrentServer()
 				_ = s.CurrentZone()
 				_ = s.TotalFame()
+				_ = s.TotalSilver()
+				_ = s.TotalKills()
+				_ = s.TotalDeaths()
+				_ = s.TotalLoot()
+				_ = s.TotalRespec()
+				_ = s.TotalRespecSilver()
+				_ = s.LocalPlayerName()
 				runtime.Gosched()
 			}
 		}()
@@ -956,5 +965,225 @@ func TestServiceStopNoPanicOnRapidTeardown(t *testing.T) {
 		}
 
 		s.Stop()
+	}
+}
+
+// TestServiceStopWaitsForStart verifies Stop serializes with an in-progress
+// Start. Without this, a Stop during startup tears down a half-initialized
+// service (closing channels before capture launches) and Start then runs
+// goroutines on closed channels.
+func TestServiceStopWaitsForStart(t *testing.T) {
+	s := New()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	doRelease := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	defer doRelease()
+	s.captureStarter = func() error {
+		close(entered)
+		<-release
+		return errors.New("capture failed")
+	}
+
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- s.Start()
+	}()
+
+	<-entered
+
+	stopDone := make(chan struct{})
+	stopAttempted := make(chan struct{})
+	go func() {
+		close(stopAttempted)
+		s.Stop()
+		close(stopDone)
+	}()
+	<-stopAttempted
+
+	select {
+	case <-stopDone:
+		t.Fatal("Stop returned while Start was still running")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	doRelease()
+
+	if err := <-startDone; err == nil {
+		t.Fatal("Start returned nil, want the injected capture failure")
+	}
+
+	select {
+	case <-stopDone:
+	case <-time.After(time.Second):
+		t.Fatal("Stop did not return after Start finished")
+	}
+
+	select {
+	case _, ok := <-s.Events:
+		if ok {
+			t.Fatal("Events channel still open after stopped Start")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Events channel was not closed after stopped Start")
+	}
+}
+
+// TestServicePreCaptureHookRunsBeforeCapture verifies the pre-capture hook
+// fires after publish (the handler it receives is the published one) and
+// strictly before capture starts, exactly once.
+func TestServicePreCaptureHookRunsBeforeCapture(t *testing.T) {
+	var order []string
+	var hookHandler *handlers.AlbionHandler
+	s := New(WithPreCaptureHook(func(h *handlers.AlbionHandler) {
+		hookHandler = h
+		order = append(order, "hook")
+	}))
+	s.captureStarter = func() error {
+		order = append(order, "capture")
+		return nil
+	}
+
+	if err := s.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer s.Stop()
+
+	if len(order) != 2 || order[0] != "hook" || order[1] != "capture" {
+		t.Errorf("invocation order = %v, want [hook capture]", order)
+	}
+	if hookHandler == nil || s.Handler() != hookHandler {
+		t.Error("hook handler is not the published Handler()")
+	}
+}
+
+// TestServicePreCaptureHookPanicFailsStart verifies a panicking pre-capture
+// hook fails Start through the normal teardown path instead of leaving the
+// service running with no goroutines started.
+func TestServicePreCaptureHookPanicFailsStart(t *testing.T) {
+	s := New(WithPreCaptureHook(func(*handlers.AlbionHandler) {
+		panic("boom")
+	}))
+
+	err := s.Start()
+	if err == nil || !strings.Contains(err.Error(), "pre-capture hook panicked") || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("Start error = %v, want pre-capture hook panic failure", err)
+	}
+	if s.IsRunning() {
+		t.Error("IsRunning() = true after hook panic, want false")
+	}
+	select {
+	case _, ok := <-s.Events:
+		if ok {
+			t.Error("Events channel still open after hook panic")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Events channel was not closed after hook panic")
+	}
+	if err := s.Start(); err == nil || !strings.Contains(err.Error(), "already stopped") {
+		t.Errorf("second Start error = %v, want already-stopped", err)
+	}
+}
+
+// TestServiceSetDebugAfterPublishPropagates verifies SetDebug on an already
+// running service reaches the published handler immediately (observable as
+// the handler debug event), and SetDebug(false) stops it again.
+func TestServiceSetDebugAfterPublishPropagates(t *testing.T) {
+	s := New()
+	s.captureStarter = func() error { return nil }
+	if err := s.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer s.Stop()
+
+	s.SetDebug(true)
+	if !s.IsDebug() {
+		t.Fatal("IsDebug() = false after SetDebug(true)")
+	}
+	h := s.Handler()
+	if h == nil {
+		t.Fatal("Handler() = nil after Start")
+	}
+
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{2: "Tester"})
+	select {
+	case ev := <-s.Events:
+		if string(ev.Type) != "debug" || !strings.Contains(ev.Message, "local player detected") {
+			t.Errorf("event = %#v, want the handler debug event", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("post-start SetDebug did not reach the handler (no debug event)")
+	}
+
+	s.SetDebug(false)
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{2: "Tester"})
+	select {
+	case ev := <-s.Events:
+		if string(ev.Type) == "debug" {
+			t.Errorf("unexpected debug event after SetDebug(false): %#v", ev)
+		}
+	default:
+	}
+}
+
+// TestServiceConcurrentSecondStartBlocksThenFails verifies the documented
+// lifecycleMu contract: a second Start issued while the first is still
+// running blocks until startup resolves, then fails instead of racing or
+// succeeding alongside it.
+func TestServiceConcurrentSecondStartBlocksThenFails(t *testing.T) {
+	s := New()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	doRelease := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	defer doRelease()
+	s.captureStarter = func() error {
+		close(entered)
+		<-release
+		return errors.New("capture failed")
+	}
+
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- s.Start()
+	}()
+	<-entered
+
+	secondAttempted := make(chan struct{})
+	secondDone := make(chan error, 1)
+	go func() {
+		close(secondAttempted)
+		secondDone <- s.Start()
+	}()
+	<-secondAttempted
+
+	select {
+	case err := <-secondDone:
+		t.Fatalf("second Start returned (%v) while first Start was running", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	doRelease()
+
+	if err := <-firstDone; err == nil {
+		t.Fatal("first Start returned nil, want the injected capture failure")
+	}
+	select {
+	case err := <-secondDone:
+		if err == nil || !strings.Contains(err.Error(), "already stopped") {
+			t.Fatalf("second Start error = %v, want already-stopped after the first Start failed", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("second Start did not return after the first Start finished")
 	}
 }
