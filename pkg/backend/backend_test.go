@@ -1005,6 +1005,7 @@ func TestServiceStopWaitsForStart(t *testing.T) {
 		close(stopDone)
 	}()
 	<-stopAttempted
+	waitForMutexBlock(t, "(*Service).Stop")
 
 	select {
 	case <-stopDone:
@@ -1040,9 +1041,14 @@ func TestServiceStopWaitsForStart(t *testing.T) {
 func TestServicePreCaptureHookRunsBeforeCapture(t *testing.T) {
 	var order []string
 	var hookHandler *handlers.AlbionHandler
-	s := New(WithPreCaptureHook(func(h *handlers.AlbionHandler) {
+	var s *Service
+	s = New(WithPreCaptureHook(func(h *handlers.AlbionHandler) {
 		hookHandler = h
-		order = append(order, "hook")
+		if s.Handler() != h {
+			order = append(order, "hook-before-publish")
+		} else {
+			order = append(order, "hook")
+		}
 	}))
 	s.captureStarter = func() error {
 		order = append(order, "capture")
@@ -1166,6 +1172,7 @@ func TestServiceConcurrentSecondStartBlocksThenFails(t *testing.T) {
 		secondDone <- s.Start()
 	}()
 	<-secondAttempted
+	waitForMutexBlock(t, "(*Service).Start")
 
 	select {
 	case err := <-secondDone:
@@ -1186,4 +1193,29 @@ func TestServiceConcurrentSecondStartBlocksThenFails(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("second Start did not return after the first Start finished")
 	}
+}
+
+// waitForMutexBlock polls the goroutine dump until a goroutine running fnName
+// is observed blocked acquiring a mutex in the same goroutine block. It
+// synchronizes negative assertions on the actor goroutine having actually
+// attempted the call, instead of hoping it was scheduled inside a
+// wall-clock window.
+func waitForMutexBlock(t *testing.T, fnName string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	buf := make([]byte, 1<<20)
+	for time.Now().Before(deadline) {
+		n := runtime.Stack(buf, true)
+		if n == len(buf) {
+			buf = make([]byte, len(buf)*2)
+			continue
+		}
+		for _, block := range strings.Split(string(buf[:n]), "\n\ngoroutine ") {
+			if strings.Contains(block, fnName) && strings.Contains(block, "sync.(*Mutex).Lock") {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("goroutine blocked on mutex in %s not observed", fnName)
 }

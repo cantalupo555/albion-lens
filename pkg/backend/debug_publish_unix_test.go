@@ -14,20 +14,20 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
-// TestServiceSetDebugDuringStartAppliesAtPublish verifies a SetDebug call
-// made while Start is still preparing (item database load, handler not yet
-// published) is applied to the handler at publish time instead of being
-// lost to the snapshot taken at Start entry. The load is blocked
-// deterministically on a FIFO: LoadFromFile's open unblocks only when the
-// test writer opens the other end, by which point SetDebug has landed.
-func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
+// runDebugPublishScenario blocks Start inside the item database load on a
+// FIFO, calls SetDebug(during) while the handler is still unpublished, then
+// releases the load. It reports whether the published handler ended up in
+// debug mode (observed via its Join debug event).
+func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
+	t.Helper()
+
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "items.json")
 	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
 		t.Skipf("Mkfifo unavailable: %v", err)
 	}
 
-	s := New(WithItemDatabasePath(dir))
+	s := New(WithItemDatabasePath(dir), WithDebug(initial))
 	s.captureStarter = func() error { return nil }
 
 	opened := make(chan struct{})
@@ -53,7 +53,7 @@ func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Start never opened the item database FIFO")
 	}
-	s.SetDebug(true)
+	s.SetDebug(during)
 	close(release)
 
 	if err := <-startDone; err != nil {
@@ -61,8 +61,8 @@ func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
 	}
 	defer s.Stop()
 
-	if !s.IsDebug() {
-		t.Fatal("IsDebug() = false, want true after SetDebug during Start")
+	if got := s.IsDebug(); got != during {
+		t.Fatalf("IsDebug() = %v, want %v after SetDebug during Start", got, during)
 	}
 
 	h := s.Handler()
@@ -71,15 +71,30 @@ func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
 	}
 	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{2: "Tester"})
 
-	deadline := time.After(2 * time.Second)
-	for {
-		select {
-		case ev := <-s.Events:
-			if string(ev.Type) == "debug" && strings.Contains(ev.Message, "local player detected") {
-				return
-			}
-		case <-deadline:
+	select {
+	case ev := <-s.Events:
+		return string(ev.Type) == "debug" && strings.Contains(ev.Message, "local player detected")
+	default:
+		return false
+	}
+}
+
+// TestServiceSetDebugDuringStartAppliesAtPublish verifies a SetDebug call
+// made while Start is still preparing (item database load, handler not yet
+// published) is applied to the handler at publish time instead of being
+// lost to the snapshot taken at Start entry, in both directions. The load
+// is blocked deterministically on a FIFO: LoadFromFile's open unblocks only
+// when the test writer opens the other end, by which point SetDebug has
+// landed.
+func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
+	t.Run("false snapshot turned true during load reaches handler", func(t *testing.T) {
+		if !runDebugPublishScenario(t, false, true) {
 			t.Fatal("handler debug event missing: SetDebug during Start did not reach the handler at publish")
 		}
-	}
+	})
+	t.Run("true snapshot turned false during load clears handler", func(t *testing.T) {
+		if runDebugPublishScenario(t, true, false) {
+			t.Fatal("unexpected debug event after SetDebug(false) during Start")
+		}
+	})
 }
