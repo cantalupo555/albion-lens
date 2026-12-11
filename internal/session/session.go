@@ -28,8 +28,11 @@ const (
 // Options configures a Manager.
 type Options struct {
 	// BackendOptions are forwarded to backend.New. Do not pass
-	// backend.WithDiscovery here: Discovery below is authoritative and New
-	// applies it after these options.
+	// backend.WithDiscovery or backend.WithPreCaptureHook here:
+	// Discovery below is authoritative and New applies it after these
+	// options, and the Manager's own pre-capture hook (persistence load
+	// and cluster-callback wiring) likewise replaces any hook passed
+	// here.
 	BackendOptions []backend.Option
 	// Discovery enables both backend event tracking and discovered-event
 	// export. It is the single source of truth for discovery mode.
@@ -101,8 +104,12 @@ func New(opts Options) *Manager {
 	opts.BackendOptions = append([]backend.Option(nil), opts.BackendOptions...)
 	opts.BackendOptions = append(opts.BackendOptions, backend.WithDiscovery(opts.Discovery))
 
-	svc := backend.New(opts.BackendOptions...)
-	m := &Manager{
+	var m *Manager
+	svc := backend.New(append(opts.BackendOptions, backend.WithPreCaptureHook(func(h *handlers.AlbionHandler) {
+		// m is assigned below, before Start can ever invoke the hook.
+		m.onPreCapture(h)
+	}))...)
+	m = &Manager{
 		opts:         opts,
 		svc:          svc,
 		startService: svc.Start,
@@ -134,19 +141,27 @@ func (m *Manager) Start() error {
 		m.markFailed()
 		return errors.New("session: backend is not initialized")
 	}
+	// Resolve persistence and create the cluster coordinator before
+	// capture starts: the backend pre-capture hook (onPreCapture) loads
+	// persisted state into the fresh handler and registers the cluster
+	// callback from inside backend Start, before any packet is
+	// processed, so no early event is overwritten by the load.
+	hint, paths := m.resolvePersistence()
+	coordinator := m.newClusterCoordinator(svc, paths)
+	m.mu.Lock()
+	m.paths = paths
+	m.coordinator = coordinator
+	m.mu.Unlock()
+
 	if err := m.startService(); err != nil {
 		m.markFailed()
 		return fmt.Errorf("session: start capture: %w", err)
 	}
 
-	hint, paths := m.setupPersistence(svc)
 	m.startRegionWatcher(svc, hint, paths)
-	saveCancel := m.startPeriodicSave(svc, paths)
-	coordinator := m.startClusterSaves(svc, paths)
+	saveCancel := m.startPeriodicSave(svc, paths, regionWatcherEnabled(hint, paths, svc.Handler()))
 
 	m.mu.Lock()
-	m.paths = paths
-	m.coordinator = coordinator
 	m.saveCancel = saveCancel
 	m.mu.Unlock()
 
@@ -158,12 +173,19 @@ func (m *Manager) markFailed() {
 	m.mu.Lock()
 	m.running = false
 	m.stopped = true
+	coordinator := m.coordinator
+	m.paths = nil
+	m.coordinator = nil
 	m.mu.Unlock()
+	if coordinator != nil {
+		coordinator.Drain()
+	}
 }
 
-// setupPersistence resolves the server hint, loads persisted state, and returns
-// the paths used by the watcher and save loops.
-func (m *Manager) setupPersistence(svc *backend.Service) (serverdetect.ServerLocation, *persistPaths) {
+// resolvePersistence resolves the server hint and the persistence paths.
+// Loading the persisted state itself happens in onPreCapture, from inside
+// backend Start.
+func (m *Manager) resolvePersistence() (serverdetect.ServerLocation, *persistPaths) {
 	hint := serverHintOverride(m.notifyf)
 	if hint.IsKnown() {
 		m.notifyf("info", "Server hint active: persistence pinned to %s; IP detection disabled.", hint)
@@ -174,27 +196,50 @@ func (m *Manager) setupPersistence(svc *backend.Service) (serverdetect.ServerLoc
 		m.warnf("Warning: persistence disabled, could not resolve data directory: %v", paths.InitError())
 	}
 
-	// Load-on-startup. The handler is created by backend.Service.Start
-	// (invoked by Manager.Start), so this must run after that call returns. A
-	// missing file is the first-run case (handled as empty state inside Load);
-	// a corrupt file leaves the in-memory state unchanged.
-	if h := svc.Handler(); h != nil {
-		if err := paths.Load(h); err != nil {
-			m.warnf("Warning: could not load persisted state: %v", err)
-		}
-	}
-
 	return hint, paths
+}
+
+// onPreCapture runs inside backend Start after the handler is published
+// and before capture starts (see backend.WithPreCaptureHook). It loads
+// persisted state into the fresh handler and registers the cluster-change
+// callback, so no packet processed after capture starts can be
+// overwritten by the load or miss the callback. Start stores paths and
+// the coordinator under mu before invoking startService, and the hook
+// runs synchronously on the Start goroutine under both lifecycleMu
+// locks. A missing
+// file is the first-run case (handled as empty state inside Load); a
+// corrupt file leaves the in-memory state unchanged.
+func (m *Manager) onPreCapture(h *handlers.AlbionHandler) {
+	if h == nil {
+		return
+	}
+	m.mu.RLock()
+	paths := m.paths
+	coordinator := m.coordinator
+	m.mu.RUnlock()
+	if paths == nil {
+		return
+	}
+	if err := paths.Load(h); err != nil {
+		m.warnf("Warning: could not load persisted state: %v", err)
+	}
+	if coordinator != nil {
+		h.SetClusterChangeCallback(coordinator.Trigger)
+	}
+}
+
+// regionWatcherEnabled reports whether Start launches the region watcher
+// goroutine. startPeriodicSave shares this predicate to gate the
+// dropped-change warning on the watcher actually running.
+func regionWatcherEnabled(hint serverdetect.ServerLocation, paths *persistPaths, h *handlers.AlbionHandler) bool {
+	return hint == serverdetect.ServerLocationUnknown && paths.Enabled() && h != nil
 }
 
 // startRegionWatcher starts the region-transition watcher when no hint pins
 // the region and persistence is enabled.
 func (m *Manager) startRegionWatcher(svc *backend.Service, hint serverdetect.ServerLocation, paths *persistPaths) {
-	if hint != serverdetect.ServerLocationUnknown || !paths.Enabled() {
-		return
-	}
 	h := svc.Handler()
-	if h == nil {
+	if !regionWatcherEnabled(hint, paths, h) {
 		return
 	}
 
@@ -211,13 +256,17 @@ func (m *Manager) startRegionWatcher(svc *backend.Service, hint serverdetect.Ser
 // startPeriodicSave starts the periodic flush and returns its cancel function.
 // The dropped-region warning stays here so the saveState helper remains a pure
 // error return.
-func (m *Manager) startPeriodicSave(svc *backend.Service, paths *persistPaths) context.CancelFunc {
+func (m *Manager) startPeriodicSave(svc *backend.Service, paths *persistPaths, watcherActive bool) context.CancelFunc {
 	saveCtx, saveCancel := context.WithCancel(context.Background())
 	m.saveWg.Add(1)
 	go func() {
 		defer m.saveWg.Done()
+		var lastDropped int64
 		periodicSave(saveCtx, m.opts.SaveInterval, func() error {
-			if dropped := svc.ServerChangesDropped(); dropped > 0 {
+			dropped := svc.ServerChangesDropped()
+			var warn bool
+			lastDropped, warn = shouldWarnDropped(lastDropped, dropped, watcherActive)
+			if warn {
 				m.warnf("Warning: %d server-region change(s) dropped; persistence may not have switched to the correct region.", dropped)
 			}
 			return m.saveState(svc, paths)
@@ -226,16 +275,23 @@ func (m *Manager) startPeriodicSave(svc *backend.Service, paths *persistPaths) c
 	return saveCancel
 }
 
-// startClusterSaves wires the rate-limited cluster-change save into the
-// handler.
-func (m *Manager) startClusterSaves(svc *backend.Service, paths *persistPaths) *clusterSaveCoordinator {
-	coordinator := newClusterSaveCoordinator(m.opts.ClusterSaveWindow, func() error {
+// shouldWarnDropped gates the dropped-region warning: the backend counter
+// is monotonic, so warn only when it increased since the last warning,
+// and only while the region watcher is running (where drops are
+// unexpected). It returns the count to remember for the next tick.
+func shouldWarnDropped(last, dropped int64, watcherActive bool) (int64, bool) {
+	if !watcherActive || dropped <= last {
+		return last, false
+	}
+	return dropped, true
+}
+
+// newClusterCoordinator builds the cluster-save coordinator. The handler
+// callback is registered in onPreCapture, before capture starts.
+func (m *Manager) newClusterCoordinator(svc *backend.Service, paths *persistPaths) *clusterSaveCoordinator {
+	return newClusterSaveCoordinator(m.opts.ClusterSaveWindow, func() error {
 		return m.saveState(svc, paths)
 	}, m.notifyf)
-	if h := svc.Handler(); h != nil {
-		h.SetClusterChangeCallback(coordinator.Trigger)
-	}
-	return coordinator
 }
 
 // saveState writes the handler's persisted surfaces. It returns the error and

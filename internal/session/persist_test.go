@@ -334,6 +334,32 @@ func TestServerHintOverrideFromFile(t *testing.T) {
 	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "warning: ") || !strings.Contains(warnings[0], "could not read") {
 		t.Errorf("read-error warnings = %#v, want one could-not-read warning", warnings)
 	}
+
+	// A missing hint file (first run) and an empty hint file must stay
+	// silent: no warning through the callback.
+	if err := os.RemoveAll(hintPath); err != nil {
+		t.Fatal(err)
+	}
+	warnings = nil
+	if got := serverHintOverride(func(level string, format string, args ...any) {
+		warnings = append(warnings, level+": "+fmt.Sprintf(format, args...))
+	}); got != serverdetect.ServerLocationUnknown {
+		t.Errorf("missing hint = %v, want Unknown", got)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %#v, want none for a missing hint file", warnings)
+	}
+	if err := os.WriteFile(hintPath, []byte("  \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := serverHintOverride(func(level string, format string, args ...any) {
+		warnings = append(warnings, level+": "+fmt.Sprintf(format, args...))
+	}); got != serverdetect.ServerLocationUnknown {
+		t.Errorf("empty hint = %v, want Unknown", got)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %#v, want none for an empty hint file", warnings)
+	}
 }
 
 // TestWatchServerChangesNotifiesRegionSwitch verifies the success diagnostic
@@ -357,8 +383,48 @@ func TestWatchServerChangesNotifiesRegionSwitch(t *testing.T) {
 	close(changes)
 	<-done
 
-	if len(notes) != 1 || !strings.Contains(notes[0], "Persistence switched to region") {
-		t.Errorf("notes = %#v, want one region-switch info message", notes)
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "info: ") || !strings.Contains(notes[0], "Persistence switched to region") || !strings.Contains(notes[0], "America") || !strings.Contains(notes[0], "UserData-AMERICA") {
+		t.Errorf("notes = %#v, want one region-switch info message naming region and dir", notes)
+	}
+}
+
+// TestWatchServerChangesWarnsOnSwitchFailure verifies a failed region
+// switch warns (and does not claim success) and leaves the active region
+// unchanged. The switch is made to fail by replacing the data directory
+// with a regular file, so the flush inside SwitchRegion cannot write.
+func TestWatchServerChangesWarnsOnSwitchFailure(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	h := handlers.NewAlbionHandler()
+	paths := newPersistPaths("", nil)
+
+	dir := filepath.Join(root, "albion-lens")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("block"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var notes []string
+	changes := make(chan serverdetect.ChangeEvent, 1)
+	done := make(chan struct{})
+	go func() {
+		watchServerChanges(changes, h, paths, func(level, format string, args ...any) {
+			notes = append(notes, level+": "+fmt.Sprintf(format, args...))
+		})
+		close(done)
+	}()
+
+	changes <- serverdetect.ChangeEvent{Current: serverdetect.MatchByIPString("5.188.125.1")}
+	close(changes)
+	<-done
+
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "warning: ") || !strings.Contains(notes[0], "region switch to UserData-AMERICA failed") {
+		t.Errorf("notes = %#v, want one switch-failure warning and no success info", notes)
+	}
+	if got := paths.Region(); got != "" {
+		t.Errorf("region after failed switch = %q, want unchanged legacy root", got)
 	}
 }
 
@@ -439,6 +505,8 @@ func TestWatchServerChangesSwitchesOnKnownRegion(t *testing.T) {
 	changes <- serverdetect.ChangeEvent{Current: serverdetect.Unknown()}
 	// Known region: paths must switch.
 	changes <- serverdetect.ChangeEvent{Current: serverdetect.MatchByIPString("5.188.125.1")}
+	// Unknown after a known switch must be ignored, not fall back to legacy.
+	changes <- serverdetect.ChangeEvent{Current: serverdetect.Unknown()}
 	close(changes)
 
 	select {

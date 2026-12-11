@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +131,16 @@ func TestManagerNewAppliesDiscovery(t *testing.T) {
 	if !conflicting.Service().IsDiscovery() {
 		t.Error("Options.Discovery did not override backend.WithDiscovery(false)")
 	}
+
+	// Discovery=false must likewise win over a conflicting true option:
+	// otherwise tracking runs while export always refuses.
+	conflictingFalse := New(Options{
+		Discovery:      false,
+		BackendOptions: []backend.Option{backend.WithDiscovery(true)},
+	})
+	if conflictingFalse.Service().IsDiscovery() {
+		t.Error("Options.Discovery=false did not override backend.WithDiscovery(true)")
+	}
 }
 
 // TestManagerDefaultIntervals guards the zero-value defaults that would make
@@ -140,6 +152,26 @@ func TestManagerDefaultIntervals(t *testing.T) {
 	}
 	if m.opts.ClusterSaveWindow != 15*time.Minute {
 		t.Errorf("ClusterSaveWindow = %v, want 15m", m.opts.ClusterSaveWindow)
+	}
+
+	// Zero and negative values fall back to the defaults.
+	for _, d := range []time.Duration{0, -time.Minute} {
+		m := New(Options{SaveInterval: d, ClusterSaveWindow: d})
+		if m.opts.SaveInterval != 5*time.Minute {
+			t.Errorf("SaveInterval for %v = %v, want 5m default", d, m.opts.SaveInterval)
+		}
+		if m.opts.ClusterSaveWindow != 15*time.Minute {
+			t.Errorf("ClusterSaveWindow for %v = %v, want 15m default", d, m.opts.ClusterSaveWindow)
+		}
+	}
+
+	// Positive custom values are preserved.
+	custom := New(Options{SaveInterval: time.Minute, ClusterSaveWindow: 2 * time.Minute})
+	if custom.opts.SaveInterval != time.Minute {
+		t.Errorf("custom SaveInterval = %v, want 1m", custom.opts.SaveInterval)
+	}
+	if custom.opts.ClusterSaveWindow != 2*time.Minute {
+		t.Errorf("custom ClusterSaveWindow = %v, want 2m", custom.opts.ClusterSaveWindow)
 	}
 }
 
@@ -164,6 +196,9 @@ func TestManagerStopFinalSave(t *testing.T) {
 	if err := m.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	liveHandler := m.Service().Handler()
+	liveHandler.SetEventCallback(nil) // capture failed and channels closed; seeding must not emit
+	seedFame(t, liveHandler, 7)
 	files := []string{dungeonRunsFile, sessionStatsFile, killDeathLogFile}
 	m.beforeBackendStopHook = func() {
 		for _, name := range files {
@@ -180,6 +215,16 @@ func TestManagerStopFinalSave(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("final save did not write %s: %v", name, err)
 		}
+	}
+
+	// The saved content must come from the live handler, not a fresh one:
+	// reload and check the seeded fame round-trips.
+	fresh := handlers.NewAlbionHandler()
+	if err := m.paths.Load(fresh); err != nil {
+		t.Fatalf("reload final save: %v", err)
+	}
+	if got := fresh.GetTotalFame(); got != 7 {
+		t.Errorf("saved total fame = %d, want seeded 7 (final save must persist the live handler)", got)
 	}
 }
 
@@ -447,7 +492,11 @@ func TestExportDiscoveredEventsError(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	if _, err := exportDiscoveredEvents(h, blocker, time.Now()); err == nil {
+	path, err := exportDiscoveredEvents(h, blocker, time.Now())
+	if path != "" {
+		t.Errorf("exportDiscoveredEvents path = %q, want empty on error", path)
+	}
+	if err == nil {
 		t.Fatal("exportDiscoveredEvents into a file path returned nil error")
 	}
 }
@@ -487,12 +536,15 @@ func TestPeriodicSaveContinuesAfterError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var calls atomic.Int32
 
+	var notes []string
 	done := make(chan struct{})
 	go func() {
 		periodicSave(ctx, 10*time.Millisecond, func() error {
 			calls.Add(1)
 			return errors.New("boom")
-		}, nil)
+		}, func(level, format string, args ...any) {
+			notes = append(notes, level+": "+fmt.Sprintf(format, args...))
+		})
 		close(done)
 	}()
 
@@ -502,6 +554,16 @@ func TestPeriodicSaveContinuesAfterError(t *testing.T) {
 
 	if calls.Load() < 2 {
 		t.Errorf("expected periodic save to keep firing after errors, got %d calls", calls.Load())
+	}
+	found := false
+	for _, note := range notes {
+		if strings.HasPrefix(note, "warning: ") && strings.Contains(note, "periodic save failed") && strings.Contains(note, "boom") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("periodic-save failure was not forwarded at warning level; notes=%v", notes)
 	}
 }
 
@@ -525,6 +587,13 @@ func TestManagerStartFailureMarksStopped(t *testing.T) {
 	if !stopped {
 		t.Error("manager not stopped after failed Start")
 	}
+	m.mu.RLock()
+	pathsCleared := m.paths == nil
+	coordinatorCleared := m.coordinator == nil
+	m.mu.RUnlock()
+	if !pathsCleared || !coordinatorCleared {
+		t.Error("paths/coordinator not cleared after failed Start")
+	}
 	if err := m.Start(); err == nil {
 		t.Error("Start after failed Start returned nil, want already-stopped error")
 	}
@@ -541,14 +610,22 @@ func TestManagerStopDrainsClusterSave(t *testing.T) {
 
 	started := make(chan struct{})
 	release := make(chan struct{})
+	var completed atomic.Int32
 	blocking := newClusterSaveCoordinator(time.Hour, func() error {
 		close(started)
 		<-release
+		completed.Add(1)
 		return nil
 	}, nil)
 	m.mu.Lock()
 	m.coordinator = blocking
 	m.mu.Unlock()
+
+	m.beforeBackendStopHook = func() {
+		if got := completed.Load(); got != 1 {
+			t.Errorf("in-flight cluster save completed = %d at final save, want 1 (Drain must run before saveState)", got)
+		}
+	}
 
 	blocking.Trigger()
 	<-started
@@ -580,7 +657,8 @@ func TestManagerClusterChangeCallbackSaves(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", root)
 
 	m := New(Options{
-		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+		ClusterSaveWindow: time.Hour,
+		BackendOptions:    []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
 	})
 	m.startService = func() error {
 		_ = m.Service().Start()
@@ -598,23 +676,56 @@ func TestManagerClusterChangeCallbackSaves(t *testing.T) {
 	// exercises only the cluster callback wiring.
 	h.SetEventCallback(nil)
 
-	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "4000"})
-
-	path := filepath.Join(root, "albion-lens", sessionStatsFile)
-	deadline := time.Now().Add(time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("cluster-change callback did not save session stats")
-		}
-		time.Sleep(5 * time.Millisecond)
+	coord := m.coordinator
+	if coord == nil {
+		t.Fatal("coordinator is nil after Start")
 	}
+	var saves atomic.Int32
+	origSave := coord.save
+	coord.save = func() error {
+		saves.Add(1)
+		return origSave()
+	}
+	now := time.Unix(1_000_000, 0)
+	coord.now = func() time.Time { return now }
+
+	fireClusterChange := func(index string) {
+		h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: index})
+	}
+	waitSaves := func(want int32) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for saves.Load() < want && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if got := saves.Load(); got < want {
+			t.Fatalf("cluster-change saves = %d, want at least %d", got, want)
+		}
+	}
+
+	// First change saves through the coordinator.
+	fireClusterChange("4000")
+	waitSaves(1)
+
+	// A second change inside the window is coalesced, even though it is
+	// past SaveInterval (5m default): the cluster window, not the save
+	// interval, gates cluster saves.
+	now = now.Add(10 * time.Minute)
+	fireClusterChange("4001")
+	time.Sleep(50 * time.Millisecond)
+	if got := saves.Load(); got != 1 {
+		t.Fatalf("cluster-change saves in window = %d, want 1 coalesced", got)
+	}
+
+	// After the window, the next change saves again.
+	now = now.Add(time.Hour)
+	fireClusterChange("4002")
+	waitSaves(2)
+
 	m.Stop()
 }
 
-// TestManagerLoadsPersistedStateOnStart verifies setupPersistence loads the
+// TestManagerLoadsPersistedStateOnStart verifies the pre-capture hook loads the
 // persisted stats into the handler before the session becomes active.
 func TestManagerLoadsPersistedStateOnStart(t *testing.T) {
 	root := t.TempDir()
@@ -622,12 +733,23 @@ func TestManagerLoadsPersistedStateOnStart(t *testing.T) {
 
 	seed := handlers.NewAlbionHandler()
 	seedFame(t, seed, 1234)
-	path := filepath.Join(root, "albion-lens", sessionStatsFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
+	entered := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	seed.EnterDungeon(entered)
+	seed.ExitDungeon(entered.Add(10 * time.Minute))
+
+	paths := newPersistPaths("", nil)
+	if err := paths.Save(seed); err != nil {
+		t.Fatalf("seeded save: %v", err)
 	}
-	if err := seed.SaveTotalStats(path); err != nil {
-		t.Fatalf("SaveTotalStats: %v", err)
+	kdPath := filepath.Join(root, "albion-lens", killDeathLogFile)
+	kdData, err := json.Marshal([]handlers.KillDeathLogEntry{{
+		Type: handlers.KillTypeKill, Timestamp: entered, Victim: "Victim", Killer: "Killer",
+	}})
+	if err != nil {
+		t.Fatalf("marshal kill/death seed: %v", err)
+	}
+	if err := os.WriteFile(kdPath, kdData, 0o644); err != nil {
+		t.Fatalf("write kill/death seed: %v", err)
 	}
 
 	m := New(Options{
@@ -640,8 +762,20 @@ func TestManagerLoadsPersistedStateOnStart(t *testing.T) {
 	if err := m.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if got := m.Service().Handler().GetTotalFame(); got != 1234 {
+	h := m.Service().Handler()
+	if got := h.GetTotalFame(); got != 1234 {
 		t.Errorf("loaded fame = %d, want 1234", got)
+	}
+	runs := h.GetDungeonRuns()
+	if len(runs) != 1 {
+		t.Fatalf("loaded dungeon runs = %d, want 1 seeded run", len(runs))
+	}
+	if runs[0].Status != handlers.RunStatusDone {
+		t.Errorf("loaded dungeon run status = %v, want done", runs[0].Status)
+	}
+	kd := h.KillDeathLog()
+	if len(kd) != 1 || kd[0].Victim != "Victim" || kd[0].Type != handlers.KillTypeKill {
+		t.Errorf("loaded kill/death log = %#v, want one seeded kill entry", kd)
 	}
 	m.Stop()
 }
@@ -709,7 +843,7 @@ func TestManagerRegionWatcherSkippedWithHint(t *testing.T) {
 
 	found := false
 	for _, n := range notes {
-		if strings.Contains(n, "Server hint active") {
+		if strings.HasPrefix(n, "info: ") && strings.Contains(n, "Server hint active") {
 			found = true
 			break
 		}
@@ -730,10 +864,18 @@ func TestManagerPersistenceDisabledWarns(t *testing.T) {
 	t.Setenv("HOMEPATH", "")
 
 	var notes []string
-	m := New(Options{Notify: func(level, message string) {
-		notes = append(notes, message)
-	}})
-	m.startService = func() error { return nil }
+	m := New(Options{
+		Notify: func(level, message string) {
+			notes = append(notes, level+": "+message)
+		},
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+	})
+	m.startService = func() error {
+		_ = m.Service().Start()
+		return nil
+	}
+	watcherFired := false
+	m.watcherStartHook = func() { watcherFired = true }
 	if err := m.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -741,13 +883,16 @@ func TestManagerPersistenceDisabledWarns(t *testing.T) {
 
 	found := false
 	for _, n := range notes {
-		if strings.Contains(n, "persistence disabled") {
+		if strings.HasPrefix(n, "warning: ") && strings.Contains(n, "persistence disabled") {
 			found = true
 			break
 		}
 	}
 	if !found {
-		t.Errorf("missing persistence-disabled warning; notes=%v", notes)
+		t.Errorf("missing persistence-disabled warning at warning level; notes=%v", notes)
+	}
+	if watcherFired {
+		t.Error("region watcher started despite disabled persistence")
 	}
 }
 
@@ -783,7 +928,7 @@ func TestManagerLoadFailureWarnsSummary(t *testing.T) {
 	foundSummary := false
 	foundPerFile := false
 	for _, n := range notes {
-		if strings.Contains(n, "could not load persisted state") {
+		if strings.HasPrefix(n, "warning: ") && strings.Contains(n, "could not load persisted state") {
 			foundSummary = true
 		}
 		if strings.HasPrefix(n, "warning: ") && strings.Contains(n, "could not load "+sessionStatsFile) {
@@ -818,4 +963,270 @@ func TestManagerExportDiscoveryDisabledWithHandler(t *testing.T) {
 		t.Errorf("ExportDiscoveredEvents error = %v, want discovery-disabled error", err)
 	}
 	m.Stop()
+}
+
+// TestShouldWarnDropped pins the dropped-change warning gate: warn only on
+// an increase of the monotonic counter, and only while the watcher runs.
+func TestShouldWarnDropped(t *testing.T) {
+	cases := []struct {
+		name       string
+		last       int64
+		dropped    int64
+		active     bool
+		wantLast   int64
+		wantWarned bool
+	}{
+		{"no drops yet", 0, 0, true, 0, false},
+		{"first drop warns", 0, 3, true, 3, true},
+		{"same count does not repeat", 3, 3, true, 3, false},
+		{"increase warns again", 3, 5, true, 5, true},
+		{"inactive watcher never warns", 0, 5, false, 0, false},
+		{"decrease does not warn", 3, 2, true, 3, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			last, warned := shouldWarnDropped(tc.last, tc.dropped, tc.active)
+			if last != tc.wantLast || warned != tc.wantWarned {
+				t.Errorf("shouldWarnDropped(%d, %d, %v) = (%d, %v), want (%d, %v)",
+					tc.last, tc.dropped, tc.active, last, warned, tc.wantLast, tc.wantWarned)
+			}
+		})
+	}
+}
+
+// TestManagerPeriodicSaveWritesState verifies the periodic save loop writes
+// persisted state on its interval, before Stop is involved.
+func TestManagerPeriodicSaveWritesState(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+
+	m := New(Options{
+		SaveInterval:   10 * time.Millisecond,
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+	})
+	m.startService = func() error {
+		_ = m.Service().Start()
+		return nil
+	}
+	if err := m.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer m.Stop()
+
+	path := filepath.Join(root, "albion-lens", sessionStatsFile)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("periodic save did not write %s before Stop", path)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestManagerStopWaitsForSuccessfulStart verifies Stop also serializes with
+// a Start that is past capture startup (blocked in the watcher hook, before
+// publication of the save cancel): Stop must wait for Start to publish and
+// return, then tear the session down.
+func TestManagerStopWaitsForSuccessfulStart(t *testing.T) {
+	m := New(Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+	})
+	m.startService = func() error {
+		_ = m.Service().Start()
+		return nil
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	released := false
+	doRelease := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	defer doRelease()
+	m.watcherStartHook = func() {
+		close(entered)
+		<-release
+	}
+
+	startDone := make(chan error, 1)
+	go func() {
+		startDone <- m.Start()
+	}()
+
+	<-entered
+
+	stopDone := make(chan struct{})
+	stopAttempted := make(chan struct{})
+	go func() {
+		close(stopAttempted)
+		m.Stop()
+		close(stopDone)
+	}()
+	<-stopAttempted
+
+	select {
+	case <-stopDone:
+		t.Fatal("Stop returned while Start was still running")
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	doRelease()
+
+	if err := <-startDone; err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	select {
+	case <-stopDone:
+	case <-time.After(time.Second):
+		t.Fatal("Stop did not return after Start finished")
+	}
+
+	if err := m.Start(); err == nil {
+		t.Fatal("Start after Stop returned nil, want already-stopped error")
+	}
+}
+
+// TestManagerPeriodicDroppedWarningGate drives the dropped-change warning
+// through a real Manager periodic loop: with the watcher active it warns
+// once per count increase at warning level; with a hint pinning the region
+// (watcher inactive) it never warns.
+func TestManagerPeriodicDroppedWarningGate(t *testing.T) {
+	setup := func(t *testing.T, root string) (*Manager, func() []string) {
+		t.Helper()
+		t.Setenv("XDG_DATA_HOME", root)
+		var mu sync.Mutex
+		var notes []string
+		m := New(Options{
+			SaveInterval: 10 * time.Millisecond,
+			Notify: func(level, message string) {
+				mu.Lock()
+				notes = append(notes, level+": "+message)
+				mu.Unlock()
+			},
+			BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+		})
+		m.startService = func() error {
+			_ = m.Service().Start()
+			return nil
+		}
+		if err := m.Start(); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		return m, func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]string(nil), notes...)
+		}
+	}
+	droppedWarnings := func(notes []string) []string {
+		var out []string
+		for _, n := range notes {
+			if strings.Contains(n, "server-region change(s) dropped") {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+
+	t.Run("active watcher warns once per increase", func(t *testing.T) {
+		m, notes := setup(t, t.TempDir())
+		defer m.Stop()
+		svc := m.Service()
+
+		svc.AddServerChangesDroppedForTest(2)
+		deadline := time.Now().Add(2 * time.Second)
+		for len(droppedWarnings(notes())) == 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond) // several ticks at the same count
+		got := droppedWarnings(notes())
+		if len(got) != 1 {
+			t.Fatalf("dropped warnings = %v, want exactly one for a constant count", got)
+		}
+		if !strings.HasPrefix(got[0], "warning: ") || !strings.Contains(got[0], "2 server-region change(s) dropped") {
+			t.Errorf("dropped warning = %q, want warning level with count 2", got[0])
+		}
+
+		svc.AddServerChangesDroppedForTest(1)
+		deadline = time.Now().Add(2 * time.Second)
+		for len(droppedWarnings(notes())) < 2 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		got = droppedWarnings(notes())
+		if len(got) != 2 || !strings.Contains(got[1], "3 server-region change(s) dropped") {
+			t.Fatalf("dropped warnings after increase = %v, want a second warning with count 3", got)
+		}
+	})
+
+	t.Run("inactive watcher never warns", func(t *testing.T) {
+		root := t.TempDir()
+		hintPath := filepath.Join(root, "albion-lens", serverHintFile)
+		if err := os.MkdirAll(filepath.Dir(hintPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hintPath, []byte("Europe"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m, notes := setup(t, root)
+		defer m.Stop()
+
+		m.Service().AddServerChangesDroppedForTest(5)
+		time.Sleep(50 * time.Millisecond)
+		if got := droppedWarnings(notes()); len(got) != 0 {
+			t.Errorf("dropped warnings with inactive watcher = %v, want none", got)
+		}
+	})
+}
+
+// TestOnPreCaptureNilGuards exercises the defensive nil branches of
+// onPreCapture directly: nil handler, nil paths (Manager never started),
+// and nil coordinator (load still runs, callback registration skipped).
+func TestOnPreCaptureNilGuards(t *testing.T) {
+	m := New(Options{})
+	h := handlers.NewAlbionHandler()
+
+	m.onPreCapture(nil)
+	m.onPreCapture(h) // paths nil: must return before Load
+
+	m.mu.Lock()
+	m.paths = newPersistPaths("", nil)
+	m.mu.Unlock()
+	m.onPreCapture(h) // coordinator nil: load runs, registration skipped
+}
+
+// TestManagerStartFailureStillWarnsPersistenceDisabled verifies persistence
+// resolution warnings fire before startService is attempted, so a failed
+// start still surfaces why persistence is off.
+func TestManagerStartFailureStillWarnsPersistenceDisabled(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	t.Setenv("HOMEDRIVE", "")
+	t.Setenv("HOMEPATH", "")
+
+	var notes []string
+	m := New(Options{Notify: func(level, message string) {
+		notes = append(notes, level+": "+message)
+	}})
+	m.startService = func() error { return errors.New("boom") }
+
+	if err := m.Start(); err == nil {
+		t.Fatal("Start returned nil, want the injected failure")
+	}
+	found := false
+	for _, n := range notes {
+		if strings.HasPrefix(n, "warning: ") && strings.Contains(n, "persistence disabled") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("missing persistence-disabled warning on failed start; notes=%v", notes)
+	}
 }
