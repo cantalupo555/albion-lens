@@ -126,9 +126,12 @@ func TestPersistPathsLoadRoundTrip(t *testing.T) {
 // TestPersistPathsDisabledOnBadRoot confirms a bad data dir disables
 // persistence gracefully (operations become no-ops rather than panicking).
 func TestPersistPathsDisabledOnBadRoot(t *testing.T) {
-	// An unset HOME and XDG_DATA_HOME makes path resolution fail.
+	// An unset HOME (and USERPROFILE on Windows) and XDG_DATA_HOME makes path resolution fail.
 	t.Setenv("XDG_DATA_HOME", "")
 	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
+	t.Setenv("HOMEDRIVE", "")
+	t.Setenv("HOMEPATH", "")
 
 	paths := newPersistPaths("", nil)
 	if paths.Enabled() {
