@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -835,6 +836,13 @@ func TestManagerRegionWatcherSkippedWithHint(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
+	m.mu.RLock()
+	pinned := m.paths
+	m.mu.RUnlock()
+	if got := pinned.Region(); got != "UserData-EUROPE" {
+		t.Errorf("pinned region = %q, want UserData-EUROPE", got)
+	}
+
 	select {
 	case <-started:
 		t.Error("region watcher started despite a server hint")
@@ -1031,6 +1039,8 @@ func TestManagerPeriodicSaveWritesState(t *testing.T) {
 // publication of the save cancel): Stop must wait for Start to publish and
 // return, then tear the session down.
 func TestManagerStopWaitsForSuccessfulStart(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+
 	m := New(Options{
 		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
 	})
@@ -1068,6 +1078,7 @@ func TestManagerStopWaitsForSuccessfulStart(t *testing.T) {
 		close(stopDone)
 	}()
 	<-stopAttempted
+	waitForMutexBlock(t, "(*Manager).Stop")
 
 	select {
 	case <-stopDone:
@@ -1185,19 +1196,48 @@ func TestManagerPeriodicDroppedWarningGate(t *testing.T) {
 }
 
 // TestOnPreCaptureNilGuards exercises the defensive nil branches of
-// onPreCapture directly: nil handler, nil paths (Manager never started),
-// and nil coordinator (load still runs, callback registration skipped).
+// onPreCapture directly: a nil handler must return before any load, nil
+// paths (Manager never started) must return before Load, and a nil
+// coordinator must still load state while skipping registration.
 func TestOnPreCaptureNilGuards(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+
+	seed := handlers.NewAlbionHandler()
+	seedFame(t, seed, 4321)
+	paths := newPersistPaths("", nil)
+	if err := paths.Save(seed); err != nil {
+		t.Fatalf("seed save: %v", err)
+	}
+
 	m := New(Options{})
 	h := handlers.NewAlbionHandler()
 
-	m.onPreCapture(nil)
-	m.onPreCapture(h) // paths nil: must return before Load
-
+	// Paths set, handler nil: must return before Load runs.
 	m.mu.Lock()
-	m.paths = newPersistPaths("", nil)
+	m.paths = paths
 	m.mu.Unlock()
-	m.onPreCapture(h) // coordinator nil: load runs, registration skipped
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("onPreCapture(nil) panicked: %v", r)
+			}
+		}()
+		m.onPreCapture(nil)
+	}()
+
+	// Coordinator nil: load still runs, registration is skipped, so a
+	// subsequent cluster change is inert instead of invoking a callback
+	// stored with a nil receiver.
+	m.onPreCapture(h)
+	if got := h.GetTotalFame(); got != 4321 {
+		t.Errorf("fame after load with nil coordinator = %d, want seeded 4321", got)
+	}
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "4000"})
+
+	// Paths nil (fresh Manager, never started): must return before Load.
+	fresh := New(Options{})
+	fresh.onPreCapture(h)
 }
 
 // TestManagerStartFailureStillWarnsPersistenceDisabled verifies persistence
@@ -1229,4 +1269,96 @@ func TestManagerStartFailureStillWarnsPersistenceDisabled(t *testing.T) {
 	if !found {
 		t.Errorf("missing persistence-disabled warning on failed start; notes=%v", notes)
 	}
+}
+
+// TestManagerPeriodicSaveFailureWarns verifies a failing periodic save is
+// reported through Notify at warning level by the Manager wiring (not just
+// the standalone periodicSave loop). The data directory is replaced by a
+// regular file so every save fails deterministically.
+func TestManagerPeriodicSaveFailureWarns(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+
+	var mu sync.Mutex
+	var notes []string
+	m := New(Options{
+		SaveInterval: 10 * time.Millisecond,
+		Notify: func(level, message string) {
+			mu.Lock()
+			notes = append(notes, level+": "+message)
+			mu.Unlock()
+		},
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+	})
+	m.startService = func() error {
+		_ = m.Service().Start()
+		return nil
+	}
+	if err := m.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer m.Stop()
+
+	dir := filepath.Join(root, "albion-lens")
+	replaceDeadline := time.Now().Add(2 * time.Second)
+	for {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir, []byte("block"), 0o644); err == nil {
+			break
+		}
+		if time.Now().After(replaceDeadline) {
+			t.Fatal("could not replace data dir with a regular file")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	snapshot := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), notes...)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		found := false
+		for _, n := range snapshot() {
+			if strings.HasPrefix(n, "warning: ") && strings.Contains(n, "periodic save failed") {
+				found = true
+				break
+			}
+		}
+		if found {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("periodic save failure warning missing; notes=%v", snapshot())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitForMutexBlock polls the goroutine dump until a goroutine running fnName
+// is observed blocked acquiring a mutex in the same goroutine block. It
+// synchronizes negative assertions on the actor goroutine having actually
+// attempted the call, instead of hoping it was scheduled inside a
+// wall-clock window.
+func waitForMutexBlock(t *testing.T, fnName string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	buf := make([]byte, 1<<20)
+	for time.Now().Before(deadline) {
+		n := runtime.Stack(buf, true)
+		if n == len(buf) {
+			buf = make([]byte, len(buf)*2)
+			continue
+		}
+		for _, block := range strings.Split(string(buf[:n]), "\n\ngoroutine ") {
+			if strings.Contains(block, fnName) && strings.Contains(block, "sync.(*Mutex).Lock") {
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("goroutine blocked on mutex in %s not observed", fnName)
 }
