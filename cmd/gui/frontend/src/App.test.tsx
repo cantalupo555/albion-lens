@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  store: null as unknown as typeof import("./store"),
   handlers: new Map<string, (arg: never) => void>(),
   offs: [] as string[],
   getSnapshotCalls: 0,
@@ -48,6 +49,7 @@ beforeEach(async () => {
   h.throwDashboard = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
+  h.store = store;
 });
 
 describe("App wiring", () => {
@@ -63,7 +65,16 @@ describe("App wiring", () => {
       }),
     );
     expect(html).toContain("MockDashboard");
-    expect(h.getSnapshotCalls).toBeGreaterThan(0);
+    expect(h.getSnapshotCalls).toBe(1);
+    expect(h.offs).toEqual([]);
+    const fireEvents = h.handlers.get("events") as unknown as (batch: unknown[]) => void;
+    const fireLog = h.handlers.get("log") as unknown as (log: unknown) => void;
+    const fireSnapshot = h.handlers.get("snapshot") as unknown as (s: unknown) => void;
+    fireEvents([{ type: "fame", message: "app-event", timestamp: "2026-12-06T15:04:05Z" }]);
+    fireLog({ level: "info", message: "app-log", timestamp: "2026-12-06T15:04:05Z" });
+    fireSnapshot({ player: "Live" });
+    expect(h.store.events().map((e) => e.message)).toEqual(["app-event"]);
+    expect(h.store.logs().map((l) => l.message)).toEqual(["app-log"]);
     expect(h.handlers.has("snapshot")).toBe(true);
     expect(h.handlers.has("events")).toBe(true);
     expect(h.handlers.has("log")).toBe(true);

@@ -12,8 +12,8 @@ describe("wire fixture", () => {
     expect(parsed).toEqual({
       player: "Tester",
       online: true,
-      debug: false,
-      discovery: false,
+      debug: true,
+      discovery: true,
       server: { name: "Europe", known: true },
       zone: {
         display: "Sunken Catacombs",
@@ -60,11 +60,11 @@ describe("wire fixture", () => {
         close_at: "0001-01-01T00:00:00Z",
         fame: 50,
         silver: 10,
-        respec: 0,
-        respec_silver: 0,
+        respec: 21,
+        respec_silver: 22,
         kills: 0,
-        deaths: 0,
-        loot: 0,
+        deaths: 23,
+        loot: 24,
       },
       recent_runs: [
         {
@@ -78,11 +78,11 @@ describe("wire fixture", () => {
           close_at: "0001-01-01T00:00:00Z",
           fame: 4321,
           silver: 610,
-          respec: 0,
-          respec_silver: 0,
+          respec: 12,
+          respec_silver: 34,
           kills: 6,
-          deaths: 0,
-          loot: 0,
+          deaths: 5,
+          loot: 7,
         },
       ],
       logs: [
@@ -100,7 +100,7 @@ describe("wire fixture", () => {
       new URL("../../../../internal/gui/testdata/event.json", import.meta.url),
     );
     const parsed = JSON.parse(readFileSync(path, "utf8")) as EventDTO[];
-    expect(parsed).toEqual([
+    const expected = [
       {
         type: "fame",
         message: "⭐ FAME: +1234 | Pool: 50000000000 | Total: 987654",
@@ -209,6 +209,7 @@ describe("wire fixture", () => {
         timestamp: "2026-12-06T15:04:05Z",
         data: { debug_code: 0 },
       },
-    ]);
+    ] satisfies EventDTO[];
+    expect(parsed).toEqual(expected);
   });
 });

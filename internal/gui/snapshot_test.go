@@ -53,7 +53,7 @@ func seedSnapshotHandler(t *testing.T) *handlers.AlbionHandler {
 	h.EnterDungeon(entered)
 	h.UpdateActiveRunMode(handlers.DungeonModeStandard)
 	h.UpdateActiveRunFaction("Keeper")
-	h.UpdateActiveRunTier(3)
+	h.UpdateActiveRunTier(6)
 	h.OnEvent(0, photon.MapParams{
 		1:                     int64(50_000_000_000),
 		2:                     int64(1234 * 10_000),
@@ -99,6 +99,7 @@ func seedSnapshotHandler(t *testing.T) *handlers.AlbionHandler {
 	}
 	h.ExitDungeon(entered.Add(10 * time.Minute))
 	h.EnterDungeon(time.Now())
+	h.UpdateActiveRunTier(9)
 	return h
 }
 
@@ -152,6 +153,9 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 	if snap.ActiveDungeon.Status != "Active" {
 		t.Errorf("ActiveDungeon.Status = %q, want Active", snap.ActiveDungeon.Status)
 	}
+	if snap.ActiveDungeon.Tier != 9 || snap.ActiveDungeon.Deaths != 0 {
+		t.Errorf("ActiveDungeon Tier/Deaths = %d/%d, want 9/0 distinct from completed run Tier/Deaths 6/3", snap.ActiveDungeon.Tier, snap.ActiveDungeon.Deaths)
+	}
 	if len(snap.RecentRuns) != 1 {
 		t.Fatalf("RecentRuns = %d entries, want 1 completed run (active run excluded)", len(snap.RecentRuns))
 	}
@@ -163,8 +167,8 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 		t.Errorf("RecentRuns[0].Fame = %d, want the 1234 fame seeded inside the run", run.Fame)
 	}
 	wantEntered := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
-	if run.Tier != 3 || run.Level != -1 {
-		t.Errorf("RecentRuns[0] Tier/Level = %d/%d, want 3/-1 (level unknown sentinel)", run.Tier, run.Level)
+	if run.Tier != 6 || run.Level != -1 {
+		t.Errorf("RecentRuns[0] Tier/Level = %d/%d, want 6/-1 (level unknown sentinel; Tier distinct from seeded Deaths=3)", run.Tier, run.Level)
 	}
 	if run.Mode != "Group" || run.Faction != "Keeper" {
 		t.Errorf("RecentRuns[0] Mode/Faction = %q/%q, want Group/Keeper", run.Mode, run.Faction)
@@ -338,6 +342,26 @@ func TestConvertEventPayloads(t *testing.T) {
 			},
 		},
 		{
+			name:    "zone without display synthesizes typed island label",
+			event:   backend.GameEvent{Type: "zone", Timestamp: ts, Data: &handlers.ZoneEventData{MapType: handlers.MapTypeRandomDungeon, IslandName: "Isle", ClusterIndex: "4000"}},
+			wantMsg: "Random Dungeon — Isle",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d == nil || d.Zone == nil || d.Zone.Display != "" || d.Zone.IslandName != "Isle" || d.Zone.ClusterIndex != "4000" {
+					t.Errorf("Data.Zone = %#v, want fallback zone payload (empty Display, island/cluster kept)", d)
+				}
+			},
+		},
+		{
+			name:    "zone without display synthesizes unknown cluster label",
+			event:   backend.GameEvent{Type: "zone", Timestamp: ts, Data: &handlers.ZoneEventData{MapType: handlers.MapTypeUnknown, ClusterIndex: "4000"}},
+			wantMsg: handlers.ClusterDisplay("4000"),
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d == nil || d.Zone == nil || d.Zone.Display != "" || d.Zone.ClusterIndex != "4000" {
+					t.Errorf("Data.Zone = %#v, want fallback zone payload (empty Display, cluster kept)", d)
+				}
+			},
+		},
+		{
 			name:    "backend message passes through untouched",
 			event:   backend.GameEvent{Type: "info", Message: "Workers ready", Timestamp: ts},
 			wantMsg: "Workers ready",
@@ -455,8 +479,8 @@ func literalSnapshot() Snapshot {
 	return Snapshot{
 		Player:    "Tester",
 		Online:    true,
-		Debug:     false,
-		Discovery: false,
+		Debug:     true,
+		Discovery: true,
 		Server:    ServerDTO{Name: "Europe", Known: true},
 		Zone:      ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
 		Totals:    StatValuesDTO{Fame: 1234, Silver: 9999, Respec: 100, RespecSilver: 250, Kills: 7, Deaths: 3, Loot: 2},
@@ -467,12 +491,12 @@ func literalSnapshot() Snapshot {
 		},
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
-			Fame: 50, Silver: 10,
+			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24,
 		},
 		RecentRuns: []DungeonRunDTO{{
 			EnteredAt: entered, ExitedAt: entered.Add(10 * time.Minute),
 			Mode: "Solo", Status: "Done", Tier: 3, Level: -1,
-			Fame: 4321, Silver: 610, Kills: 6,
+			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7,
 		}},
 		Logs: []LogDTO{{Level: "warning", Message: "could not load persisted state: corrupt", Timestamp: entered}},
 	}
@@ -586,7 +610,7 @@ func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	}
 	src := &fakeSnapshotSource{
 		handler: h,
-		parser:  &photon.Stats{PacketsReceived: 120, StartTime: time.Now().Add(-2 * time.Minute)},
+		parser:  &photon.Stats{PacketsReceived: 240, StartTime: time.Now().Add(-2 * time.Minute)},
 		zone:    zone,
 		player:  "Tester",
 	}
@@ -606,8 +630,8 @@ func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	if snap.Zone.Display != zone.DisplayString() {
 		t.Errorf("Zone.Display = %q, want DisplayString() %q (MapType.String() must fail)", snap.Zone.Display, zone.DisplayString())
 	}
-	if snap.Parser.PacketsPerSecond <= 0.5 || snap.Parser.PacketsPerSecond >= 1.5 {
-		t.Errorf("Parser.PacketsPerSecond = %v, want ~1.0 for 120 packets over ~120s", snap.Parser.PacketsPerSecond)
+	if snap.Parser.PacketsPerSecond <= 1.5 || snap.Parser.PacketsPerSecond >= 2.5 {
+		t.Errorf("Parser.PacketsPerSecond = %v, want ~2.0 for 240 packets over ~120s", snap.Parser.PacketsPerSecond)
 	}
 	if snap.Parser.UptimeSeconds < 100 || snap.Parser.UptimeSeconds > 140 {
 		t.Errorf("Parser.UptimeSeconds = %d, want ~120 for the seeded start time", snap.Parser.UptimeSeconds)

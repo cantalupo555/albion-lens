@@ -63,8 +63,10 @@ describe("store", () => {
     expect(store.snapshot().player).toBe("Tester");
     expect(store.logs()).toEqual([log]);
 
-    // A second snapshot carrying the same buffered logs must not duplicate.
-    store.applySnapshot(snap({ player: "Other", logs: [log] }));
+    // A second snapshot carrying different logs must not re-seed: the
+    // seed-once flag, not content dedupe, guards the buffered logs.
+    const later: LogDTO = { level: "info", message: "later", timestamp: TS };
+    store.applySnapshot(snap({ player: "Other", logs: [later] }));
     expect(store.snapshot().player).toBe("Other");
     expect(store.logs()).toEqual([log]);
   });
@@ -256,6 +258,30 @@ describe("store", () => {
     expect(store.logs()).toEqual([]);
   });
 
+  it("startSnapshotSync retries the initial pull until success", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const cleanup = store.startSnapshotSync({
+        onSnapshot: () => () => {},
+        onEvents: () => () => {},
+        onLog: () => () => {},
+        getSnapshot: async () => {
+          calls++;
+          if (calls < 3) throw new Error("boom");
+          return snap({ player: "Recovered" });
+        },
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(calls).toBe(3);
+      expect(store.snapshot().player).toBe("Recovered");
+      expect(store.loadError()).toBe("");
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("startSnapshotSync settles on initial rejection and recovers on the next live snapshot", async () => {
     let rejectSnap: (err: unknown) => void = () => {};
     const promise = new Promise<Snapshot>((_res, rej) => {
@@ -345,6 +371,20 @@ describe("store", () => {
     expect(store.logs()).toEqual([]);
   });
 
+  it("applySnapshot ignores null payloads and non-array fields", () => {
+    store.applySnapshot(snap({ player: "Kept" }));
+    expect(() => store.applySnapshot(null as unknown as Snapshot)).not.toThrow();
+    expect(store.snapshot().player).toBe("Kept");
+    const malformed = {
+      ...store.emptySnapshot(),
+      recent_runs: {},
+      logs: null,
+    } as unknown as Snapshot;
+    store.applySnapshot(malformed);
+    expect(store.snapshot().recent_runs).toEqual([]);
+    expect(store.logs()).toEqual([]);
+  });
+
   it("applyBatch appends without patching totals for any kind", () => {
     const before = structuredClone(store.snapshot());
     store.applyBatch([
@@ -358,7 +398,7 @@ describe("store", () => {
       ev("kill", "k", { kill: { total_kills: 7 } }),
       ev("death", "d", { death: { victim: "T", killer: "G", total_deaths: 3 } }),
       ev("respec", "r", {
-        respec: { gained: 100, paid_silver: 0, total: 100, total_silver: 0, daily: 100 },
+        respec: { gained: 100, paid_silver: 250, total: 100, total_silver: 750, daily: 100 },
       }),
       ev("zone", "z", {
         zone: {

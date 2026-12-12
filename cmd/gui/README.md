@@ -60,7 +60,7 @@ Mirrors the TUI flags: `-list` (devices, exits before the GUI),
 ## Development checks
 
 ```sh
-pnpm --dir cmd/gui/frontend run test        # Vitest suite (store/format/api/wire/Dashboard tests)
+pnpm --dir cmd/gui/frontend run test        # Vitest suite (store/format/api/wire/Dashboard/App tests)
 pnpm --dir cmd/gui/frontend run lint        # Biome check
 pnpm --dir cmd/gui/frontend run typecheck   # tsc --noEmit
 pnpm --dir cmd/gui/frontend run build       # creates frontend/dist for the gui embed

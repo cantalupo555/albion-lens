@@ -48,6 +48,7 @@ describe("Dashboard rendering", () => {
         player: "Tester",
         server: { name: "Nowhere", known: false },
         recent_runs: [
+          run({ fame: 9999, silver: 0 }),
           run({ fame: 0, silver: 500 }),
           run({ fame: 1234, silver: 0 }),
           run({ fame: 10, silver: 20 }),
@@ -68,9 +69,10 @@ describe("Dashboard rendering", () => {
 
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html.indexOf("newer-silver")).toBeLessThan(html.indexOf("older-fame"));
-    expect(html).toContain("text-fame");
-    expect(html).toContain("text-silver");
+    expect(html.indexOf("text-silver")).toBeLessThan(html.indexOf("newer-silver"));
+    expect(html.indexOf("text-fame")).toBeLessThan(html.indexOf("older-fame"));
     expect(html).toContain("Unknown server");
+    expect(html).not.toContain("9,999");
     expect(html).toContain("500 silver");
     expect(html).not.toContain("· 500 silver");
     expect(html).toContain("1,234 fame");
@@ -142,28 +144,47 @@ describe("Dashboard rendering", () => {
         timestamp: "2026-12-06T15:04:05Z",
       })),
     );
+    store.applyBatch([{ type: "info", message: "info-msg", timestamp: "2026-12-06T15:04:05Z" }]);
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html).toContain("boom-error");
     expect(html).toContain("Active dungeon");
     expect(html).toContain("Group");
-    expect(html).toContain("1,111");
-    expect(html).toContain("Today 11");
-    expect(html).toContain("2,222");
-    expect(html).toContain("Today 22");
-    expect(html).toContain("444");
-    expect(html).toContain("Today 44");
-    expect(html).toContain("55");
-    expect(html).toContain("66");
-    expect(html).toContain("77");
-    expect(html).toContain("1h 01m");
-    expect(html).toContain("12,345");
-    expect(html).toContain("loot-msg");
-    expect(html).toContain("text-loot");
-    expect(html).toContain("text-kill");
-    expect(html).toContain("text-death");
-    expect(html).toContain("text-respec");
-    expect(html).toContain("text-zone");
-    expect(html).toContain("text-warning");
-    expect(html).toContain("text-debug");
+    const seg = (label: string) => {
+      const i = html.indexOf(label);
+      expect(i, label).toBeGreaterThan(-1);
+      return html.slice(i, i + 240);
+    };
+    expect(seg("Fame")).toContain("1,111");
+    expect(seg("Fame")).toContain("Today 11");
+    expect(seg("Silver")).toContain("2,222");
+    expect(seg("Silver")).toContain("Today 22");
+    expect(seg("Kills")).toContain("55");
+    expect(seg("Deaths")).toContain("66");
+    expect(seg("Loot")).toContain("77");
+    expect(seg("Respec Silver")).toContain("444");
+    expect(seg("Respec Silver")).toContain("Today 44");
+    expect(seg("Uptime")).toContain("1h 01m");
+    expect(seg("Packets/sec")).toContain(">13<");
+    expect(seg("Received")).toContain("12,345");
+    expect(seg("Dropped")).toContain(">9<");
+    for (const type of ["loot", "kill", "death", "respec", "zone", "warning", "debug"] as const) {
+      expect(html.indexOf(`text-${type}`)).toBeLessThan(html.indexOf(`${type}-msg`));
+    }
+    const infoIdx = html.indexOf("info-msg");
+    expect(infoIdx).toBeGreaterThan(-1);
+    expect(html.slice(Math.max(0, infoIdx - 240), infoIdx)).toContain("text-mist");
+  });
+  it("renders the server name when known", () => {
+    store.applySnapshot(snap({ player: "Tester", server: { name: "Europe", known: true } }));
+    const html = renderToString(() => createComponent(Dashboard, {}));
+    expect(html).toContain("Europe");
+    expect(html).not.toContain("Unknown server");
+  });
+
+  it("renders empty states for no runs and no events", () => {
+    store.applySnapshot(snap({ player: "Tester" }));
+    const html = renderToString(() => createComponent(Dashboard, {}));
+    expect(html).toContain("No dungeon runs yet.");
+    expect(html).toContain("Waiting for Albion Online traffic...");
   });
 });

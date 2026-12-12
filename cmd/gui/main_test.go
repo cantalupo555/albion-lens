@@ -24,8 +24,8 @@ func TestAppEmitterPassthrough(t *testing.T) {
 		gotData = data
 	}}
 	payload := []string{"evt"}
-	e.Emit("albion:events", payload)
-	if gotName != "albion:events" || !reflect.DeepEqual(gotData, payload) {
+	e.Emit("sentinel:event", payload)
+	if gotName != "sentinel:event" || !reflect.DeepEqual(gotData, payload) {
 		t.Errorf("emit passthrough = (%q, %#v), want (albion:events, payload)", gotName, gotData)
 	}
 }
@@ -36,17 +36,17 @@ func TestAppEmitterPassthrough(t *testing.T) {
 func TestAppEmitterWiredPassthrough(t *testing.T) {
 	app := application.New(application.Options{Name: "Albion Lens Test"})
 	delivered := make(chan *application.CustomEvent, 1)
-	off := app.Event.On("albion:events", func(ev *application.CustomEvent) {
+	off := app.Event.On("sentinel:event", func(ev *application.CustomEvent) {
 		delivered <- ev
 	})
 	defer off()
 	e := &appEmitter{}
 	e.wire(app)
 	payload := []string{"evt"}
-	e.Emit("albion:events", payload)
+	e.Emit("sentinel:event", payload)
 	select {
 	case ev := <-delivered:
-		if ev.Name != "albion:events" || !reflect.DeepEqual(ev.Data, payload) {
+		if ev.Name != "sentinel:event" || !reflect.DeepEqual(ev.Data, payload) {
 			t.Errorf("wired emit delivery = (%q, %#v), want (albion:events, payload)", ev.Name, ev.Data)
 		}
 	case <-time.After(2 * time.Second):
@@ -67,7 +67,7 @@ func TestAppEmitterCloseWaitsForInflightEmit(t *testing.T) {
 		once.Do(func() { close(entered) })
 		<-release
 	}}
-	go e.Emit("albion:events", nil)
+	go e.Emit("sentinel:event", nil)
 	<-entered
 	closed := make(chan struct{})
 	go func() { e.close(); close(closed) }()
@@ -82,7 +82,7 @@ func TestAppEmitterCloseWaitsForInflightEmit(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("close did not return after the in-flight emit finished")
 	}
-	e.Emit("albion:events", nil)
+	e.Emit("sentinel:event", nil)
 	if got := calls.Load(); got != 1 {
 		t.Errorf("emit stub calls = %d, want 1 (post-close emits dropped)", got)
 	}
@@ -94,7 +94,7 @@ func TestAppEmitterClosedDrops(t *testing.T) {
 	called := false
 	e := &appEmitter{emit: func(string, any) { called = true }}
 	e.close()
-	e.Emit("albion:events", nil)
+	e.Emit("sentinel:event", nil)
 	if called {
 		t.Error("emit called after closed, want dropped")
 	}
@@ -145,7 +145,7 @@ func TestAppEmitterConcurrentClose(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < 250; i++ {
-				e.Emit("albion:events", nil)
+				e.Emit("sentinel:event", nil)
 			}
 		}()
 	}
@@ -153,7 +153,7 @@ func TestAppEmitterConcurrentClose(t *testing.T) {
 	wg.Wait()
 
 	before := calls.Load()
-	e.Emit("albion:events", nil)
+	e.Emit("sentinel:event", nil)
 	if got := calls.Load(); got != before {
 		t.Errorf("emit calls after close = %d, want unchanged %d (dropped)", got, before)
 	}
@@ -173,12 +173,24 @@ func TestBackendOptionsDebugApplied(t *testing.T) {
 // TestBackendOptionsDeviceItemsApplied verifies the device and items
 // flags land on the matching backend fields (not swapped, not dropped).
 func TestBackendOptionsDeviceItemsApplied(t *testing.T) {
-	svc := backend.New(backendOptions(false, "eth-test0", "/items-test")...)
-	if got := backendField[string](svc, "device"); got != "eth-test0" {
-		t.Errorf("device = %q, want eth-test0 (WithDevice must receive the device flag)", got)
+	cases := []struct {
+		device, items string
+		wantDevice    string
+		wantItems     string
+	}{
+		{"", "", "", ""},
+		{"eth0", "", "eth0", ""},
+		{"", "/items", "", "/items"},
+		{"eth0", "/items", "eth0", "/items"},
 	}
-	if got := backendField[string](svc, "itemDBPath"); got != "/items-test" {
-		t.Errorf("itemDBPath = %q, want /items-test (WithItemDatabasePath must receive the items flag)", got)
+	for _, tc := range cases {
+		svc := backend.New(backendOptions(false, tc.device, tc.items)...)
+		if got := backendField[string](svc, "device"); got != tc.wantDevice {
+			t.Errorf("device=%q items=%q: device field = %q, want %q", tc.device, tc.items, got, tc.wantDevice)
+		}
+		if got := backendField[string](svc, "itemDBPath"); got != tc.wantItems {
+			t.Errorf("device=%q items=%q: itemDBPath = %q, want %q", tc.device, tc.items, got, tc.wantItems)
+		}
 	}
 }
 

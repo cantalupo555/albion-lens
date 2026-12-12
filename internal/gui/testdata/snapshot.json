@@ -1,8 +1,8 @@
 {
   "player": "Tester",
   "online": true,
-  "debug": false,
-  "discovery": false,
+  "debug": true,
+  "discovery": true,
   "server": {
     "name": "Europe",
     "known": true
@@ -52,11 +52,11 @@
     "close_at": "0001-01-01T00:00:00Z",
     "fame": 50,
     "silver": 10,
-    "respec": 0,
-    "respec_silver": 0,
+    "respec": 21,
+    "respec_silver": 22,
     "kills": 0,
-    "deaths": 0,
-    "loot": 0
+    "deaths": 23,
+    "loot": 24
   },
   "recent_runs": [
     {
@@ -70,11 +70,11 @@
       "close_at": "0001-01-01T00:00:00Z",
       "fame": 4321,
       "silver": 610,
-      "respec": 0,
-      "respec_silver": 0,
+      "respec": 12,
+      "respec_silver": 34,
       "kills": 6,
-      "deaths": 0,
-      "loot": 0
+      "deaths": 5,
+      "loot": 7
     }
   ],
   "logs": [

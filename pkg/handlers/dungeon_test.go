@@ -636,7 +636,9 @@ func TestRecentDungeonRunsLimitsExcludesActive(t *testing.T) {
 		h.EnterDungeon(entered)
 		h.ExitDungeon(entered.Add(10 * time.Minute))
 	}
-	h.EnterDungeon(time.Now())
+	activeEntered := base.Add(6 * time.Hour)
+	h.nowFunc = func() time.Time { return activeEntered.Add(30 * time.Second) } // before CloseAt (+90s): the sweep must keep it active
+	h.EnterDungeon(activeEntered)
 
 	recent, active := h.RecentDungeonRuns(5)
 	if len(recent) != 5 {
@@ -644,6 +646,12 @@ func TestRecentDungeonRunsLimitsExcludesActive(t *testing.T) {
 	}
 	if active == nil || active.Status != RunStatusActive {
 		t.Fatalf("active = %+v, want the active run", active)
+	}
+	if !active.EnteredAt.Equal(activeEntered) {
+		t.Errorf("active.EnteredAt = %v, want %v (a zero DungeonRun must fail here)", active.EnteredAt, activeEntered)
+	}
+	if wantClose := activeEntered.Add(DungeonCloseTimeout); !active.CloseAt.Equal(wantClose) {
+		t.Errorf("active.CloseAt = %v, want %v", active.CloseAt, wantClose)
 	}
 	wantFirst := base.Add(time.Hour)
 	if !recent[0].EnteredAt.Equal(wantFirst) {
@@ -666,6 +674,11 @@ func TestRecentDungeonRunsLimitsExcludesActive(t *testing.T) {
 		if r.Status == RunStatusActive {
 			t.Error("active run leaked into recent")
 		}
+	}
+
+	one, _ := h.RecentDungeonRuns(1)
+	if len(one) != 1 || !one[0].EnteredAt.Equal(base.Add(5*time.Hour)) {
+		t.Errorf("limit 1 recent = %+v, want only the newest completed run (entered %v)", one, base.Add(5*time.Hour))
 	}
 
 	empty, active2 := h.RecentDungeonRuns(0)

@@ -193,6 +193,18 @@ func TestServiceStartSubscribesBeforeStart(t *testing.T) {
 	if snap.RecentRuns == nil {
 		t.Error("GetSnapshot().RecentRuns = nil, want empty non-nil slice")
 	}
+
+	// A populated RecentRuns from the source must survive the poll: the
+	// empty-slice normalization is nil-only, never unconditional.
+	sess.src.setSnap(Snapshot{
+		Player:     "Tester",
+		Totals:     StatValuesDTO{Fame: 1234},
+		RecentRuns: []DungeonRunDTO{{Mode: "Solo", Tier: 6, Fame: 777}},
+	})
+	snap = svc.GetSnapshot()
+	if len(snap.RecentRuns) != 1 || snap.RecentRuns[0].Tier != 6 || snap.RecentRuns[0].Fame != 777 {
+		t.Errorf("GetSnapshot().RecentRuns = %#v, want the populated source run preserved", snap.RecentRuns)
+	}
 }
 
 // TestServiceBatchesEvents verifies both flush triggers in isolation: the
@@ -233,6 +245,13 @@ func TestServiceBatchesEvents(t *testing.T) {
 		}
 		if len(first) != 2 || first[0].Type != "fame" || first[1].Type != "fame" {
 			t.Fatalf("first batch after second flush = %#v, want retained 2 fame events (flush must not alias)", first)
+		}
+
+		// Idle windows after a flush must not emit empty batches: the
+		// flush closure guards len(batch)==0, exercised over many windows.
+		time.Sleep(100 * time.Millisecond)
+		if got := emitter.count(EventNameEvents); got != 2 {
+			t.Fatalf("event batches after idle windows = %d, want exactly 2 (no empty flushes)", got)
 		}
 	})
 
@@ -559,7 +578,7 @@ func TestServiceConcurrentStartSerialized(t *testing.T) {
 		var order []string
 		sess := newFakeSession(&order)
 		sess.startGate = make(chan struct{})
-		svc, _, _ := newTestService(t, sess)
+		svc, emitter, _ := newTestService(t, sess)
 
 		startDone := make(chan error, 1)
 		go func() { startDone <- svc.Start() }()
@@ -570,6 +589,7 @@ func TestServiceConcurrentStartSerialized(t *testing.T) {
 		if !sess.started.Load() {
 			t.Fatal("session Start never entered")
 		}
+		_ = svc.GetSnapshot() // poll during gated Start flips ready; final emit still fires once
 
 		stopDone := make(chan struct{})
 		go func() {
@@ -585,6 +605,9 @@ func TestServiceConcurrentStartSerialized(t *testing.T) {
 		close(sess.startGate)
 		if err := <-startDone; err != nil {
 			t.Fatalf("Start: %v", err)
+		}
+		if got := emitter.count(EventNameSnapshot); got != 1 {
+			t.Errorf("snapshot emits after gated Start = %d, want exactly 1 (final emitSnapshot)", got)
 		}
 		<-stopDone
 		if !sess.stopped.Load() {
@@ -1402,6 +1425,10 @@ func TestServiceConcurrentSetLogFallback(t *testing.T) {
 	wg.Wait()
 
 	out := buf.String()
+	var markerN int
+	if _, err := fmt.Sscanf(out, "warning: %d diagnostic(s) dropped before startup completed", &markerN); err != nil {
+		t.Fatalf("parse dropped marker from fallback output: %v (head: %.120q)", err, out)
+	}
 	markers := strings.Count(out, "diagnostic(s) dropped before startup completed")
 	if markers != 1 {
 		t.Errorf("dropped markers in fallback output = %d, want exactly 1 (output head: %.120q)", markers, out)
@@ -1420,6 +1447,9 @@ func TestServiceConcurrentSetLogFallback(t *testing.T) {
 	}
 	if delivered == 0 || delivered > 800 {
 		t.Errorf("delivered fallback lines = %d, want 1..800 unique messages", delivered)
+	}
+	if delivered+markerN != 800 {
+		t.Errorf("delivered %d + dropped %d = %d, want exact accounting of all 800 messages", delivered, markerN, delivered+markerN)
 	}
 }
 
@@ -1477,6 +1507,66 @@ func TestServiceStopDrainsQueuedEvents(t *testing.T) {
 		if len(got) != 2 || got[0] != "drain-1" || got[1] != "drain-2" {
 			t.Fatalf("iter %d delivered = %v, want [drain-1 drain-2] (queued events drained on stop)", iter, got)
 		}
+	}
+}
+
+// stopEnqueueSession enqueues one final event during Stop (after a
+// delay) before closing its channels, modelling a backend that emits
+// its last event while tearing down.
+type stopEnqueueSession struct {
+	src  *fakeSource
+	once sync.Once
+}
+
+func (s *stopEnqueueSession) Start() error { return nil }
+func (s *stopEnqueueSession) Stop() {
+	s.once.Do(func() {
+		time.Sleep(25 * time.Millisecond) // let a done-first Stop exit the loop before the final event lands
+		s.src.eventsCh <- backend.GameEvent{Type: backend.EventType("info"), Message: "final-during-stop", Timestamp: time.Unix(1_700_000_000, 0)}
+		close(s.src.eventsCh)
+		close(s.src.statsCh)
+		close(s.src.onlineCh)
+	})
+}
+func (s *stopEnqueueSession) Source() Source { return s.src }
+func (s *stopEnqueueSession) SetDebug(bool)  {}
+func (s *stopEnqueueSession) ExportDiscoveredEvents(string) (string, error) {
+	return "", nil
+}
+
+// TestServiceStopDeliversEventEnqueuedDuringStop pins Stop ordering
+// (session Stop before closeDone): an event enqueued by the session
+// during its own Stop must still be delivered. With the order swapped
+// the events loop exits via done during the stub's delay and the final
+// event is abandoned in the channel buffer.
+func TestServiceStopDeliversEventEnqueuedDuringStop(t *testing.T) {
+	var order []string
+	base := newFakeSession(&order)
+	stub := &stopEnqueueSession{src: base.src}
+	emitter := &fakeEmitter{}
+	svc := NewService(ServiceOptions{
+		NewSession:  func(func(level, message string)) SessionHandle { return stub },
+		Emitter:     emitter,
+		BatchWindow: time.Hour,
+		FlushSize:   1000,
+	})
+	if err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = svc.GetSnapshot() // flip ready: live batch path
+	ts := time.Unix(1_700_000_000, 0)
+	base.src.eventsCh <- backend.GameEvent{Type: backend.EventType("info"), Message: "drain-1", Timestamp: ts}
+	base.src.eventsCh <- backend.GameEvent{Type: backend.EventType("info"), Message: "drain-2", Timestamp: ts}
+	svc.Stop()
+
+	var got []string
+	for _, b := range emitter.byName(EventNameEvents) {
+		for _, ev := range b.data.([]EventDTO) {
+			got = append(got, ev.Message)
+		}
+	}
+	if len(got) != 3 || got[0] != "drain-1" || got[1] != "drain-2" || got[2] != "final-during-stop" {
+		t.Fatalf("delivered = %v, want [drain-1 drain-2 final-during-stop] (Stop must run the session before closing done)", got)
 	}
 }
 

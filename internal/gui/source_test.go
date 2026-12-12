@@ -15,6 +15,7 @@ import (
 // session Manager before Start (no capture needed: backend.New builds the
 // channels eagerly).
 func TestManagerHandleSourceDelegatesPreStart(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	mgr := session.New(session.Options{Discovery: true})
 	handle := NewManagerHandle(mgr)
 	src := handle.Source()
@@ -48,6 +49,12 @@ func TestManagerHandleSourceDelegatesPreStart(t *testing.T) {
 	handle.SetDebug(false)
 	if svc.IsDebug() {
 		t.Error("backend IsDebug = true after SetDebug(false), want false (arg must not be hardcoded)")
+	}
+	if snap := src.Snapshot(); snap.Debug {
+		t.Error("Snapshot().Debug = true after SetDebug(false), want false")
+	}
+	if snap := src.Snapshot(); snap.Server.Name != "Unknown" || snap.Zone.MapType != "Unknown" {
+		t.Errorf("Snapshot() Server/Zone = %#v/%#v, want Unknown/Unknown pre-detect", snap.Server, snap.Zone)
 	}
 
 	if _, err := handle.ExportDiscoveredEvents("out"); err == nil || !strings.Contains(err.Error(), "handler is not available yet") {
@@ -105,6 +112,7 @@ func TestNewManagerHandleNil(t *testing.T) {
 // the session Manager (backend stop), skipping when loopback capture is
 // unavailable in the environment.
 func TestManagerHandleStopDelegatesToRunningManager(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	mgr := session.New(session.Options{
 		BackendOptions: []backend.Option{backend.WithDevice("lo")},
 	})

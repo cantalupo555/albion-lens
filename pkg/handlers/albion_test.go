@@ -3118,7 +3118,7 @@ func TestTotalsTodayConcurrentConsistent(t *testing.T) {
 			defer wg.Done()
 			for i := 0; i < 200; i++ {
 				totals, today := h.TotalsToday(day)
-				if totals.Fame < today.Fame || totals.Silver < today.Silver {
+				if totals.Fame != today.Fame || totals.Silver != today.Silver {
 					torn.Add(1)
 				}
 			}
