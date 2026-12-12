@@ -1,0 +1,63 @@
+process.env.TZ = "America/New_York";
+
+import { describe, expect, it } from "vitest";
+import { formatClock, formatInt, formatUptime } from "./format";
+
+describe("formatInt", () => {
+  it("groups thousands", () => {
+    expect(formatInt(0)).toBe("0");
+    expect(formatInt(1234567)).toBe("1,234,567");
+    expect(formatInt(-999)).toBe("-999");
+  });
+
+  it("rounds fractional input to an integer", () => {
+    expect(formatInt(1234.567)).toBe("1,235");
+    expect(formatInt(1234.4)).toBe("1,234");
+    expect(formatInt(1234.5)).toBe("1,235");
+  });
+});
+
+describe("formatClock", () => {
+  it("zero-pads local time components", () => {
+    expect(formatClock(new Date(2026, 11, 6, 5, 4, 3))).toBe("05:04:03");
+    expect(formatClock(new Date(2026, 11, 6, 15, 4, 5))).toBe("15:04:05");
+  });
+
+  it("accepts the ISO string shape the wire sends", () => {
+    expect(formatClock("2026-12-06T05:04:03")).toBe("05:04:03");
+    expect(formatClock("2026-12-06T05:04:03Z")).toBe("00:04:03");
+  });
+
+  it("renders a placeholder for invalid input", () => {
+    expect(formatClock("not-a-date")).toBe("--:--:--");
+    expect(formatClock(new Date("not-a-date"))).toBe("--:--:--");
+  });
+});
+
+describe("formatUptime", () => {
+  it("renders minutes and seconds under an hour", () => {
+    expect(formatUptime(0)).toBe("00m 00s");
+    expect(formatUptime(65)).toBe("01m 05s");
+    expect(formatUptime(120)).toBe("02m 00s");
+    expect(formatUptime(3599)).toBe("59m 59s");
+    expect(formatUptime(3723)).toBe("1h 02m");
+  });
+
+  it("clamps negative and fractional seconds", () => {
+    expect(formatUptime(-65)).toBe("00m 00s");
+    expect(formatUptime(65.9)).toBe("01m 05s");
+  });
+
+  it("renders a placeholder for non-finite input", () => {
+    expect(formatUptime(Number.NaN)).toBe("--:--");
+    expect(formatUptime(Number.POSITIVE_INFINITY)).toBe("--:--");
+    expect(formatUptime(Number.NEGATIVE_INFINITY)).toBe("--:--");
+  });
+
+  it("renders hours and minutes at or past an hour", () => {
+    expect(formatUptime(3661)).toBe("1h 01m");
+    expect(formatUptime(3600)).toBe("1h 00m");
+    expect(formatUptime(3599.9)).toBe("59m 59s");
+    expect(formatUptime(3600.9)).toBe("1h 00m");
+  });
+});
