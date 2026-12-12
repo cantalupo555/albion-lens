@@ -1,0 +1,48 @@
+// Persisted frontend preferences (localStorage-backed, guarded).
+// The debug preference is re-applied on launch through the existing
+// setDebug binding; storage failures degrade to in-memory (session-only)
+// and never throw into callers.
+
+const KEY = "albion-lens.settings.v1";
+
+let memoryFallback: string | null = null;
+let storageBroken = false;
+
+function readRaw(): string | null {
+  if (storageBroken) {
+    return memoryFallback;
+  }
+  try {
+    return globalThis.localStorage?.getItem(KEY) ?? memoryFallback;
+  } catch {
+    return memoryFallback;
+  }
+}
+
+function writeRaw(value: string): void {
+  memoryFallback = value;
+  try {
+    globalThis.localStorage?.setItem(KEY, value);
+    storageBroken = false;
+  } catch {
+    // Keep the in-memory copy; persistence is best-effort. Reads prefer
+    // memory while storage is broken so a stale stored value cannot
+    // shadow the latest save.
+    storageBroken = true;
+  }
+}
+
+export function loadDebugPreference(): boolean | undefined {
+  const raw = readRaw();
+  if (raw === "true") {
+    return true;
+  }
+  if (raw === "false") {
+    return false;
+  }
+  return undefined;
+}
+
+export function saveDebugPreference(enabled: boolean): void {
+  writeRaw(enabled ? "true" : "false");
+}
