@@ -1,0 +1,31 @@
+const INT_FORMATTER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+
+export function formatInt(n: number): string {
+  return INT_FORMATTER.format(n);
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function formatClock(value: Date | string): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) {
+    return "--:--:--";
+  }
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+export function formatUptime(totalSeconds: number): string {
+  if (!Number.isFinite(totalSeconds)) {
+    return "--:--";
+  }
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) {
+    return `${h}h ${pad2(m)}m`;
+  }
+  return `${pad2(m)}m ${pad2(sec)}s`;
+}

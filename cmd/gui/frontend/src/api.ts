@@ -1,0 +1,168 @@
+import { Call, Events } from "@wailsio/runtime";
+
+// Wire DTOs mirroring internal/gui snapshot.go JSON shapes. The golden
+// fixture in internal/gui/testdata/snapshot.json guards this shape.
+
+export interface StatValues {
+  fame: number;
+  silver: number;
+  respec: number;
+  respec_silver: number;
+  kills: number;
+  deaths: number;
+  loot: number;
+}
+
+export interface ServerDTO {
+  name: string;
+  known: boolean;
+}
+
+export interface ZoneDTO {
+  display: string;
+  map_type: string;
+  cluster_index: string;
+  island_name: string;
+  has_dungeon_info: boolean;
+}
+
+export interface ParserDTO {
+  packets_received: number;
+  packets_processed: number;
+  packets_malformed: number;
+  events_decoded: number;
+  events_dropped: number;
+  packets_per_second: number;
+  uptime_seconds: number;
+}
+
+export interface DungeonRunDTO {
+  entered_at: string;
+  exited_at: string;
+  mode: string;
+  faction: string;
+  tier: number;
+  level: number;
+  status: string;
+  close_at: string;
+  fame: number;
+  silver: number;
+  respec: number;
+  respec_silver: number;
+  kills: number;
+  deaths: number;
+  loot: number;
+}
+
+export interface LogDTO {
+  level: string;
+  message: string;
+  timestamp: string;
+}
+
+export interface Snapshot {
+  player: string;
+  online: boolean;
+  debug: boolean;
+  discovery: boolean;
+  server: ServerDTO;
+  zone: ZoneDTO;
+  totals: StatValues;
+  today: StatValues;
+  parser: ParserDTO;
+  active_dungeon?: DungeonRunDTO;
+  recent_runs: DungeonRunDTO[];
+  logs: LogDTO[];
+}
+
+export interface FameDataDTO {
+  gained: number;
+  total: number;
+  all_time: number;
+  daily: number;
+}
+
+export interface SilverDataDTO {
+  amount: number;
+  total: number;
+  daily: number;
+  counted: boolean;
+  looted_by: string;
+  looted_from: string;
+}
+
+export interface LootDataDTO {
+  item_name: string;
+  quantity: number;
+  looted_by: string;
+  looted_from: string;
+}
+
+export interface KillDataDTO {
+  total_kills: number;
+}
+
+export interface DeathDataDTO {
+  victim: string;
+  killer: string;
+  total_deaths: number;
+}
+
+export interface RespecDataDTO {
+  gained: number;
+  paid_silver: number;
+  total: number;
+  total_silver: number;
+  daily: number;
+}
+
+export interface ZoneDataDTO {
+  map_type: string;
+  display: string;
+  island_name: string;
+  cluster_index: string;
+  previous: string;
+}
+
+export interface EventDataDTO {
+  fame?: FameDataDTO;
+  silver?: SilverDataDTO;
+  loot?: LootDataDTO;
+  kill?: KillDataDTO;
+  death?: DeathDataDTO;
+  respec?: RespecDataDTO;
+  zone?: ZoneDataDTO;
+  debug_name?: string;
+  debug_code?: number;
+}
+
+export interface EventDTO {
+  type: string;
+  message: string;
+  timestamp: string;
+  data?: EventDataDTO;
+}
+
+export const METHOD_GET_SNAPSHOT =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetSnapshot";
+export const METHOD_SET_DEBUG = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebug";
+
+export function getSnapshot(): Promise<Snapshot> {
+  return Call.ByName(METHOD_GET_SNAPSHOT) as Promise<Snapshot>;
+}
+
+export function setDebug(enabled: boolean): Promise<void> {
+  return Call.ByName(METHOD_SET_DEBUG, enabled) as Promise<void>;
+}
+
+export function onSnapshot(handler: (snapshot: Snapshot) => void): () => void {
+  return Events.On("albion:snapshot", (ev) => handler(ev.data as Snapshot));
+}
+
+export function onEvents(handler: (batch: EventDTO[]) => void): () => void {
+  return Events.On("albion:events", (ev) => handler(ev.data as EventDTO[]));
+}
+
+export function onLog(handler: (log: LogDTO) => void): () => void {
+  return Events.On("albion:log", (ev) => handler(ev.data as LogDTO));
+}

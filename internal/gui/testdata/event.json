@@ -1,0 +1,137 @@
+[
+  {
+    "type": "fame",
+    "message": "⭐ FAME: +1234 | Pool: 50000000000 | Total: 987654",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "fame": {
+        "gained": 1234,
+        "total": 50000000000,
+        "all_time": 987654,
+        "daily": 4321
+      }
+    }
+  },
+  {
+    "type": "silver",
+    "message": "💰 Tester looted silver (500) from Mob | Total: 9999",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "silver": {
+        "amount": 500,
+        "total": 9999,
+        "daily": 125,
+        "counted": true,
+        "looted_by": "Tester",
+        "looted_from": "Mob"
+      }
+    }
+  },
+  {
+    "type": "loot",
+    "message": "🎒 Adept's Bag x3 looted by Tester from Mob",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "loot": {
+        "item_name": "Adept's Bag",
+        "quantity": 3,
+        "looted_by": "Tester",
+        "looted_from": "Mob"
+      }
+    }
+  },
+  {
+    "type": "kill",
+    "message": "⚔️ Kill recorded (total kills: 7)",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "kill": {
+        "total_kills": 7
+      }
+    }
+  },
+  {
+    "type": "death",
+    "message": "💀 Tester killed by Ganker (total deaths: 3)",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "death": {
+        "victim": "Tester",
+        "killer": "Ganker",
+        "total_deaths": 3
+      }
+    }
+  },
+  {
+    "type": "respec",
+    "message": "🏆 RESPEC: +100 credits | Silver cost: -250 | Total: 1000",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "respec": {
+        "gained": 100,
+        "paid_silver": 250,
+        "total": 1000,
+        "total_silver": 750,
+        "daily": 25
+      }
+    }
+  },
+  {
+    "type": "zone",
+    "message": "Sunken Catacombs",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "zone": {
+        "map_type": "Random Dungeon",
+        "display": "Sunken Catacombs",
+        "island_name": "Isle",
+        "cluster_index": "4000",
+        "previous": "Mists"
+      }
+    }
+  },
+  {
+    "type": "debug",
+    "message": "local player detected",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "debug_name": "Tester"
+    }
+  },
+  {
+    "type": "debug",
+    "message": "🔍 PartyDisbanded (231)",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "debug_code": 231
+    }
+  },
+  {
+    "type": "info",
+    "message": "plain-info",
+    "timestamp": "2026-12-06T15:04:05Z"
+  },
+  {
+    "type": "silver",
+    "message": "💰 Other looted silver (321) from Mob | Total: 9999",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "silver": {
+        "amount": 321,
+        "total": 9999,
+        "daily": 123,
+        "counted": false,
+        "looted_by": "Other",
+        "looted_from": "Mob"
+      }
+    }
+  },
+  {
+    "type": "debug",
+    "message": "🔍 Unused (0)",
+    "timestamp": "2026-12-06T15:04:05Z",
+    "data": {
+      "debug_code": 0
+    }
+  }
+]

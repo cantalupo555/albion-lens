@@ -1,0 +1,71 @@
+# Albion Lens GUI
+
+Desktop frontend for Albion Lens (Wails v3 + SolidJS), Linux build.
+This is PR B1: the foundation and Dashboard view. Event Log/Settings
+(B2) and the remaining parity views (C1) land in follow-up PRs;
+Linux packaging (deb/rpm/arch via nfpm, with the install-time
+capability grant) is included.
+
+The Go service layer lives in `internal/gui` (no Wails imports);
+`cmd/gui` is the Wails host and is built only with the `gui` build
+tag, so default `go build ./...` is unaffected.
+
+## Prerequisites
+
+- Go (see `go.mod`), Node >=22.12.0 + pnpm, `wails3` CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0` (pinned to the go.mod wails version))
+- Linux build dependencies: `libpcap-dev` (packet capture) and the
+  GTK4/WebKitGTK 6.0 development packages, e.g. on Ubuntu 24.04+ /
+  Debian 13+ (the floor for this stack, per the nfpm manifest);
+  `libcap2-bin` provides `setcap` for the capability grant below:
+
+  ```sh
+  sudo apt-get install libpcap-dev libgtk-4-dev libwebkitgtk-6.0-dev libcap2-bin
+  ```
+
+## Build and run
+
+From the repository root:
+
+```sh
+# Default task build (frontend + embedded assets + gui-tagged binary -> cmd/gui/bin/albion-lens-gui)
+(cd cmd/gui && wails3 build -tags gui)
+```
+
+Or manually, from the repository root (frontend first, then the tagged Go build):
+
+```sh
+pnpm --dir cmd/gui/frontend install
+pnpm --dir cmd/gui/frontend run build
+go build -tags gui -o /tmp/albion-lens-gui ./cmd/gui
+```
+
+Capture needs a capability grant on the built binary (repeat after
+every rebuild, since the file capability does not survive replacing
+the binary), with the path matching the build flavor:
+
+```sh
+sudo setcap cap_net_raw+ep cmd/gui/bin/albion-lens-gui   # task build
+sudo setcap cap_net_raw+ep /tmp/albion-lens-gui          # manual build
+```
+
+Without it, capture fails to open any device and the app exits with
+a fatal log naming each failed device before the window opens;
+grant the capability (or run with sudo) and retry. Packaged installs
+apply this grant at install time (see the nfpm postinstall script).
+
+## Flags
+
+Mirrors the TUI flags: `-list` (devices, exits before the GUI),
+`-device`, `-debug`, `-discover` (dumps discovered events to
+`output/` on exit), `-items` (item database directory).
+
+## Development checks
+
+```sh
+pnpm --dir cmd/gui/frontend run test        # Vitest suite (store/format/api/wire/Dashboard/App tests)
+pnpm --dir cmd/gui/frontend run lint        # Biome check
+pnpm --dir cmd/gui/frontend run typecheck   # tsc --noEmit
+pnpm --dir cmd/gui/frontend run build       # creates frontend/dist for the gui embed
+go test -tags gui ./cmd/gui ./internal/gui  # Go tests (cmd/gui host wiring + internal/gui service)
+go mod tidy                                 # plain tidy keeps the gui-tagged wails dep
+```

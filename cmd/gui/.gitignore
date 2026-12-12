@@ -1,0 +1,10 @@
+frontend/dist/*
+!frontend/dist/.gitkeep
+frontend/node_modules/
+bin/
+build/linux/*.desktop
+frontend/bindings/
+.task/
+build/linux/appimage/build/
+build/linux/appimage/albion-lens-gui
+build/linux/appimage/albion-lens-gui.png

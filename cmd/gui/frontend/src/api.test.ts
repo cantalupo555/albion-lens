@@ -1,0 +1,114 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  byNameCalls: [] as unknown[][],
+  handlers: new Map<string, (ev: { data: unknown }) => void>(),
+  nextValue: undefined as unknown,
+  nextError: null as Error | null,
+}));
+
+vi.mock("@wailsio/runtime", () => ({
+  Call: {
+    ByName: (...args: unknown[]) => {
+      h.byNameCalls.push(args);
+      if (h.nextError) return Promise.reject(h.nextError);
+      return Promise.resolve(h.nextValue ?? {});
+    },
+  },
+  Events: {
+    On: (name: string, cb: (ev: { data: unknown }) => void) => {
+      h.handlers.set(name, cb);
+      return () => {
+        h.handlers.delete(name);
+      };
+    },
+  },
+}));
+
+import { getSnapshot, onEvents, onLog, onSnapshot, setDebug } from "./api";
+
+const GET_SNAPSHOT_FQN = "github.com/cantalupo555/albion-lens/internal/gui.Service.GetSnapshot";
+const SET_DEBUG_FQN = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebug";
+
+beforeEach(() => {
+  h.byNameCalls.length = 0;
+  h.handlers.clear();
+  h.nextValue = undefined;
+  h.nextError = null;
+});
+
+describe("api runtime wrappers", () => {
+  it("getSnapshot calls ByName with the full FQN", async () => {
+    await getSnapshot();
+    expect(h.byNameCalls).toEqual([[GET_SNAPSHOT_FQN]]);
+  });
+
+  it("getSnapshot resolves with the ByName result", async () => {
+    const sentinel = { player: "Sentinel" };
+    h.nextValue = sentinel;
+    await expect(getSnapshot()).resolves.toBe(sentinel);
+  });
+
+  it("getSnapshot propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(getSnapshot()).rejects.toThrow("boom");
+  });
+
+  it("setDebug calls ByName with the FQN and the flag", async () => {
+    await setDebug(true);
+    expect(h.byNameCalls).toEqual([[SET_DEBUG_FQN, true]]);
+  });
+
+  it("setDebug(false) forwards false instead of hardcoding true", async () => {
+    await setDebug(false);
+    expect(h.byNameCalls).toEqual([[SET_DEBUG_FQN, false]]);
+  });
+
+  it("setDebug propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(setDebug(true)).rejects.toThrow("boom");
+  });
+
+  it("subscribes with literal event names and unwraps ev.data", () => {
+    const snapSeen: unknown[] = [];
+    const eventsSeen: unknown[] = [];
+    const logSeen: unknown[] = [];
+    const offSnapshot = onSnapshot((s) => {
+      snapSeen.push(s);
+    });
+    const offEvents = onEvents((b) => {
+      eventsSeen.push(b);
+    });
+    const offLog = onLog((l) => {
+      logSeen.push(l);
+    });
+
+    expect([...h.handlers.keys()].sort()).toEqual([
+      "albion:events",
+      "albion:log",
+      "albion:snapshot",
+    ]);
+
+    h.handlers.get("albion:snapshot")?.({ data: { player: "Tester" } });
+    expect(snapSeen).toEqual([{ player: "Tester" }]);
+    expect(eventsSeen).toEqual([]);
+    expect(logSeen).toEqual([]);
+
+    h.handlers.get("albion:events")?.({ data: [{ type: "fame" }] });
+    expect(eventsSeen).toEqual([[{ type: "fame" }]]);
+    expect(snapSeen).toEqual([{ player: "Tester" }]);
+
+    h.handlers.get("albion:log")?.({ data: { level: "info", message: "hi" } });
+    expect(logSeen).toEqual([{ level: "info", message: "hi" }]);
+
+    offEvents();
+    expect(h.handlers.has("albion:events")).toBe(false);
+    expect(h.handlers.has("albion:snapshot")).toBe(true);
+    expect(h.handlers.has("albion:log")).toBe(true);
+    offSnapshot();
+    expect(h.handlers.has("albion:snapshot")).toBe(false);
+    expect(h.handlers.has("albion:log")).toBe(true);
+    offLog();
+    expect(h.handlers.has("albion:log")).toBe(false);
+  });
+});

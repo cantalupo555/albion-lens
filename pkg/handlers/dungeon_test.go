@@ -625,3 +625,112 @@ func TestDungeonRunsSnapshotIsDefensiveCopy(t *testing.T) {
 		t.Errorf("internal run mutated via snapshot: %+v", again[0])
 	}
 }
+
+// TestRecentDungeonRunsLimitsExcludesActive verifies the tail limit, order,
+// and active exclusion of the narrow accessor.
+func TestRecentDungeonRunsLimitsExcludesActive(t *testing.T) {
+	h := NewAlbionHandler()
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	for i := range 6 {
+		entered := base.Add(time.Duration(i) * time.Hour)
+		h.EnterDungeon(entered)
+		h.ExitDungeon(entered.Add(10 * time.Minute))
+	}
+	activeEntered := base.Add(6 * time.Hour)
+	h.nowFunc = func() time.Time { return activeEntered.Add(30 * time.Second) } // before CloseAt (+90s): the sweep must keep it active
+	h.EnterDungeon(activeEntered)
+
+	recent, active := h.RecentDungeonRuns(5)
+	if len(recent) != 5 {
+		t.Fatalf("recent = %d runs, want the 5-run tail limit", len(recent))
+	}
+	if active == nil || active.Status != RunStatusActive {
+		t.Fatalf("active = %+v, want the active run", active)
+	}
+	if !active.EnteredAt.Equal(activeEntered) {
+		t.Errorf("active.EnteredAt = %v, want %v (a zero DungeonRun must fail here)", active.EnteredAt, activeEntered)
+	}
+	if wantClose := activeEntered.Add(DungeonCloseTimeout); !active.CloseAt.Equal(wantClose) {
+		t.Errorf("active.CloseAt = %v, want %v", active.CloseAt, wantClose)
+	}
+	wantFirst := base.Add(time.Hour)
+	if !recent[0].EnteredAt.Equal(wantFirst) {
+		t.Errorf("recent[0] entered %v, want %v (run #2; run #1 fell off the limit)", recent[0].EnteredAt, wantFirst)
+	}
+	for i, r := range recent {
+		wantEntered := base.Add(time.Duration(i+1) * time.Hour)
+		if !r.EnteredAt.Equal(wantEntered) {
+			t.Errorf("recent[%d] entered %v, want %v (full oldest-first order)", i, r.EnteredAt, wantEntered)
+		}
+	}
+	active.Fame = 999999
+	if _, again := h.RecentDungeonRuns(5); again == nil || again.Fame == 999999 {
+		t.Errorf("active after mutating the returned copy = %+v, want handler state untouched (defensive copy)", again)
+	}
+	if got := h.GetActiveDungeon(); got == nil || got.Fame == 999999 {
+		t.Errorf("GetActiveDungeon after copy mutation = %+v, want handler state untouched", got)
+	}
+	for _, r := range recent {
+		if r.Status == RunStatusActive {
+			t.Error("active run leaked into recent")
+		}
+	}
+
+	one, _ := h.RecentDungeonRuns(1)
+	if len(one) != 1 || !one[0].EnteredAt.Equal(base.Add(5*time.Hour)) {
+		t.Errorf("limit 1 recent = %+v, want only the newest completed run (entered %v)", one, base.Add(5*time.Hour))
+	}
+
+	empty, active2 := h.RecentDungeonRuns(0)
+	if empty == nil || len(empty) != 0 {
+		t.Errorf("limit 0 recent = %#v, want non-nil empty slice", empty)
+	}
+	if active2 == nil {
+		t.Error("limit 0 active = nil, want the active run still computed")
+	}
+}
+
+// TestRecentDungeonRunsExpiryAndCopies verifies a run expired by the single
+// sweep is included as Closed, and returned values are defensive copies.
+func TestRecentDungeonRunsExpiryAndCopies(t *testing.T) {
+	h := NewAlbionHandler()
+	entered := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	h.EnterDungeon(entered)
+	h.nowFunc = func() time.Time { return entered.Add(5 * time.Minute) } // past CloseAt (+90s)
+
+	recent, active := h.RecentDungeonRuns(5)
+	if active != nil {
+		t.Fatalf("active = %+v, want nil after expiry sweep", active)
+	}
+	if len(recent) != 1 || recent[0].Status != RunStatusClosed {
+		t.Fatalf("recent = %+v, want the expired run included as Closed", recent)
+	}
+
+	recent[0].Fame = 123456 // mutating the copy must not reach handler state
+	again, _ := h.RecentDungeonRuns(5)
+	if len(again) != 1 || again[0].Fame == 123456 {
+		t.Errorf("recent after copy mutation = %+v, want handler state untouched", again)
+	}
+}
+
+// TestRecentDungeonRunsEvenLengthOrder verifies oldest-first ordering for
+// an even number of completed runs (inner reversal pairs included).
+func TestRecentDungeonRunsEvenLengthOrder(t *testing.T) {
+	h := NewAlbionHandler()
+	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	for i := range 4 {
+		entered := base.Add(time.Duration(i) * time.Hour)
+		h.EnterDungeon(entered)
+		h.ExitDungeon(entered.Add(10 * time.Minute))
+	}
+	recent, _ := h.RecentDungeonRuns(5)
+	if len(recent) != 4 {
+		t.Fatalf("recent = %d runs, want 4 completed runs", len(recent))
+	}
+	for i, r := range recent {
+		want := base.Add(time.Duration(i) * time.Hour)
+		if !r.EnteredAt.Equal(want) {
+			t.Errorf("recent[%d] entered %v, want %v (oldest-first, even length)", i, r.EnteredAt, want)
+		}
+	}
+}

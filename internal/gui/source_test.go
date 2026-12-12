@@ -1,0 +1,133 @@
+package gui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/pkg/backend"
+)
+
+// TestManagerHandleSourceDelegatesPreStart verifies the production adapter
+// delegates channels, snapshot, debug, and export gating to the real
+// session Manager before Start (no capture needed: backend.New builds the
+// channels eagerly).
+func TestManagerHandleSourceDelegatesPreStart(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	mgr := session.New(session.Options{Discovery: true})
+	handle := NewManagerHandle(mgr)
+	src := handle.Source()
+	if src == nil {
+		t.Fatal("Source() = nil, want the manager-backed source")
+	}
+	svc := mgr.Service()
+	if src.Events() != svc.Events {
+		t.Error("Source.Events() is not the backend events channel")
+	}
+	if src.Stats() != svc.Stats {
+		t.Error("Source.Stats() is not the backend stats channel")
+	}
+	if src.OnlineStatus() != svc.OnlineStatus {
+		t.Error("Source.OnlineStatus() is not the backend online channel")
+	}
+	if snap := src.Snapshot(); !snap.Discovery {
+		t.Error("Snapshot().Discovery = false, want true for a discovery manager")
+	}
+
+	handle.SetDebug(true)
+	if !svc.IsDebug() {
+		t.Error("backend IsDebug = false after SetDebug(true), want true")
+	}
+	if snap := src.Snapshot(); !snap.Debug {
+		t.Error("Snapshot().Debug = false after SetDebug(true), want true (full BuildSnapshot delegation)")
+	}
+	if snap := src.Snapshot(); snap.Server.Known || snap.Logs == nil || snap.RecentRuns == nil {
+		t.Errorf("Snapshot() = %#v, want BuildSnapshot shape (unknown server pre-detect, non-nil slices)", snap)
+	}
+	handle.SetDebug(false)
+	if svc.IsDebug() {
+		t.Error("backend IsDebug = true after SetDebug(false), want false (arg must not be hardcoded)")
+	}
+	if snap := src.Snapshot(); snap.Debug {
+		t.Error("Snapshot().Debug = true after SetDebug(false), want false")
+	}
+	if snap := src.Snapshot(); snap.Server.Name != "Unknown" || snap.Zone.MapType != "Unknown" {
+		t.Errorf("Snapshot() Server/Zone = %#v/%#v, want Unknown/Unknown pre-detect", snap.Server, snap.Zone)
+	}
+
+	if _, err := handle.ExportDiscoveredEvents("out"); err == nil || !strings.Contains(err.Error(), "handler is not available yet") {
+		t.Errorf("Export pre-publish = %v, want handler-unavailable error", err)
+	}
+
+	plainMgr := session.New(session.Options{})
+	plain := NewManagerHandle(plainMgr)
+	if snap := plain.Source().Snapshot(); snap.Discovery {
+		t.Error("discovery-off Snapshot().Discovery = true, want false (must not be hardcoded)")
+	}
+	if err := NewManagerHandle(session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	})).Start(); err == nil {
+		t.Error("Start with a nonexistent device = nil error, want the capture failure (Start must delegate)")
+	}
+	if _, err := plain.ExportDiscoveredEvents("out"); err == nil || !strings.Contains(err.Error(), "discovery mode is not enabled") {
+		t.Errorf("Export with discovery off = %v, want discovery-off error", err)
+	}
+
+	// A discovery manager whose capture fails to start still publishes its
+	// handler pre-capture, so export lands under the requested dir (not cwd).
+	dir := t.TempDir()
+	disco := NewManagerHandle(session.New(session.Options{
+		Discovery:      true,
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	}))
+	_ = disco.Start() // capture fails; handler was published before capture
+	path, err := disco.ExportDiscoveredEvents(dir)
+	if err != nil {
+		t.Fatalf("Export after failed start = %v, want success under %s", err, dir)
+	}
+	rel, relErr := filepath.Rel(dir, path)
+	if relErr != nil || rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		t.Errorf("export path = %q, want under requested dir %q (rel=%q err=%v)", path, dir, rel, relErr)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("exported file %q: %v, want it written", path, err)
+	}
+}
+
+// TestNewManagerHandleNil verifies a nil Manager yields a nil handle so
+// gui.Service.Start's nil-session guard fires instead of dereferencing a
+// nil manager inside the assigned session.
+func TestNewManagerHandleNil(t *testing.T) {
+	if h := NewManagerHandle(nil); h != nil {
+		t.Errorf("NewManagerHandle(nil) = %T, want nil interface", h)
+	}
+	if h := NewManagerHandle(&session.Manager{}); h != nil {
+		t.Errorf("NewManagerHandle(zero Manager) = %T, want nil interface (nil backend service guard)", h)
+	}
+}
+
+// TestManagerHandleStopDelegatesToRunningManager verifies Stop() reaches
+// the session Manager (backend stop), skipping when loopback capture is
+// unavailable in the environment.
+func TestManagerHandleStopDelegatesToRunningManager(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	mgr := session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("lo")},
+	})
+	handle := NewManagerHandle(mgr)
+	if handle == nil {
+		t.Fatal("NewManagerHandle(lo manager) = nil, want handle")
+	}
+	if err := handle.Start(); err != nil {
+		t.Skipf("loopback capture unavailable in this environment: %v", err)
+	}
+	handle.Stop()
+	if mgr.Service().IsRunning() {
+		t.Error("backend still running after handle.Stop(), want Stop delegated to Manager")
+	}
+	if err := handle.Start(); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Errorf("Start after Stop = %v, want already-stopped error", err)
+	}
+}

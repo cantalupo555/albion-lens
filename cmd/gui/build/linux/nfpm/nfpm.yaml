@@ -1,0 +1,87 @@
+# Feel free to remove those if you don't want/need to use them.
+# Make sure to check the documentation at https://nfpm.goreleaser.com
+#
+# The lines below are called `modelines`. See `:help modeline`
+
+name: "albion-lens-gui"
+arch: ${GOARCH}
+platform: "linux"
+version: "${APP_VERSION}"
+section: "default"
+priority: "extra"
+maintainer: cantalupo555 <cantalupo@protonmail.com>
+description: "Albion Lens desktop GUI - real-time traffic analysis for Albion Online"
+vendor: "cantalupo555"
+homepage: "https://github.com/cantalupo555/albion-lens"
+license: "GPL-3.0"
+release: "1"
+
+contents:
+  - src: "./bin/albion-lens-gui"
+    dst: "/usr/bin/albion-lens-gui"
+    file_info:
+      mode: 0755
+  - src: "./build/appicon.png"
+    dst: "/usr/share/icons/hicolor/128x128/apps/albion-lens-gui.png"
+  - src: "./build/linux/albion-lens-gui.desktop"
+    dst: "/usr/share/applications/albion-lens-gui.desktop"
+
+# Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4 | libwebkit2gtk-6.0-4
+  - libpcap0.8
+  - libcap2-bin
+  - desktop-file-utils
+
+# Distribution-specific overrides for different package formats
+overrides:
+  # RPM packages for Fedora / RHEL / AlmaLinux / Rocky Linux
+  rpm:
+    depends:
+      - gtk4
+      - webkit2gtk6.0
+      - libpcap
+      - libcap
+      - desktop-file-utils
+
+  # Arch Linux packages
+  archlinux:
+    depends:
+      - gtk4
+      - webkit2gtk-6.0
+      - libpcap
+      - libcap
+      - desktop-file-utils
+
+# scripts section to ensure desktop database is updated after install
+scripts:
+  postinstall: "./build/linux/nfpm/scripts/postinstall.sh"
+  # You can also add preremove, postremove if needed
+  # preremove: "./build/linux/nfpm/scripts/preremove.sh"
+  # postremove: "./build/linux/nfpm/scripts/postremove.sh"
+
+# If you build your app with -tags gtk3 (legacy WebKit2GTK 4.1 stack — supported through v3.0.x, removed in v3.1),
+# replace the depends/overrides above with these:
+#
+# depends:
+#   - libgtk-3-0
+#   - libwebkit2gtk-4.1-0
+#   - libpcap0.8
+#   - libcap2-bin
+#   - desktop-file-utils
+# overrides:
+#   rpm:
+#     depends:
+#       - gtk3
+#       - webkit2gtk4.1
+#       - libpcap
+#       - libcap
+#       - desktop-file-utils
+#   archlinux:
+#     depends:
+#       - gtk3
+#       - webkit2gtk-4.1
+#       - libpcap
+#       - libcap
+#       - desktop-file-utils

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -3048,5 +3049,102 @@ func TestDebugNotifyOnUnknownCodeWhenDebugOn(t *testing.T) {
 
 	if debugCount != 1 {
 		t.Fatalf("debug callbacks = %d, want 1 for unknown code with debug on", debugCount)
+	}
+}
+
+// TestTotalsTodayReturnsTotalsAndToday verifies the narrow accessor reads
+// today's bucket (and only today's) under the fixed totals,today order.
+func TestTotalsTodayReturnsTotalsAndToday(t *testing.T) {
+	h := NewAlbionHandler()
+	h.applyTotalStats(TotalStats{
+		Fame: 9999, Silver: 8888, Respec: 777, RespecSilver: 666, Kills: 55, Deaths: 44, Loot: 33,
+		Daily: map[string]StatValues{
+			"2026-12-06": {Fame: 1111, Silver: 2222, Respec: 333, RespecSilver: 444, Kills: 5, Deaths: 4, Loot: 3},
+			"2026-12-05": {Fame: 42},
+		},
+	})
+
+	day := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	totals, today := h.TotalsToday(day)
+	if totals.Fame != 9999 || totals.Silver != 8888 || totals.Respec != 777 || totals.RespecSilver != 666 || totals.Kills != 55 || totals.Deaths != 44 || totals.Loot != 33 {
+		t.Errorf("totals = %+v, want the seeded cumulative counters", totals)
+	}
+	if today.Fame != 1111 || today.Silver != 2222 || today.Respec != 333 || today.RespecSilver != 444 || today.Kills != 5 || today.Deaths != 4 || today.Loot != 3 {
+		t.Errorf("today = %+v, want the 2026-12-06 bucket (totals/today swap must fail)", today)
+	}
+
+	_, nextDay := h.TotalsToday(day.AddDate(0, 0, 1))
+	if nextDay != (StatValues{}) {
+		t.Errorf("next day bucket = %+v, want zero for a day without a bucket", nextDay)
+	}
+}
+
+// TestTotalsTodayConcurrentConsistent drives TotalsToday against
+// concurrent applyTotalStats writes: the single-RLock read must never
+// expose a torn totals/today pair (and must be race-free under -race).
+func TestTotalsTodayConcurrentConsistent(t *testing.T) {
+	h := NewAlbionHandler()
+	day := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	state := func(v int64) TotalStats {
+		return TotalStats{
+			Fame: v, Silver: v,
+			Daily: map[string]StatValues{"2026-12-06": {Fame: v, Silver: v}},
+		}
+	}
+	h.applyTotalStats(state(111))
+
+	var wg sync.WaitGroup
+	var torn atomic.Int32
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				switch g % 3 {
+				case 0:
+					h.applyTotalStats(state(111))
+				case 1:
+					h.applyTotalStats(state(222))
+				default:
+					// In-place bucket writers (real event path): mutate the
+					// daily map under lock while readers snapshot it.
+					h.stats.addFame(1, day)
+					h.stats.addSilver(1, day)
+				}
+			}
+		}(g)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				totals, today := h.TotalsToday(day)
+				if totals.Fame != today.Fame || totals.Silver != today.Silver {
+					torn.Add(1)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if n := torn.Load(); n != 0 {
+		t.Errorf("torn totals/today reads = %d, want consistent single-lock snapshots", n)
+	}
+}
+
+// TestTotalsTodayUsesCallerZone verifies the today bucket keys off the
+// caller-supplied timezone's calendar day, not UTC.
+func TestTotalsTodayUsesCallerZone(t *testing.T) {
+	h := NewAlbionHandler()
+	h.applyTotalStats(TotalStats{
+		Fame: 9999,
+		Daily: map[string]StatValues{
+			"2026-12-06": {Fame: 111},
+			"2026-12-07": {Fame: 222},
+		},
+	})
+	zone := time.FixedZone("UTC-3", -3*60*60)
+	day := time.Date(2026, 12, 6, 23, 0, 0, 0, zone)
+	_, today := h.TotalsToday(day)
+	if today.Fame != 111 {
+		t.Errorf("today.Fame = %d, want the 2026-12-06 bucket of the caller zone (UTC conversion must fail)", today.Fame)
 	}
 }

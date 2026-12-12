@@ -1,0 +1,85 @@
+# This file contains the configuration for this project.
+# When you update `info` or `fileAssociations`, rebuild the assets with `wails3 build` (it regenerates them from this file).
+# Note that this will overwrite any changes you have made to the assets.
+version: '3'
+
+# This information is used to generate the build assets.
+info:
+  companyName: "cantalupo555" # The name of the company
+  productName: "Albion Lens" # The name of the application
+  productIdentifier: "io.github.cantalupo555.albionlens" # The unique product identifier
+  description: "Albion Online traffic capture companion" # The application description
+  copyright: "(c) 2026 cantalupo555" # Copyright text
+  comments: "Albion Lens desktop GUI" # Comments
+  version: "0.0.1" # The application version
+  # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
+  #                               # Should match the name of your .icon file without the extension
+  #                               # If not set and Assets.car exists, defaults to "appicon"
+
+# iOS build configuration (uncomment to customise iOS project generation)
+# Note: Keys under `ios` OVERRIDE values under `info` when set.
+# ios:
+#   # The iOS bundle identifier used in the generated Xcode project (CFBundleIdentifier)
+#   bundleID: "com.mycompany.myproduct"
+#   # The display name shown under the app icon (CFBundleDisplayName/CFBundleName)
+#   displayName: "My Product"
+#   # The app version to embed in Info.plist (CFBundleShortVersionString/CFBundleVersion)
+#   version: "0.0.1"
+#   # The company/organisation name for templates and project settings
+#   company: "My Company"
+#   # Additional comments to embed in Info.plist metadata
+#   comments: "Some Product Comments"
+
+# Dev mode configuration
+dev_mode:
+  # Resolved via filepath.Abs from the working directory (cmd/gui under
+  # `wails3 dev`), so "../.." is the repo root: the watcher watches the
+  # whole tree (pkg/, internal/ edits rebuild) and execute processes
+  # start at the repo root, hence the `cd cmd/gui` prefixes below. The
+  # ignore dirs are repo-root-relative against this root.
+  root_path: "../.."
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - cmd/gui/frontend
+      - cmd/gui/bin
+    file:
+      - .DS_Store
+      - .gitignore
+      - .gitkeep
+      - "*_test.go"
+    watched_extension:
+      - "*.go"
+      - "*.js" # Watch for changes to JS/TS files included using the //wails:include directive.
+      - "*.ts" # The frontend directory will be excluded entirely by the setting above.
+    git_ignore: true
+  executes:
+    - cmd: cd cmd/gui && wails3 build DEV=true
+      type: blocking
+    - cmd: sudo setcap cap_net_raw+ep cmd/gui/bin/albion-lens-gui
+      type: blocking
+    - cmd: cd cmd/gui && wails3 task common:dev:frontend
+      type: background
+      # No readiness block: wails3 dev auto-applies a TCP readiness probe for
+      # this step from FRONTEND_DEVSERVER_URL, which it derives from
+      # WAILS_VITE_PORT, so a custom port stays covered.
+    - cmd: cd cmd/gui && wails3 task run
+      type: primary
+      exit_policy: shutdown
+
+# File Associations
+# More information at: https://v3.wails.io/noit/done/yet
+fileAssociations:
+#  - ext: wails
+#    name: Wails
+#    description: Wails Application File
+#    iconName: wailsFileIcon
+#    role: Editor
+#  - ext: jpg
+#    name: JPEG
+#    description: Image File
+#    iconName: jpegFileIcon
+#    role: Editor
+#    mimeType: image/jpeg  # (optional)
