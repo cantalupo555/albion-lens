@@ -427,6 +427,37 @@ func (h *AlbionHandler) GetDungeonRuns() []*DungeonRun {
 	return h.copyDungeonRunsLocked()
 }
 
+// RecentDungeonRuns returns defensive copies of the last limit completed
+// runs (oldest first) and the active run, under a single lock acquisition
+// and a single expiry sweep. Only runs with Status == RunStatusActive are
+// excluded from recent; a run closed by that sweep is included as Closed.
+// Copies cover only the returned tail. recent is never nil: limit <= 0
+// yields an empty slice while active is still computed. active is a copy
+// or nil when no dungeon is active (mirroring GetActiveDungeon).
+func (h *AlbionHandler) RecentDungeonRuns(limit int) (recent []DungeonRun, active *DungeonRun) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	h.closeExpiredLocked(h.nowFunc())
+
+	recent = []DungeonRun{}
+	if limit > 0 {
+		for i := len(h.dungeonRuns) - 1; i >= 0 && len(recent) < limit; i-- {
+			if h.dungeonRuns[i].Status == RunStatusActive {
+				continue
+			}
+			recent = append(recent, *h.dungeonRuns[i])
+		}
+		for l, r := 0, len(recent)-1; l < r; l, r = l+1, r-1 {
+			recent[l], recent[r] = recent[r], recent[l]
+		}
+	}
+	if h.activeRun != nil {
+		cp := *h.activeRun
+		active = &cp
+	}
+	return recent, active
+}
+
 // DungeonRunsSnapshot returns a defensive copy of the recorded run history
 // (oldest first) for inspection by tests or the UI without holding the handler
 // lock. Like GetDungeonRuns it closes any run whose 90s timer has elapsed, so

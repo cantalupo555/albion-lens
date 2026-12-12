@@ -99,6 +99,21 @@ func (c *totalCounters) snapshot() TotalStats {
 	}
 }
 
+// totalsAndToday returns the seven cumulative scalars plus today's bucket
+// under one read lock, without copying the Daily/Hourly maps. today is the
+// zero StatValues when now's day has no bucket.
+func (c *totalCounters) totalsAndToday(now time.Time) (totals, today StatValues) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	totals = StatValues{
+		Fame: c.fame, Silver: c.silver, Respec: c.respec,
+		RespecSilver: c.respecSilver, Kills: c.kills,
+		Deaths: c.deaths, Loot: c.loot,
+	}
+	today = c.daily[now.Format("2006-01-02")]
+	return totals, today
+}
+
 // apply overwrites all seven counters and replaces both bucket maps. Used when
 // restoring persisted state. nil maps are treated as empty.
 func (c *totalCounters) apply(s TotalStats) {
@@ -1171,6 +1186,17 @@ type TotalStats struct {
 // call concurrently with event processing.
 func (h *AlbionHandler) TotalSnapshot() TotalStats {
 	return h.readTotalStats()
+}
+
+// TotalsToday returns the cumulative totals and today's bucket under one
+// read lock, without copying the Daily/Hourly maps (TotalSnapshot remains
+// the full-copy API for persistence/hydration). Return order is FIXED:
+// totals first, today second — both are StatValues, so a swap compiles;
+// callers must not swap. today is zero when now's day has no bucket. now
+// should use the same location convention as bucket writes (production:
+// local on both sides).
+func (h *AlbionHandler) TotalsToday(now time.Time) (totals, today StatValues) {
+	return h.stats.totalsAndToday(now)
 }
 
 // readTotalStats is the single source of truth for reading the seven
