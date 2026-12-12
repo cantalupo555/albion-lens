@@ -69,8 +69,32 @@ describe("Dashboard rendering", () => {
 
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html.indexOf("newer-silver")).toBeLessThan(html.indexOf("older-fame"));
+    expect(html.indexOf("text-silver")).toBeGreaterThan(-1);
     expect(html.indexOf("text-silver")).toBeLessThan(html.indexOf("newer-silver"));
+    expect(html.indexOf("text-fame")).toBeGreaterThan(-1);
     expect(html.indexOf("text-fame")).toBeLessThan(html.indexOf("older-fame"));
+    expect(html).toContain("Tester");
+    expect(html).toContain("Offline");
+    expect(html).toContain("bg-mist");
+    expect(html).toContain("No zone yet");
+    store.applySnapshot(
+      snap({
+        player: "",
+        online: true,
+        zone: {
+          display: "Elms",
+          map_type: "",
+          cluster_index: "",
+          island_name: "",
+          has_dungeon_info: false,
+        },
+      }),
+    );
+    const htmlOnline = renderToString(() => createComponent(Dashboard, {}));
+    expect(htmlOnline).toContain("Online");
+    expect(htmlOnline).toContain("bg-emerald-400");
+    expect(htmlOnline).toContain("Elms");
+    expect(htmlOnline).not.toContain("No zone yet");
     expect(html).toContain("Unknown server");
     expect(html).not.toContain("9,999");
     expect(html).toContain("500 silver");
@@ -111,10 +135,10 @@ describe("Dashboard rendering", () => {
           loot: 77,
         },
         today: {
-          fame: 11,
-          silver: 22,
+          fame: 37,
+          silver: 58,
           respec: 33,
-          respec_silver: 44,
+          respec_silver: 92,
           kills: 5,
           deaths: 6,
           loot: 7,
@@ -155,24 +179,33 @@ describe("Dashboard rendering", () => {
       return html.slice(i, i + 240);
     };
     expect(seg("Fame")).toContain("1,111");
-    expect(seg("Fame")).toContain("Today 11");
+    expect(seg("Fame")).toContain("Today 37");
     expect(seg("Silver")).toContain("2,222");
-    expect(seg("Silver")).toContain("Today 22");
+    expect(seg("Silver")).toContain("Today 58");
     expect(seg("Kills")).toContain("55");
     expect(seg("Deaths")).toContain("66");
     expect(seg("Loot")).toContain("77");
     expect(seg("Respec Silver")).toContain("444");
-    expect(seg("Respec Silver")).toContain("Today 44");
+    expect(seg("Respec Silver")).toContain("Today 92");
     expect(seg("Uptime")).toContain("1h 01m");
     expect(seg("Packets/sec")).toContain(">13<");
     expect(seg("Received")).toContain("12,345");
     expect(seg("Dropped")).toContain(">9<");
     for (const type of ["loot", "kill", "death", "respec", "zone", "warning", "debug"] as const) {
+      expect(html.indexOf(`text-${type}`), `text-${type} class present`).toBeGreaterThan(-1);
       expect(html.indexOf(`text-${type}`)).toBeLessThan(html.indexOf(`${type}-msg`));
     }
     const infoIdx = html.indexOf("info-msg");
     expect(infoIdx).toBeGreaterThan(-1);
-    expect(html.slice(Math.max(0, infoIdx - 240), infoIdx)).toContain("text-mist");
+    const infoTypeIdx = html.indexOf(">info<");
+    expect(infoTypeIdx).toBeGreaterThan(-1);
+    expect(html.slice(Math.max(0, infoTypeIdx - 80), infoTypeIdx)).toContain("text-mist");
+    const entered = new Date("2026-12-06T15:04:05Z");
+    const pad = (n: number) => String(n).padStart(2, "0");
+    expect(html).toContain("entered");
+    expect(html).toContain(
+      `${pad(entered.getHours())}:${pad(entered.getMinutes())}:${pad(entered.getSeconds())}`,
+    );
   });
   it("renders the server name when known", () => {
     store.applySnapshot(snap({ player: "Tester", server: { name: "Europe", known: true } }));

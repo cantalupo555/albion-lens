@@ -26,7 +26,7 @@ func TestAppEmitterPassthrough(t *testing.T) {
 	payload := []string{"evt"}
 	e.Emit("sentinel:event", payload)
 	if gotName != "sentinel:event" || !reflect.DeepEqual(gotData, payload) {
-		t.Errorf("emit passthrough = (%q, %#v), want (albion:events, payload)", gotName, gotData)
+		t.Errorf("emit passthrough = (%q, %#v), want (sentinel:event, payload)", gotName, gotData)
 	}
 }
 
@@ -47,7 +47,7 @@ func TestAppEmitterWiredPassthrough(t *testing.T) {
 	select {
 	case ev := <-delivered:
 		if ev.Name != "sentinel:event" || !reflect.DeepEqual(ev.Data, payload) {
-			t.Errorf("wired emit delivery = (%q, %#v), want (albion:events, payload)", ev.Name, ev.Data)
+			t.Errorf("wired emit delivery = (%q, %#v), want (sentinel:event, payload)", ev.Name, ev.Data)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("wired emit did not deliver to the app listener within 2s")

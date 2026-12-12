@@ -9,10 +9,10 @@ describe("wire fixture", () => {
       new URL("../../../../internal/gui/testdata/snapshot.json", import.meta.url),
     );
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Snapshot;
-    expect(parsed).toEqual({
+    const expected = {
       player: "Tester",
       online: true,
-      debug: true,
+      debug: false,
       discovery: true,
       server: { name: "Europe", known: true },
       zone: {
@@ -92,7 +92,8 @@ describe("wire fixture", () => {
           timestamp: "2026-12-06T15:00:00Z",
         },
       ],
-    });
+    } satisfies Snapshot;
+    expect(parsed).toEqual(expected);
   });
 
   it("parses the Go golden events covering every kind", () => {

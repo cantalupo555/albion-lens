@@ -1,7 +1,7 @@
 {
   "player": "Tester",
   "online": true,
-  "debug": true,
+  "debug": false,
   "discovery": true,
   "server": {
     "name": "Europe",

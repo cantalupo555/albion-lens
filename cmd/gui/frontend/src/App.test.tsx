@@ -58,6 +58,7 @@ describe("App wiring", () => {
     const { renderToString } = await import("solid-js/web");
     const App = (await import("./App")).default;
     let dispose: (() => void) | undefined;
+    h.snapValue = { ...h.store.emptySnapshot(), player: "Settled" };
     const html = renderToString(() =>
       createRoot((d) => {
         dispose = d;
@@ -67,12 +68,18 @@ describe("App wiring", () => {
     expect(html).toContain("MockDashboard");
     expect(h.getSnapshotCalls).toBe(1);
     expect(h.offs).toEqual([]);
+    // The initial pull settles the gate with the distinctive snapshot.
+    for (let i = 0; i < 20 && h.store.snapshot().player !== "Settled"; i++) {
+      await Promise.resolve();
+    }
+    expect(h.store.snapshot().player).toBe("Settled");
     const fireEvents = h.handlers.get("events") as unknown as (batch: unknown[]) => void;
     const fireLog = h.handlers.get("log") as unknown as (log: unknown) => void;
     const fireSnapshot = h.handlers.get("snapshot") as unknown as (s: unknown) => void;
     fireEvents([{ type: "fame", message: "app-event", timestamp: "2026-12-06T15:04:05Z" }]);
     fireLog({ level: "info", message: "app-log", timestamp: "2026-12-06T15:04:05Z" });
     fireSnapshot({ player: "Live" });
+    expect(h.store.snapshot().player).toBe("Live");
     expect(h.store.events().map((e) => e.message)).toEqual(["app-event"]);
     expect(h.store.logs().map((l) => l.message)).toEqual(["app-log"]);
     expect(h.handlers.has("snapshot")).toBe(true);

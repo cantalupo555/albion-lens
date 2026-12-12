@@ -276,7 +276,35 @@ describe("store", () => {
       expect(calls).toBe(3);
       expect(store.snapshot().player).toBe("Recovered");
       expect(store.loadError()).toBe("");
+      const errorLogs = store
+        .logs()
+        .filter((l) => l.message.includes("Failed to load initial snapshot"));
+      expect(errorLogs).toHaveLength(1);
+      expect(errorLogs[0]?.level).toBe("error");
       cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("startSnapshotSync does not pull again after cleanup during retry backoff", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const cleanup = store.startSnapshotSync({
+        onSnapshot: () => () => {},
+        onEvents: () => () => {},
+        onLog: () => () => {},
+        getSnapshot: async () => {
+          calls++;
+          throw new Error("boom");
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toBe(1);
+      cleanup();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls).toBe(1);
     } finally {
       vi.useRealTimers();
     }
@@ -374,6 +402,8 @@ describe("store", () => {
   it("applySnapshot ignores null payloads and non-array fields", () => {
     store.applySnapshot(snap({ player: "Kept" }));
     expect(() => store.applySnapshot(null as unknown as Snapshot)).not.toThrow();
+    expect(store.snapshot().player).toBe("Kept");
+    expect(() => store.applySnapshot(undefined as unknown as Snapshot)).not.toThrow();
     expect(store.snapshot().player).toBe("Kept");
     const malformed = {
       ...store.emptySnapshot(),
@@ -497,5 +527,9 @@ describe("store", () => {
     expect(all.length).toBe(200);
     expect(all[0]?.message).toBe("log50");
     expect(all[all.length - 1]?.message).toBe("log249");
+    const before = store.logs();
+    store.applyLog(null as unknown as LogDTO);
+    store.applyLog(undefined as unknown as LogDTO);
+    expect(store.logs()).toEqual(before);
   });
 });

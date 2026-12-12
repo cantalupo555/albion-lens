@@ -170,9 +170,40 @@ func waitForEmits(t *testing.T, emitter *fakeEmitter, name string, want int) {
 func TestServiceStartSubscribesBeforeStart(t *testing.T) {
 	var order []string
 	sess := newFakeSession(&order)
+	sess.startGate = make(chan struct{})
 	svc, emitter, _ := newTestService(t, sess)
 
-	if err := svc.Start(); err != nil {
+	startDone := make(chan error, 1)
+	go func() { startDone <- svc.Start() }()
+	deadline := time.Now().Add(2 * time.Second)
+	for !sess.started.Load() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !sess.started.Load() {
+		t.Fatal("session Start never entered")
+	}
+
+	// An event emitted while activation is blocked must be picked up by
+	// the already-launched events loop (buffered pre-ready): launching
+	// the loops only after sess.Start would strand it in the backend
+	// channel buffer where the pre-ready cap could drop it.
+	sess.src.eventsCh <- backend.GameEvent{Type: backend.EventType("info"), Message: "during-start", Timestamp: time.Unix(1_700_000_000, 0)}
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		svc.logMu.Lock()
+		n := len(svc.pendingEvents)
+		svc.logMu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pendingEvents during gated Start = %d, want 1 (events loop must launch before sess.Start)", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	close(sess.startGate)
+	if err := <-startDone; err != nil {
 		t.Fatalf("Start: %v", err)
 	}
 	defer svc.Stop()
@@ -192,6 +223,16 @@ func TestServiceStartSubscribesBeforeStart(t *testing.T) {
 	}
 	if snap.RecentRuns == nil {
 		t.Error("GetSnapshot().RecentRuns = nil, want empty non-nil slice")
+	}
+
+	// The during-activation event rides the first poll's buffered flush.
+	batches := emitter.byName(EventNameEvents)
+	if len(batches) != 1 {
+		t.Fatalf("event batches after first poll = %d, want the single during-start flush", len(batches))
+	}
+	flushed := batches[0].data.([]EventDTO)
+	if len(flushed) != 1 || flushed[0].Message != "during-start" {
+		t.Errorf("flushed batch = %#v, want only the during-start event", flushed)
 	}
 
 	// A populated RecentRuns from the source must survive the poll: the
@@ -308,6 +349,15 @@ func TestServiceForwardsStatsAndStatus(t *testing.T) {
 
 // TestServiceStopDrainsLoops verifies Stop stops the session and no further
 // events are emitted afterwards even if the source channels receive more.
+// TestServiceEventNameWireLiterals pins the literal frontend event names:
+// the api.ts client listens on these strings, so a mutated constant
+// would silently break delivery while constant-keyed tests stay green.
+func TestServiceEventNameWireLiterals(t *testing.T) {
+	if EventNameEvents != "albion:events" || EventNameLog != "albion:log" || EventNameSnapshot != "albion:snapshot" {
+		t.Errorf("wire event names = %q/%q/%q, want albion:events/albion:log/albion:snapshot", EventNameEvents, EventNameLog, EventNameSnapshot)
+	}
+}
+
 func TestServiceStopDrainsLoops(t *testing.T) {
 	NewService(ServiceOptions{}).Stop() // before Start: must not panic
 
@@ -399,6 +449,9 @@ func TestServiceBuffersPreReadyLogs(t *testing.T) {
 	if len(snap.Logs) != 1 || snap.Logs[0].Level != "warning" || !strings.Contains(snap.Logs[0].Message, "early warning") {
 		t.Fatalf("first snapshot Logs = %#v, want the buffered warning", snap.Logs)
 	}
+	if snap.Logs[0].Timestamp.IsZero() {
+		t.Error("buffered log Timestamp is zero, want notify time (frontend clock must not render year 1)")
+	}
 
 	snap2 := svc.GetSnapshot()
 	if len(snap2.Logs) != 0 {
@@ -410,6 +463,9 @@ func TestServiceBuffersPreReadyLogs(t *testing.T) {
 	logged := emitter.byName(EventNameLog)[0].data.(LogDTO)
 	if logged.Level != "info" || logged.Message != "later info" {
 		t.Errorf("direct log emit = %#v, want info/later info", logged)
+	}
+	if logged.Timestamp.IsZero() {
+		t.Error("direct log Timestamp is zero, want notify time")
 	}
 }
 
@@ -696,6 +752,9 @@ func TestServiceBuffersPreReadyLogsCap(t *testing.T) {
 	}
 	if snap.Logs[0].Message != "51 diagnostic(s) dropped before startup completed" {
 		t.Errorf("first buffered log = %q, want the 51-count dropped marker (50 cap drops + 1 trim-displaced, accumulated, not assigned)", snap.Logs[0].Message)
+	}
+	if snap.Logs[0].Level != "warning" {
+		t.Errorf("dropped marker Level = %q, want warning", snap.Logs[0].Level)
 	}
 	if !strings.Contains(snap.Logs[1].Message, "msg 52") {
 		t.Errorf("second buffered log = %q, want msg 52 (marker reserves the head slot)", snap.Logs[1].Message)
@@ -1385,6 +1444,30 @@ func (b *lockedBuffer) String() string {
 // TestServiceConcurrentSetLogFallback drives notify concurrently while the
 // host sets the fallback writer: every diagnostic must be delivered
 // exactly once across the buffered flush and direct writes (race-clean).
+// gatedWriter blocks inside its first Write (holding mu) until release
+// is closed, holding a fallback flush open mid-write.
+type gatedWriter struct {
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (w *gatedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.once.Do(func() { close(w.entered) })
+	<-w.release
+	return w.buf.Write(p)
+}
+
+func (w *gatedWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
 func TestServiceConcurrentSetLogFallback(t *testing.T) {
 	var order []string
 	sess := newFakeSession(&order)
@@ -1406,7 +1489,10 @@ func TestServiceConcurrentSetLogFallback(t *testing.T) {
 		}(g)
 	}
 	// Set the fallback while notifies are in flight (after overflow is
-	// guaranteed so the dropped marker is written exactly once).
+	// guaranteed so the dropped marker is written exactly once). The
+	// gated writer holds the flush open so the remaining notifies
+	// execute concurrently with it: dropping logMu from
+	// SetLogFallback then races the shared buffer state (-race).
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		svc.logMu.Lock()
@@ -1420,11 +1506,19 @@ func TestServiceConcurrentSetLogFallback(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	buf := &lockedBuffer{}
-	svc.SetLogFallback(buf)
+	gw := &gatedWriter{entered: make(chan struct{}), release: make(chan struct{})}
+	fallbackDone := make(chan struct{})
+	go func() {
+		svc.SetLogFallback(gw)
+		close(fallbackDone)
+	}()
+	<-gw.entered // flush in progress, first write held
+	time.Sleep(100 * time.Millisecond)
+	close(gw.release)
+	<-fallbackDone
 	wg.Wait()
 
-	out := buf.String()
+	out := gw.String()
 	var markerN int
 	if _, err := fmt.Sscanf(out, "warning: %d diagnostic(s) dropped before startup completed", &markerN); err != nil {
 		t.Fatalf("parse dropped marker from fallback output: %v (head: %.120q)", err, out)
@@ -1612,6 +1706,12 @@ func TestServiceBuffersPreReadyCapsOneDropped(t *testing.T) {
 	if len(snap.Logs) != 200 || snap.Logs[0].Message != "2 diagnostic(s) dropped before startup completed" || !strings.Contains(snap.Logs[1].Message, "msg 3") {
 		t.Fatalf("snapshot Logs = %d entries first %q, want 200 with the exact 2-dropped marker (1 cap drop + 1 trim-displaced) then msg 3", len(snap.Logs), snap.Logs[0].Message)
 	}
+	if snap.Logs[0].Level != "warning" {
+		t.Errorf("log dropped marker Level = %q, want warning", snap.Logs[0].Level)
+	}
+	if snap.Logs[0].Timestamp.IsZero() {
+		t.Error("log dropped marker Timestamp is zero, want flush time")
+	}
 	batches := emitter.byName(EventNameEvents)
 	if len(batches) != 1 {
 		t.Fatalf("batches after GetSnapshot = %d, want the single buffered flush", len(batches))
@@ -1619,6 +1719,9 @@ func TestServiceBuffersPreReadyCapsOneDropped(t *testing.T) {
 	flushed := batches[0].data.([]EventDTO)
 	if len(flushed) != 200 {
 		t.Fatalf("flushed batch len = %d, want 200 (marker + newest 199)", len(flushed))
+	}
+	if flushed[0].Timestamp.IsZero() {
+		t.Error("event dropped marker Timestamp is zero, want flush time")
 	}
 	if flushed[0].Message != "2 event(s) dropped before startup completed" || flushed[1].Message != "evt 3" || flushed[199].Message != "evt 201" {
 		t.Fatalf("flushed first/second/last = %q/%q/%q len %d, want 2-dropped marker (1 cap drop + 1 trim-displaced) + evt 3..evt 201", flushed[0].Message, flushed[1].Message, flushed[199].Message, len(flushed))

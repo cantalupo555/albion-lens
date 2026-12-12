@@ -126,6 +126,10 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 	if !snap.Online || snap.Debug || !snap.Discovery {
 		t.Errorf("Online/Debug/Discovery = %v/%v/%v, want true/false/true (swap must fail)", snap.Online, snap.Debug, snap.Discovery)
 	}
+	snapPair := BuildSnapshot(&fakeSnapshotSource{handler: src.handler, discovery: true, player: "Tester"})
+	if snapPair.Online || !snapPair.Discovery {
+		t.Errorf("Online/Discovery = %v/%v, want false/true pairwise (Online must not follow IsDiscovery)", snapPair.Online, snapPair.Discovery)
+	}
 	if !snap.Server.Known || snap.Server.Name != "Europe" {
 		t.Errorf("Server = %#v, want known Europe", snap.Server)
 	}
@@ -437,6 +441,76 @@ func TestConvertEventPayloads(t *testing.T) {
 			},
 		},
 		{
+			name:    "typed-nil fame payload yields nil data",
+			event:   backend.GameEvent{Type: "fame", Message: "preset nil", Timestamp: ts, Data: (*handlers.FameEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil fame payload", d)
+				}
+			},
+		},
+		{
+			name:    "typed-nil silver payload yields nil data",
+			event:   backend.GameEvent{Type: "silver", Message: "preset nil", Timestamp: ts, Data: (*handlers.SilverEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil silver payload", d)
+				}
+			},
+		},
+		{
+			name:    "typed-nil loot payload yields nil data",
+			event:   backend.GameEvent{Type: "loot", Message: "preset nil", Timestamp: ts, Data: (*handlers.LootEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil loot payload", d)
+				}
+			},
+		},
+		{
+			name:    "typed-nil kill payload yields nil data",
+			event:   backend.GameEvent{Type: "kill", Message: "preset nil", Timestamp: ts, Data: (*handlers.KillEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil kill payload", d)
+				}
+			},
+		},
+		{
+			name:    "typed-nil death payload yields nil data",
+			event:   backend.GameEvent{Type: "death", Message: "preset nil", Timestamp: ts, Data: (*handlers.DeathEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil death payload", d)
+				}
+			},
+		},
+		{
+			name:    "typed-nil respec payload yields nil data",
+			event:   backend.GameEvent{Type: "respec", Message: "preset nil", Timestamp: ts, Data: (*handlers.RespecEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil respec payload", d)
+				}
+			},
+		},
+		{
+			name:    "typed-nil zone payload yields nil data",
+			event:   backend.GameEvent{Type: "zone", Message: "preset nil", Timestamp: ts, Data: (*handlers.ZoneEventData)(nil)},
+			wantMsg: "preset nil",
+			check: func(t *testing.T, d *EventDataDTO) {
+				if d != nil {
+					t.Errorf("Data = %#v, want nil for typed-nil zone payload", d)
+				}
+			},
+		},
+		{
 			name:    "unknown payload yields nil data",
 			event:   backend.GameEvent{Type: "info", Message: "mystery", Timestamp: ts, Data: struct{ X int }{X: 1}},
 			wantMsg: "mystery",
@@ -479,7 +553,7 @@ func literalSnapshot() Snapshot {
 	return Snapshot{
 		Player:    "Tester",
 		Online:    true,
-		Debug:     true,
+		Debug:     false,
 		Discovery: true,
 		Server:    ServerDTO{Name: "Europe", Known: true},
 		Zone:      ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
@@ -533,6 +607,33 @@ func TestSnapshotWireFixture(t *testing.T) {
 		want := bytes.ReplaceAll(variant, []byte("\r\n"), []byte("\n"))
 		if !bytes.Equal(want, append(data, '\n')) {
 			t.Errorf("snapshot wire fixture mismatch (%s)\ngot:\n%s\nwant:\n%s", name, data, want)
+		}
+	}
+
+	// The golden has online/discovery both true, so that pair's tag swap
+	// is invisible there; marshal single-true permutations to pin every
+	// pairing of the three boolean tags.
+	for _, tc := range []struct {
+		name                string
+		snap                Snapshot
+		online, debug, disc bool
+	}{
+		{"only online", Snapshot{Player: "T", Online: true}, true, false, false},
+		{"only debug", Snapshot{Player: "T", Debug: true}, false, true, false},
+		{"only discovery", Snapshot{Player: "T", Discovery: true}, false, false, true},
+	} {
+		raw, err := json.Marshal(tc.snap)
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", tc.name, err)
+		}
+		var tags map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &tags); err != nil {
+			t.Fatalf("%s: unmarshal: %v", tc.name, err)
+		}
+		for key, want := range map[string]bool{"online": tc.online, "debug": tc.debug, "discovery": tc.disc} {
+			if got := string(tags[key]) == "true"; got != want {
+				t.Errorf("%s: %s tag = %s, want %v (tag swap between the boolean fields)", tc.name, key, tags[key], want)
+			}
 		}
 	}
 }
@@ -635,6 +736,13 @@ func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	}
 	if snap.Parser.UptimeSeconds < 100 || snap.Parser.UptimeSeconds > 140 {
 		t.Errorf("Parser.UptimeSeconds = %d, want ~120 for the seeded start time", snap.Parser.UptimeSeconds)
+	}
+	if snap.Server.Known {
+		t.Errorf("Server.Known = true, want false for the zero-value server (HasDungeonInfo=true must not leak into Known)")
+	}
+	snapKnown := BuildSnapshot(&fakeSnapshotSource{handler: h, server: serverdetect.ServerLocationEurope, player: "Tester"})
+	if !snapKnown.Server.Known || snapKnown.Online {
+		t.Errorf("known-server offline snapshot = Known %v / Online %v, want true/false (Known must not follow IsOnline)", snapKnown.Server.Known, snapKnown.Online)
 	}
 }
 
