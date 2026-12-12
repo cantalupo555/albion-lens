@@ -80,11 +80,10 @@ tasks:
     # one regenerates frontend/bindings (-clean deletes it first) while the
     # other's bundler is reading it, failing intermittently with
     # 'Could not resolve "./bindings/<pkg>"' (#4637).
+    # No sources/generates: DEV drives the output bundle (not capturable by
+    # timestamps) and deleted outputs must regenerate, not read up-to-date.
     run: once
     dir: frontend
-    sources:
-      - "**/*"
-      - exclude: node_modules/**/*
     deps:
       - task: install:frontend:deps
       - task: generate:bindings
@@ -139,14 +138,11 @@ tasks:
 
   generate:bindings:
     summary: Generates bindings for the frontend
+    # No sources/generates: BUILD_FLAGS/OBFUSCATED change the output but
+    # cannot be keyed by timestamps, and deleted bindings must regenerate.
     run: once
     deps:
       - task: go:mod:tidy
-    sources:
-      - "../../**/*.go"
-      - "../../go.mod"
-      - "../../go.sum"
-      - "frontend/bindings/**/*"  # Rerun when switching between dev/production mode causes changes in output
     cmds:
       - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
 

@@ -32,10 +32,12 @@ info:
 
 # Dev mode configuration
 dev_mode:
-  # Resolved relative to the working directory (cmd/gui under `wails3 dev`,
-  # via filepath.Abs in the refresh engine), so ".." is the repo root for
-  # watching; execute processes start in <repo>/cmd, hence the `cd gui` prefixes below.
-  root_path: ".."
+  # Resolved via filepath.Abs from the working directory (cmd/gui under
+  # `wails3 dev`), so "../.." is the repo root: the watcher watches the
+  # whole tree (pkg/, internal/ edits rebuild) and execute processes
+  # start at the repo root, hence the `cd cmd/gui` prefixes below. The
+  # ignore dirs are repo-root-relative against this root.
+  root_path: "../.."
   log_level: warn
   debounce: 1000
   ignore:
@@ -54,16 +56,16 @@ dev_mode:
       - "*.ts" # The frontend directory will be excluded entirely by the setting above.
     git_ignore: true
   executes:
-    - cmd: cd gui && wails3 build DEV=true
+    - cmd: cd cmd/gui && wails3 build DEV=true
       type: blocking
-    - cmd: sudo setcap cap_net_raw+ep gui/bin/albion-lens-gui
+    - cmd: sudo setcap cap_net_raw+ep cmd/gui/bin/albion-lens-gui
       type: blocking
-    - cmd: cd gui && wails3 task common:dev:frontend
+    - cmd: cd cmd/gui && wails3 task common:dev:frontend
       type: background
       # No readiness block: wails3 dev auto-applies a TCP readiness probe for
       # this step from FRONTEND_DEVSERVER_URL, which it derives from
       # WAILS_VITE_PORT, so a custom port stays covered.
-    - cmd: cd gui && wails3 task run
+    - cmd: cd cmd/gui && wails3 task run
       type: primary
       exit_policy: shutdown
 
