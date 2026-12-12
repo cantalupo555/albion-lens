@@ -14,10 +14,12 @@ tag, so default `go build ./...` is unaffected.
 
 - Go (see `go.mod`), Node >=22.12.0 + pnpm, `wails3` CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0` (pinned to the go.mod wails version))
 - Linux build dependencies: `libpcap-dev` (packet capture) and the
-  GTK4/WebKitGTK 6.0 development packages, e.g. on Debian/Ubuntu:
+  GTK4/WebKitGTK 6.0 development packages, e.g. on Ubuntu 24.04+ /
+  Debian 13+ (the floor for this stack, per the nfpm manifest);
+  `libcap2-bin` provides `setcap` for the capability grant below:
 
   ```sh
-  sudo apt-get install libpcap-dev libgtk-4-dev libwebkitgtk-6.0-dev
+  sudo apt-get install libpcap-dev libgtk-4-dev libwebkitgtk-6.0-dev libcap2-bin
   ```
 
 ## Build and run
