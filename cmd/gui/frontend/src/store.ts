@@ -54,6 +54,9 @@ let snapshotSeeded = false;
 // payloads (missing arrays) are normalized to empty arrays at this
 // boundary so views can read them unconditionally.
 export function applySnapshot(next: Snapshot): void {
+  if (!next) {
+    return;
+  }
   const normalized: Snapshot = {
     ...next,
     recent_runs: Array.isArray(next.recent_runs) ? next.recent_runs : [],
@@ -68,11 +71,12 @@ export function applySnapshot(next: Snapshot): void {
 }
 
 // createSnapshotGate drops live snapshots that arrive before the initial
-// GetSnapshot pull settles. Those snapshots were emitted before the
-// initial reply was built, so the initial state is at least as fresh;
-// replaying one would overwrite fresher state until the next stats tick.
-// settle() applies the initial snapshot, whose buffered logs seed the
-// store exactly once.
+// GetSnapshot pull settles: the initial reply is the authoritative first
+// state (its snapshot was built before the ready flip and carries the
+// buffered logs), so a live snapshot landing mid-pull must not overwrite
+// it — the next stats tick (~1s) refreshes state anyway. settle()
+// applies the initial snapshot, whose buffered logs seed the store
+// exactly once.
 export function createSnapshotGate(): {
   applyLive: (snap: Snapshot) => void;
   settle: (applyInitial: () => void) => void;
@@ -107,6 +111,9 @@ export function applyBatch(batch: EventDTO[]): void {
 }
 
 export function applyLog(log: LogDTO): void {
+  if (!log) {
+    return;
+  }
   setLogs((prev) => [...prev, log].slice(-MAX_LOGS));
 }
 
@@ -123,19 +130,33 @@ export function startSnapshotSync(deps: {
   const gate = createSnapshotGate();
   const offs = [deps.onSnapshot(gate.applyLive), deps.onEvents(applyBatch), deps.onLog(applyLog)];
   let cancelled = false;
-  deps
-    .getSnapshot()
-    .then((snap) => {
-      if (!cancelled) gate.settle(() => applySnapshot(snap));
-    })
-    .catch((err: unknown) => {
-      if (cancelled) return;
-      const message = `Failed to load initial snapshot: ${String(err)}`;
-      gate.settle(() => {
-        setLoadError(message);
-        applyLog({ level: "error", message, timestamp: new Date().toISOString() });
-      });
-    });
+  // Retry the initial pull until it succeeds (or teardown): a failure
+  // before the backend flips ready leaves live channels suppressed, so a
+  // single attempt would freeze the dashboard on the empty snapshot. The
+  // first failure settles the gate with the error banner; retries stay
+  // quiet until success clears it.
+  const pullInitial = async (): Promise<void> => {
+    let failureSettled = false;
+    while (!cancelled) {
+      try {
+        const snap = await deps.getSnapshot();
+        if (!cancelled) gate.settle(() => applySnapshot(snap));
+        return;
+      } catch (err: unknown) {
+        if (cancelled) return;
+        if (!failureSettled) {
+          failureSettled = true;
+          const message = `Failed to load initial snapshot: ${String(err)}`;
+          gate.settle(() => {
+            setLoadError(message);
+            applyLog({ level: "error", message, timestamp: new Date().toISOString() });
+          });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  };
+  void pullInitial();
   return () => {
     cancelled = true;
     offs.forEach((off) => {

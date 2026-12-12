@@ -296,16 +296,25 @@ func ConvertEvent(ev backend.GameEvent) EventDTO {
 	data := &EventDataDTO{}
 	switch d := ev.Data.(type) {
 	case *handlers.FameEventData:
+		if d == nil {
+			return dto
+		}
 		data.Fame = &FameDataDTO{Gained: d.Gained, Total: d.Total, AllTime: d.AllTime, Daily: d.Daily}
 		if dto.Message == "" {
 			dto.Message = fmt.Sprintf("⭐ FAME: +%d | Pool: %d | Total: %d", d.Gained, d.Total, d.AllTime)
 		}
 	case *handlers.SilverEventData:
+		if d == nil {
+			return dto
+		}
 		data.Silver = &SilverDataDTO{Amount: d.Amount, Total: d.Total, Daily: d.Daily, Counted: d.Counted, LootedBy: d.LootedBy, LootedFrom: d.LootedFrom}
 		if dto.Message == "" {
 			dto.Message = fmt.Sprintf("💰 %s looted silver (%d) from %s | Total: %d", d.LootedBy, d.Amount, d.LootedFrom, d.Total)
 		}
 	case *handlers.RespecEventData:
+		if d == nil {
+			return dto
+		}
 		data.Respec = &RespecDataDTO{Gained: d.Gained, PaidSilver: d.PaidSilver, Total: d.Total, TotalSilver: d.TotalSilver, Daily: d.Daily}
 		if dto.Message == "" {
 			if d.PaidSilver > 0 {
@@ -315,16 +324,25 @@ func ConvertEvent(ev backend.GameEvent) EventDTO {
 			}
 		}
 	case *handlers.LootEventData:
+		if d == nil {
+			return dto
+		}
 		data.Loot = &LootDataDTO{ItemName: d.ItemName, Quantity: d.Quantity, LootedBy: d.LootedBy, LootedFrom: d.LootedFrom}
 		if dto.Message == "" {
 			dto.Message = fmt.Sprintf("🎒 %s x%d looted by %s from %s", d.ItemName, d.Quantity, d.LootedBy, d.LootedFrom)
 		}
 	case *handlers.KillEventData:
+		if d == nil {
+			return dto
+		}
 		data.Kill = &KillDataDTO{TotalKills: d.TotalKills}
 		if dto.Message == "" {
 			dto.Message = fmt.Sprintf("⚔️ Kill recorded (total kills: %d)", d.TotalKills)
 		}
 	case *handlers.DeathEventData:
+		if d == nil {
+			return dto
+		}
 		data.Death = &DeathDataDTO{Victim: d.Victim, Killer: d.Killer, TotalDeaths: d.TotalDeaths}
 		if dto.Message == "" {
 			if d.Killer != "" {
@@ -334,6 +352,9 @@ func ConvertEvent(ev backend.GameEvent) EventDTO {
 			}
 		}
 	case *handlers.ZoneEventData:
+		if d == nil {
+			return dto
+		}
 		data.Zone = &ZoneDataDTO{
 			MapType:      d.MapType.String(),
 			Display:      d.Display,
