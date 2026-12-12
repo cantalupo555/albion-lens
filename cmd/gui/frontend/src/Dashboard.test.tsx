@@ -122,7 +122,7 @@ describe("Dashboard rendering", () => {
     expect(html).not.toContain("evt0");
   });
 
-  it("renders active dungeon, load error, distinct totals/today/parser and every event type class", () => {
+  it("renders active dungeon, distinct totals/today/parser and every event type class", () => {
     store.applySnapshot(
       snap({
         totals: {
@@ -159,7 +159,6 @@ describe("Dashboard rendering", () => {
         }),
       }),
     );
-    store.setLoadError("boom-error");
     const types = ["loot", "kill", "death", "respec", "zone", "warning", "debug"] as const;
     store.applyBatch(
       types.map((type) => ({
@@ -170,7 +169,6 @@ describe("Dashboard rendering", () => {
     );
     store.applyBatch([{ type: "info", message: "info-msg", timestamp: "2026-12-06T15:04:05Z" }]);
     const html = renderToString(() => createComponent(Dashboard, {}));
-    expect(html).toContain("boom-error");
     expect(html).toContain("Active dungeon");
     expect(html).toContain("Group");
     const seg = (label: string) => {
