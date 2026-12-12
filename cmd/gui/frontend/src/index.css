@@ -29,3 +29,7 @@ body {
   color: var(--color-fg);
   font-family: var(--font-sans);
 }
+
+.scroll-list {
+  @apply mt-2 max-h-[40vh] space-y-1 overflow-y-auto focus-visible:outline-2 focus-visible:outline-gold-bright;
+}

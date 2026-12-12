@@ -1,32 +1,8 @@
 import { createMemo, For, Show } from "solid-js";
 import StatCard from "../components/StatCard";
+import { typeClass } from "../components/typeClass";
 import { formatClock, formatInt, formatUptime } from "../format";
-import { events, loadError, snapshot } from "../store";
-
-function typeClass(type: string): string {
-  switch (type) {
-    case "fame":
-      return "text-fame";
-    case "silver":
-      return "text-silver";
-    case "loot":
-      return "text-loot";
-    case "kill":
-      return "text-kill";
-    case "death":
-      return "text-death";
-    case "respec":
-      return "text-respec";
-    case "zone":
-      return "text-zone";
-    case "warning":
-      return "text-warning";
-    case "debug":
-      return "text-debug";
-    default:
-      return "text-mist";
-  }
-}
+import { events, snapshot } from "../store";
 
 export default function Dashboard() {
   const recentEvents = createMemo(() => events().slice(-8).reverse());
@@ -35,7 +11,6 @@ export default function Dashboard() {
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
       <header class="flex flex-wrap items-center gap-3">
-        <h1 class="text-xl font-semibold text-gold-bright">Albion Lens</h1>
         <Show when={snapshot().player}>
           <span class="text-sm text-mist">{snapshot().player}</span>
         </Show>
@@ -56,16 +31,7 @@ export default function Dashboard() {
         </span>
       </header>
 
-      <main>
-        <Show when={loadError()}>
-          <div
-            role="alert"
-            class="mt-4 rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
-          >
-            {loadError()}
-          </div>
-        </Show>
-
+      <div>
         <Show when={snapshot().active_dungeon}>
           {(run) => (
             <div class="mt-4 rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
@@ -175,7 +141,7 @@ export default function Dashboard() {
             </Show>
           </section>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

@@ -357,35 +357,35 @@ describe("store", () => {
     expect(store.logs()).toEqual([]);
   });
 
-  it("applySnapshot caps seeded-plus-live logs at 200 keeping newest in order", () => {
-    for (let i = 0; i < 150; i++) {
+  it("applySnapshot caps seeded-plus-live logs at 1000 keeping newest in order", () => {
+    for (let i = 0; i < 750; i++) {
       store.applyLog({ level: "info", message: `live${i}`, timestamp: TS });
     }
-    const bufferedLogs: LogDTO[] = Array.from({ length: 150 }, (_, i) => ({
+    const bufferedLogs: LogDTO[] = Array.from({ length: 750 }, (_, i) => ({
       level: "warning",
       message: `buf${i}`,
       timestamp: TS,
     }));
     store.applySnapshot(snap({ logs: bufferedLogs }));
     const all = store.logs();
-    expect(all.length).toBe(200);
-    expect(all[0]?.message).toBe("buf100");
-    expect(all[49]?.message).toBe("buf149");
-    expect(all[50]?.message).toBe("live0");
-    expect(all[all.length - 1]?.message).toBe("live149");
+    expect(all.length).toBe(1000);
+    expect(all[0]?.message).toBe("buf500");
+    expect(all[249]?.message).toBe("buf749");
+    expect(all[250]?.message).toBe("live0");
+    expect(all[all.length - 1]?.message).toBe("live749");
   });
 
-  it("applySnapshot caps seeded logs at 200 keeping newest", () => {
-    const seedLogs: LogDTO[] = Array.from({ length: 250 }, (_, i) => ({
+  it("applySnapshot caps seeded logs at 1000 keeping newest", () => {
+    const seedLogs: LogDTO[] = Array.from({ length: 1250 }, (_, i) => ({
       level: "info",
       message: `log${i}`,
       timestamp: TS,
     }));
     store.applySnapshot(snap({ logs: seedLogs }));
     const seeded = store.logs();
-    expect(seeded.length).toBe(200);
-    expect(seeded[0]?.message).toBe("log50");
-    expect(seeded[seeded.length - 1]?.message).toBe("log249");
+    expect(seeded.length).toBe(1000);
+    expect(seeded[0]?.message).toBe("log250");
+    expect(seeded[seeded.length - 1]?.message).toBe("log1249");
   });
 
   it("applySnapshot normalizes missing arrays", () => {
@@ -463,40 +463,40 @@ describe("store", () => {
     });
   });
 
-  it("applyBatch caps events at 200 keeping newest", () => {
-    const batch: EventDTO[] = Array.from({ length: 250 }, (_, i) => fameEvent(i, `m${i}`));
+  it("applyBatch caps events at 1000 keeping newest", () => {
+    const batch: EventDTO[] = Array.from({ length: 1250 }, (_, i) => fameEvent(i, `m${i}`));
     store.applyBatch(batch);
     const evs = store.events();
-    expect(evs.length).toBe(200);
-    expect(evs[evs.length - 1]?.message).toBe("m249");
-    expect(evs[0]?.message).toBe("m50");
+    expect(evs.length).toBe(1000);
+    expect(evs[evs.length - 1]?.message).toBe("m1249");
+    expect(evs[0]?.message).toBe("m250");
   });
 
   it("applyBatch trims across successive small batches keeping order", () => {
-    const first: EventDTO[] = Array.from({ length: 75 }, (_, i) => fameEvent(i, `a${i}`));
-    const second: EventDTO[] = Array.from({ length: 75 }, (_, i) => fameEvent(i, `b${i}`));
-    const third: EventDTO[] = Array.from({ length: 75 }, (_, i) => fameEvent(i, `c${i}`));
+    const first: EventDTO[] = Array.from({ length: 375 }, (_, i) => fameEvent(i, `a${i}`));
+    const second: EventDTO[] = Array.from({ length: 375 }, (_, i) => fameEvent(i, `b${i}`));
+    const third: EventDTO[] = Array.from({ length: 375 }, (_, i) => fameEvent(i, `c${i}`));
     store.applyBatch(first);
     store.applyBatch(second);
     store.applyBatch(third);
     const evs = store.events();
-    expect(evs.length).toBe(200);
-    // Retained window is the newest 200: a25..a74, b0..b74, c0..c74.
-    expect(evs[0]?.message).toBe("a25");
-    expect(evs[49]?.message).toBe("a74");
-    expect(evs[50]?.message).toBe("b0");
-    expect(evs[124]?.message).toBe("b74");
-    expect(evs[125]?.message).toBe("c0");
-    expect(evs[evs.length - 1]?.message).toBe("c74");
+    expect(evs.length).toBe(1000);
+    // Retained window is the newest 1000: a125..a374, b0..b374, c0..c374.
+    expect(evs[0]?.message).toBe("a125");
+    expect(evs[249]?.message).toBe("a374");
+    expect(evs[250]?.message).toBe("b0");
+    expect(evs[624]?.message).toBe("b374");
+    expect(evs[625]?.message).toBe("c0");
+    expect(evs[evs.length - 1]?.message).toBe("c374");
   });
 
-  it("applyBatch at exactly 200 after existing events keeps only the new batch", () => {
+  it("applyBatch at exactly 1000 after existing events keeps only the new batch", () => {
     store.applyBatch(Array.from({ length: 10 }, (_, i) => fameEvent(i, `p${i}`)));
-    store.applyBatch(Array.from({ length: 200 }, (_, i) => fameEvent(i, `q${i}`)));
+    store.applyBatch(Array.from({ length: 1000 }, (_, i) => fameEvent(i, `q${i}`)));
     const evs = store.events();
-    expect(evs.length).toBe(200);
+    expect(evs.length).toBe(1000);
     expect(evs[0]?.message).toBe("q0");
-    expect(evs[evs.length - 1]?.message).toBe("q199");
+    expect(evs[evs.length - 1]?.message).toBe("q999");
   });
 
   it("applyBatch ignores empty and non-array batches", () => {
@@ -509,27 +509,353 @@ describe("store", () => {
     expect(store.events().map((e) => e.message)).toEqual(["kept"]);
   });
 
-  it("applyBatch at 199 after existing events keeps the previous tail", () => {
+  it("applyBatch at 999 after existing events keeps the previous tail", () => {
     store.applyBatch(Array.from({ length: 10 }, (_, i) => fameEvent(i, `p${i}`)));
-    store.applyBatch(Array.from({ length: 199 }, (_, i) => fameEvent(i, `q${i}`)));
+    store.applyBatch(Array.from({ length: 999 }, (_, i) => fameEvent(i, `q${i}`)));
     const evs = store.events();
-    expect(evs.length).toBe(200);
+    expect(evs.length).toBe(1000);
     expect(evs[0]?.message).toBe("p9");
     expect(evs[1]?.message).toBe("q0");
-    expect(evs[evs.length - 1]?.message).toBe("q198");
+    expect(evs[evs.length - 1]?.message).toBe("q998");
   });
 
-  it("applyLog appends and caps at 200 keeping newest", () => {
-    for (let i = 0; i < 250; i++) {
+  it("applyLog appends and caps at 1000 keeping newest", () => {
+    for (let i = 0; i < 1250; i++) {
       store.applyLog({ level: "info", message: `log${i}`, timestamp: TS });
     }
     const all = store.logs();
-    expect(all.length).toBe(200);
-    expect(all[0]?.message).toBe("log50");
-    expect(all[all.length - 1]?.message).toBe("log249");
+    expect(all.length).toBe(1000);
+    expect(all[0]?.message).toBe("log250");
+    expect(all[all.length - 1]?.message).toBe("log1249");
     const before = store.logs();
     store.applyLog(null as unknown as LogDTO);
     store.applyLog(undefined as unknown as LogDTO);
     expect(store.logs()).toEqual(before);
+  });
+
+  it("activeView defaults to dashboard and switches views", () => {
+    expect(store.activeView()).toBe("dashboard");
+    store.setActiveView("eventlog");
+    expect(store.activeView()).toBe("eventlog");
+    store.setActiveView("settings");
+    expect(store.activeView()).toBe("settings");
+    store.setActiveView("dashboard");
+    expect(store.activeView()).toBe("dashboard");
+  });
+
+  it("clearEvents empties events and keeps logs", () => {
+    store.applyBatch([ev("info", "evt-kept-check")]);
+    store.applyLog({ level: "info", message: "log-kept", timestamp: TS });
+    store.clearEvents();
+    expect(store.events()).toEqual([]);
+    expect(store.logs().map((l) => l.message)).toEqual(["log-kept"]);
+  });
+
+  it("clearLogs before settle cancels the buffered-log seed", () => {
+    store.clearLogs();
+    store.applySnapshot(
+      snap({
+        logs: [{ level: "warning", message: "buffered", timestamp: TS }],
+      }),
+    );
+    expect(store.logs()).toEqual([]);
+  });
+
+  it("createPendingToggle shares one pending flag across instances", () => {
+    const first = store.createPendingToggle();
+    const second = store.createPendingToggle();
+    expect(first.begin()).toBe(true);
+    expect(second.begin()).toBe(false);
+    expect(second.pending()).toBe(true);
+    first.finish();
+    expect(second.pending()).toBe(false);
+    expect(second.begin()).toBe(true);
+    second.finish();
+  });
+
+  it("startSnapshotSync skips persisted apply while a toggle is pending", async () => {
+    const toggle = store.createPendingToggle();
+    expect(toggle.begin()).toBe(true);
+    const setDebugCalls: boolean[] = [];
+    const cleanup = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => snap({ player: "Tester", debug: false }),
+      setDebug: async (b: boolean) => {
+        setDebugCalls.push(b);
+      },
+      loadDebugPreference: () => true,
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+    expect(setDebugCalls).toEqual([]);
+    toggle.finish();
+    cleanup();
+  });
+
+  it("clearLogs empties logs and keeps events", () => {
+    store.applyBatch([ev("info", "evt-kept")]);
+    store.applyLog({ level: "info", message: "log-gone", timestamp: TS });
+    store.clearLogs();
+    expect(store.logs()).toEqual([]);
+    expect(store.events().map((e) => e.message)).toEqual(["evt-kept"]);
+  });
+
+  it("viewKeyAction maps 1/2/3 and ignores modifiers and form fields", () => {
+    expect(store.viewKeyAction({ key: "1" })).toBe("dashboard");
+    expect(store.viewKeyAction({ key: "2" })).toBe("eventlog");
+    expect(store.viewKeyAction({ key: "3" })).toBe("settings");
+    expect(store.viewKeyAction({ key: "4" })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", ctrlKey: true })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", metaKey: true })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", altKey: true })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", target: { tagName: "INPUT" } })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", target: { tagName: "TEXTAREA" } })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", target: { tagName: "SELECT" } })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", target: { isContentEditable: true } })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "2", target: { tagName: "DIV" } })).toBe("eventlog");
+    expect(store.viewKeyAction({ key: "2", target: null })).toBe("eventlog");
+  });
+
+  it("applyDebugToggle saves only after setDebug resolves and routes errors", async () => {
+    const forwarded: boolean[] = [];
+    const saved: boolean[] = [];
+    const errors: string[] = [];
+    await store.applyDebugToggle(true, {
+      setDebug: async (b) => {
+        forwarded.push(b);
+      },
+      saveDebugPreference: (b) => saved.push(b),
+      onError: (m) => errors.push(m),
+    });
+    expect(forwarded).toEqual([true]);
+    expect(saved).toEqual([true]);
+    expect(errors).toEqual([""]);
+    const forwardedFalse: boolean[] = [];
+    const savedFalse: boolean[] = [];
+    const errorsFalse: string[] = [];
+    await store.applyDebugToggle(false, {
+      setDebug: async (b) => {
+        forwardedFalse.push(b);
+      },
+      saveDebugPreference: (b) => savedFalse.push(b),
+      onError: (m) => errorsFalse.push(m),
+    });
+    expect(forwardedFalse).toEqual([false]);
+    expect(savedFalse).toEqual([false]);
+    expect(errorsFalse).toEqual([""]);
+    const saved2: boolean[] = [];
+    const errors2: string[] = [];
+    await store.applyDebugToggle(false, {
+      setDebug: async () => {
+        throw new Error("boom");
+      },
+      saveDebugPreference: (b) => saved2.push(b),
+      onError: (m) => errors2.push(m),
+    });
+    expect(saved2).toEqual([]);
+    expect(errors2).toEqual(["Failed to update debug setting: Error: boom"]);
+    expect(store.logs().map((l) => [l.level, l.message])).toEqual([
+      ["error", "Failed to update debug setting: Error: boom"],
+    ]);
+    const errTs = store.logs()[0]?.timestamp ?? "";
+    expect(errTs).not.toBe("");
+    expect(Number.isNaN(Date.parse(errTs))).toBe(false);
+  });
+
+  it("startSnapshotSync re-applies a differing persisted debug preference on settle", async () => {
+    const setDebugCalls: boolean[] = [];
+    const cleanup = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => snap({ player: "Tester", debug: false }),
+      setDebug: async (b: boolean) => {
+        setDebugCalls.push(b);
+      },
+      loadDebugPreference: () => true,
+    });
+    for (let i = 0; i < 20 && setDebugCalls.length === 0; i++) {
+      await Promise.resolve();
+    }
+    expect(setDebugCalls).toEqual([true]);
+    cleanup();
+  });
+
+  it("startSnapshotSync does not re-apply when persisted matches or is absent", async () => {
+    const flushUntil = async (calls: boolean[]) => {
+      for (let i = 0; i < 20; i++) {
+        await Promise.resolve();
+      }
+      return calls;
+    };
+    const callsMatch: boolean[] = [];
+    const cleanupMatch = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => snap({ player: "Tester", debug: true }),
+      setDebug: async (b: boolean) => {
+        callsMatch.push(b);
+      },
+      loadDebugPreference: () => true,
+    });
+    await flushUntil(callsMatch);
+    expect(callsMatch).toEqual([]);
+    cleanupMatch();
+    const callsAbsent: boolean[] = [];
+    const cleanupAbsent = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => snap({ player: "Tester", debug: false }),
+      setDebug: async (b: boolean) => {
+        callsAbsent.push(b);
+      },
+      loadDebugPreference: () => undefined,
+    });
+    await flushUntil(callsAbsent);
+    expect(callsAbsent).toEqual([]);
+    cleanupAbsent();
+  });
+
+  it("startSnapshotSync applies persisted debug only on success settle, never on failure or throwing loader", async () => {
+    vi.useFakeTimers();
+    try {
+      const setDebugCalls: boolean[] = [];
+      let calls = 0;
+      const cleanup = store.startSnapshotSync({
+        onSnapshot: () => () => {},
+        onEvents: () => () => {},
+        onLog: () => () => {},
+        getSnapshot: async () => {
+          calls++;
+          if (calls < 2) throw new Error("boom");
+          return snap({ player: "Tester", debug: false });
+        },
+        setDebug: async (b: boolean) => {
+          setDebugCalls.push(b);
+        },
+        loadDebugPreference: () => true,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(setDebugCalls).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(setDebugCalls).toEqual([true]);
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+    const setDebugCalls2: boolean[] = [];
+    let snapCalls2 = 0;
+    const cleanup2 = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => {
+        snapCalls2++;
+        return snap({ player: "Recovered2", debug: false });
+      },
+      setDebug: async (b: boolean) => {
+        setDebugCalls2.push(b);
+      },
+      loadDebugPreference: () => {
+        throw new Error("storage down");
+      },
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+    expect(setDebugCalls2).toEqual([]);
+    expect(store.snapshot().player).toBe("Recovered2");
+    expect(store.loadError()).toBe("");
+    expect(snapCalls2).toBe(1);
+    cleanup2();
+  });
+
+  it("startSnapshotSync settled apply survives a rejecting setDebug", async () => {
+    let attempts = 0;
+    const cleanup = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => snap({ player: "Tester", debug: false }),
+      setDebug: async () => {
+        attempts++;
+        throw new Error("bridge down");
+      },
+      loadDebugPreference: () => true,
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+    expect(attempts).toBe(1);
+    expect(store.snapshot().player).toBe("Tester");
+    expect(store.loadError()).toBe("");
+    cleanup();
+  });
+
+  it("startSnapshotSync does not apply persisted debug after cleanup before settle", async () => {
+    const slot: { resolve: ((s: Snapshot) => void) | null } = { resolve: null };
+    const pending = new Promise<Snapshot>((res) => {
+      slot.resolve = res;
+    });
+    const setDebugCalls: boolean[] = [];
+    const cleanup = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: () => pending,
+      setDebug: async (b: boolean) => {
+        setDebugCalls.push(b);
+      },
+      loadDebugPreference: () => true,
+    });
+    cleanup();
+    slot.resolve?.(snap({ player: "Tester", debug: false }));
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+    expect(setDebugCalls).toEqual([]);
+  });
+
+  it("createPendingToggle admits one toggle at a time and re-admits after finish", () => {
+    const toggle = store.createPendingToggle();
+    expect(toggle.pending()).toBe(false);
+    expect(toggle.begin()).toBe(true);
+    expect(toggle.pending()).toBe(true);
+    expect(toggle.begin()).toBe(false);
+    toggle.finish();
+    expect(toggle.pending()).toBe(false);
+    expect(toggle.begin()).toBe(true);
+    toggle.finish();
+  });
+
+  it("toggleRevertValue reverts only when an error was left", () => {
+    expect(store.toggleRevertValue("", true)).toBeUndefined();
+    expect(store.toggleRevertValue("", false)).toBeUndefined();
+    expect(store.toggleRevertValue("boom", true)).toBe(true);
+    expect(store.toggleRevertValue("boom", false)).toBe(false);
+  });
+
+  it("startSnapshotSync re-applies a persisted false preference when snapshot debug is on", async () => {
+    const setDebugCalls: boolean[] = [];
+    const cleanup = store.startSnapshotSync({
+      onSnapshot: () => () => {},
+      onEvents: () => () => {},
+      onLog: () => () => {},
+      getSnapshot: async () => snap({ player: "Tester", debug: true }),
+      setDebug: async (b: boolean) => {
+        setDebugCalls.push(b);
+      },
+      loadDebugPreference: () => false,
+    });
+    for (let i = 0; i < 20 && setDebugCalls.length === 0; i++) {
+      await Promise.resolve();
+    }
+    expect(setDebugCalls).toEqual([false]);
+    cleanup();
   });
 });
