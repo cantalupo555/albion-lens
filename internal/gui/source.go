@@ -1,0 +1,76 @@
+package gui
+
+import (
+	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+// Source is the read surface the gui Service consumes from a capture
+// session. The real implementation delegates to the pre-start
+// *backend.Service handle, whose channels exist before Start.
+//
+// ServerChanged is deliberately not exposed: that channel is
+// point-to-point and already owned by the session's region watcher, so a
+// second consumer would steal persistence transitions. Region changes
+// reach the frontend through the periodic snapshot instead.
+type Source interface {
+	// Events returns the game-event channel. It exists before Start, so
+	// subscribing before Start loses nothing.
+	Events() <-chan backend.GameEvent
+	// Stats returns the 1s parser-stats channel (nil packets pre-Start).
+	Stats() <-chan *photon.Stats
+	// OnlineStatus returns the online/offline transition channel.
+	OnlineStatus() <-chan bool
+	// Snapshot returns the current dashboard snapshot; handler/parser-derived
+	// fields are zero before Start, while Debug/Discovery reflect the
+	// configured backend options.
+	Snapshot() Snapshot
+}
+
+// SessionHandle is the session lifecycle surface the gui Service drives.
+// The real adapter wraps *session.Manager.
+type SessionHandle interface {
+	// Start activates capture; Source must have been obtained first.
+	Start() error
+	// Stop tears the session down; safe after a failed Start.
+	Stop()
+	// Source returns the pre-start read surface. Call before Start.
+	Source() Source
+	// SetDebug forwards the debug toggle to the backend handler.
+	SetDebug(bool)
+	// ExportDiscoveredEvents writes discovered events under dir.
+	ExportDiscoveredEvents(dir string) (string, error)
+}
+
+type managerSource struct {
+	mgr *session.Manager
+}
+
+func (s managerSource) Events() <-chan backend.GameEvent { return s.mgr.Service().Events }
+func (s managerSource) Stats() <-chan *photon.Stats      { return s.mgr.Service().Stats }
+func (s managerSource) OnlineStatus() <-chan bool        { return s.mgr.Service().OnlineStatus }
+func (s managerSource) Snapshot() Snapshot               { return BuildSnapshot(s.mgr.Service()) }
+
+type managerHandle struct {
+	mgr *session.Manager
+}
+
+func (h managerHandle) Start() error { return h.mgr.Start() }
+func (h managerHandle) Stop()        { h.mgr.Stop() }
+func (h managerHandle) Source() Source {
+	return managerSource{mgr: h.mgr}
+}
+func (h managerHandle) SetDebug(enabled bool) { h.mgr.Service().SetDebug(enabled) }
+func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
+	return h.mgr.ExportDiscoveredEvents(dir)
+}
+
+// NewManagerHandle wraps a session Manager as the SessionHandle the gui
+// Service drives.
+func NewManagerHandle(mgr *session.Manager) SessionHandle {
+	if mgr == nil || mgr.Service() == nil {
+		return nil
+	}
+	return managerHandle{mgr: mgr}
+}
