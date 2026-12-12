@@ -1,0 +1,53 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Snapshot } from "./api";
+
+const h = vi.hoisted(() => ({ setDebugCalls: [] as boolean[] }));
+
+vi.mock("./api", () => ({
+  setDebug: async (b: boolean) => {
+    h.setDebugCalls.push(b);
+  },
+}));
+
+type Store = typeof import("./store");
+
+let store: Store;
+let Settings: typeof import("./views/Settings").default;
+let createComponent: typeof import("solid-js").createComponent;
+let renderToString: typeof import("solid-js/web").renderToString;
+
+beforeEach(async () => {
+  vi.resetModules();
+  h.setDebugCalls.length = 0;
+  ({ createComponent } = await import("solid-js"));
+  ({ renderToString } = await import("solid-js/web"));
+  store = await import("./store");
+  Settings = (await import("./views/Settings")).default;
+});
+
+function snap(partial: Partial<Snapshot>): Snapshot {
+  return { ...store.emptySnapshot(), ...partial };
+}
+
+describe("Settings view", () => {
+  it("reflects debug true in the toggle and shows discovery disabled (crossed seeds)", () => {
+    store.applySnapshot(snap({ debug: true, discovery: false }));
+    const html = renderToString(() => createComponent(Settings, {}));
+    expect(html).toContain("Debug");
+    expect(html).toContain("checked");
+    expect(html).toContain("Disabled");
+    expect(html).toContain("-discover");
+    expect(html).not.toContain('role="alert"');
+    expect(h.setDebugCalls).toEqual([]);
+  });
+
+  it("reflects debug false and discovery enabled, with no error line (crossed seeds)", () => {
+    store.applySnapshot(snap({ debug: false, discovery: true }));
+    const html = renderToString(() => createComponent(Settings, {}));
+    expect(html).toContain("Debug");
+    expect(html).not.toContain("checked");
+    expect(html).toContain("Enabled");
+    expect(html).not.toContain('role="alert"');
+    expect(h.setDebugCalls).toEqual([]);
+  });
+});
