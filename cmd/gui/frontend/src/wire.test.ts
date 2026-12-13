@@ -85,6 +85,10 @@ describe("wire fixture", () => {
           loot: 7,
         },
       ],
+      debug_filter: [
+        { code: 1, name: "Leave", count: 42, hidden: true },
+        { code: 231, name: "PartyDisbanded", count: 7, hidden: false },
+      ],
       logs: [
         {
           level: "warning",

@@ -54,6 +54,7 @@ describe("store", () => {
       },
       recent_runs: [],
       logs: [],
+      debug_filter: [],
     });
   });
 
@@ -393,10 +394,22 @@ describe("store", () => {
       ...store.emptySnapshot(),
       recent_runs: undefined,
       logs: undefined,
+      debug_filter: undefined,
     } as unknown as Snapshot;
     store.applySnapshot(malformed);
     expect(store.snapshot().recent_runs).toEqual([]);
     expect(store.logs()).toEqual([]);
+    expect(store.snapshot().debug_filter).toEqual([]);
+    store.applySnapshot({
+      ...store.emptySnapshot(),
+      debug_filter: null,
+    } as unknown as Snapshot);
+    expect(store.snapshot().debug_filter).toEqual([]);
+    store.applySnapshot({
+      ...store.emptySnapshot(),
+      debug_filter: {},
+    } as unknown as Snapshot);
+    expect(store.snapshot().debug_filter).toEqual([]);
   });
 
   it("applySnapshot ignores null payloads and non-array fields", () => {
@@ -603,11 +616,14 @@ describe("store", () => {
     expect(store.events().map((e) => e.message)).toEqual(["evt-kept"]);
   });
 
-  it("viewKeyAction maps 1/2/3 and ignores modifiers and form fields", () => {
+  it("viewKeyAction maps 1-6 and ignores modifiers and form fields", () => {
     expect(store.viewKeyAction({ key: "1" })).toBe("dashboard");
     expect(store.viewKeyAction({ key: "2" })).toBe("eventlog");
     expect(store.viewKeyAction({ key: "3" })).toBe("settings");
-    expect(store.viewKeyAction({ key: "4" })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "4" })).toBe("zone");
+    expect(store.viewKeyAction({ key: "5" })).toBe("dungeons");
+    expect(store.viewKeyAction({ key: "6" })).toBe("debugfilter");
+    expect(store.viewKeyAction({ key: "7" })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", ctrlKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", metaKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", altKey: true })).toBeUndefined();
@@ -838,6 +854,519 @@ describe("store", () => {
     expect(store.toggleRevertValue("", false)).toBeUndefined();
     expect(store.toggleRevertValue("boom", true)).toBe(true);
     expect(store.toggleRevertValue("boom", false)).toBe(false);
+  });
+
+  it("applyDebugHiddenToggle forwards code+hidden and mirrors rejections to diagnostics", async () => {
+    const forwarded: [number, boolean][] = [];
+    const errors: string[] = [];
+    const deps = {
+      setDebugHidden: async (code: number, hidden: boolean) => {
+        forwarded.push([code, hidden]);
+      },
+      onError: (m: string) => errors.push(m),
+    };
+    await store.applyDebugHiddenToggle(3, true, deps);
+    await store.applyDebugHiddenToggle(231, false, deps);
+    expect(forwarded).toEqual([
+      [3, true],
+      [231, false],
+    ]);
+    expect(errors).toEqual(["", ""]);
+    await store.applyDebugHiddenToggle(1, false, {
+      setDebugHidden: async () => {
+        throw new Error("bridge down");
+      },
+      onError: (m) => errors.push(m),
+    });
+    expect(errors).toEqual([
+      "",
+      "",
+      "Failed to update debug filter for code 1: Error: bridge down",
+    ]);
+    expect(store.logs().map((l) => [l.level, l.message])).toEqual([
+      ["error", "Failed to update debug filter for code 1: Error: bridge down"],
+    ]);
+    await store.applyDebugHiddenToggle(231, true, {
+      setDebugHidden: async () => {
+        throw new Error("bridge down");
+      },
+      onError: (m) => errors.push(m),
+    });
+    expect(errors[errors.length - 1]).toContain("for code 231");
+    const hiddenErrTs = store.logs()[0]?.timestamp ?? "";
+    expect(hiddenErrTs).not.toBe("");
+    expect(Number.isNaN(Date.parse(hiddenErrTs))).toBe(false);
+  });
+
+  it("debugCodeRevertValue restores the snapshot hidden flag only on error", () => {
+    expect(store.debugCodeRevertValue("", true)).toBeUndefined();
+    expect(store.debugCodeRevertValue("boom", true)).toBe(true);
+    expect(store.debugCodeRevertValue("boom", false)).toBe(false);
+    expect(store.debugCodeRevertValue("", false)).toBeUndefined();
+  });
+
+  it("runDebugFilterToggle forwards, guards, reverts and attributes failures", async () => {
+    const makeDeps = (opts: { beginOk: boolean; fail: boolean }) => {
+      const calls = {
+        forwarded: [] as [number, boolean][],
+        finished: 0,
+        failed: [] as (number | undefined)[],
+        checked: [] as boolean[],
+        error: "stale",
+      };
+      return {
+        calls,
+        deps: {
+          begin: () => opts.beginOk,
+          finish: () => {
+            calls.finished += 1;
+          },
+          setDebugHidden: async (code: number, hidden: boolean) => {
+            calls.forwarded.push([code, hidden]);
+            if (opts.fail) {
+              throw new Error("bridge down");
+            }
+          },
+          onError: (m: string) => {
+            calls.error = m;
+          },
+          getError: () => calls.error,
+          setFailedCode: (code: number | undefined) => {
+            calls.failed.push(code);
+          },
+          setChecked: (checked: boolean) => {
+            calls.checked.push(checked);
+          },
+        },
+      };
+    };
+
+    // Success: checked=false forwards hidden=true, no revert, pending finished
+    // only after the publish resolves (finish ordering pinned with a gate).
+    const ok = makeDeps({ beginOk: true, fail: false });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    ok.deps.setDebugHidden = async (code: number, hidden: boolean) => {
+      ok.calls.forwarded.push([code, hidden]);
+      await gate;
+    };
+    const pendingOk = store.runDebugFilterToggle(
+      { code: 1, checked: false, hidden: false },
+      ok.deps,
+    );
+    expect(ok.calls.forwarded).toEqual([[1, true]]);
+    expect(ok.calls.error).toBe("");
+    expect(ok.calls.failed).toEqual([undefined]);
+    expect(ok.calls.finished).toBe(0);
+    release();
+    await pendingOk;
+    expect(ok.calls.error).toBe("");
+    expect(ok.calls.failed).toEqual([undefined]);
+    expect(ok.calls.finished).toBe(1);
+    expect(ok.calls.checked).toEqual([]);
+
+    // Guard: begin() refuses -> revert to snapshot checked state, no publish.
+    const guard = makeDeps({ beginOk: false, fail: false });
+    await store.runDebugFilterToggle({ code: 1, checked: true, hidden: true }, guard.deps);
+    expect(guard.calls.forwarded).toEqual([]);
+    expect(guard.calls.finished).toBe(0);
+    expect(guard.calls.checked).toEqual([false]);
+    // Guard path leaves error/failed attribution untouched.
+    expect(guard.calls.error).toBe("stale");
+    expect(guard.calls.failed).toEqual([]);
+
+    // Failure: checked=false (user hid the code) but snapshot hidden=false,
+    // so the revert must restore checked=true — distinct from args.checked.
+    const bad = makeDeps({ beginOk: true, fail: true });
+    await store.runDebugFilterToggle({ code: 231, checked: false, hidden: false }, bad.deps);
+    expect(bad.calls.forwarded).toEqual([[231, true]]);
+    expect(bad.calls.error).toContain("for code 231");
+    expect(bad.calls.failed).toEqual([undefined, 231]);
+    expect(bad.calls.finished).toBe(1);
+    expect(bad.calls.checked).toEqual([true]);
+
+    // Divergent checked!=hidden (rapid re-toggle on a stale snapshot):
+    // forwarding must use !checked, guard/failure reverts must use !hidden.
+    const divOk = makeDeps({ beginOk: true, fail: false });
+    await store.runDebugFilterToggle({ code: 7, checked: true, hidden: false }, divOk.deps);
+    expect(divOk.calls.forwarded).toEqual([[7, false]]);
+    expect(divOk.calls.checked).toEqual([]);
+
+    const divGuard = makeDeps({ beginOk: false, fail: false });
+    await store.runDebugFilterToggle({ code: 7, checked: false, hidden: true }, divGuard.deps);
+    expect(divGuard.calls.forwarded).toEqual([]);
+    expect(divGuard.calls.checked).toEqual([false]);
+
+    const divBad = makeDeps({ beginOk: true, fail: true });
+    await store.runDebugFilterToggle({ code: 7, checked: true, hidden: false }, divBad.deps);
+    expect(divBad.calls.forwarded).toEqual([[7, false]]);
+    expect(divBad.calls.failed).toEqual([undefined, 7]);
+    expect(divBad.calls.checked).toEqual([true]);
+
+    // Failure with snapshot hidden=true: revert writes checked=false.
+    const hiddenBad = makeDeps({ beginOk: true, fail: true });
+    await store.runDebugFilterToggle({ code: 5, checked: true, hidden: true }, hiddenBad.deps);
+    expect(hiddenBad.calls.forwarded).toEqual([[5, false]]);
+    expect(hiddenBad.calls.failed).toEqual([undefined, 5]);
+    expect(hiddenBad.calls.checked).toEqual([false]);
+  });
+
+  it("debugFilterRowFailed attributes only the failed row", () => {
+    expect(store.debugFilterRowFailed(231, 231)).toBe(true);
+    expect(store.debugFilterRowFailed(231, 1)).toBe(false);
+    expect(store.debugFilterRowFailed(undefined, 231)).toBe(false);
+  });
+
+  it("createDebugFilterChangeHandler drives the toggle through the event target", async () => {
+    const makeHandler = (opts: { beginOk: boolean; fail: boolean }) => {
+      const calls = {
+        forwarded: [] as [number, boolean][],
+        finished: 0,
+        failed: [] as (number | undefined)[],
+        error: "stale",
+      };
+      const handler = store.createDebugFilterChangeHandler({
+        begin: () => opts.beginOk,
+        finish: () => {
+          calls.finished += 1;
+        },
+        setDebugHidden: async (code: number, hidden: boolean) => {
+          calls.forwarded.push([code, hidden]);
+          if (opts.fail) {
+            throw new Error("bridge down");
+          }
+        },
+        onError: (m: string) => {
+          calls.error = m;
+        },
+        getError: () => calls.error,
+        setFailedCode: (code: number | undefined) => {
+          calls.failed.push(code);
+        },
+      });
+      return { calls, handler };
+    };
+
+    // Success: target checked=false forwards hidden=true, no revert write.
+    const ok = makeHandler({ beginOk: true, fail: false });
+    const okTarget = { checked: false };
+    await ok.handler(() => ({ code: 1, hidden: false }))({ currentTarget: okTarget });
+    expect(ok.calls.forwarded).toEqual([[1, true]]);
+    expect(okTarget.checked).toBe(false);
+    expect(ok.calls.error).toBe("");
+    expect(ok.calls.finished).toBe(1);
+
+    // Guard: pending toggle refuses -> target restored to snapshot state.
+    const guard = makeHandler({ beginOk: false, fail: false });
+    const guardTarget = { checked: true };
+    await guard.handler(() => ({ code: 1, hidden: true }))({ currentTarget: guardTarget });
+    expect(guard.calls.forwarded).toEqual([]);
+    expect(guardTarget.checked).toBe(false);
+
+    // Failure: row attributed and the actual target object reverted.
+    const bad = makeHandler({ beginOk: true, fail: true });
+    const badTarget = { checked: false };
+    await bad.handler(() => ({ code: 231, hidden: false }))({ currentTarget: badTarget });
+    expect(bad.calls.forwarded).toEqual([[231, true]]);
+    expect(bad.calls.error).toContain("for code 231");
+    expect(bad.calls.failed).toEqual([undefined, 231]);
+    expect(badTarget.checked).toBe(true);
+
+    // Entry is read at event time, not captured at handler creation:
+    // a snapshot update between binding and change must win.
+    const late = makeHandler({ beginOk: true, fail: false });
+    let current = { code: 1, hidden: false };
+    const lateHandler = late.handler(() => current);
+    current = { code: 231, hidden: true };
+    await lateHandler({ currentTarget: { checked: false } });
+    expect(late.calls.forwarded).toEqual([[231, true]]);
+
+    // Divergent guard: checked=true, hidden=false; revert writes !hidden.
+    const divGuard = makeHandler({ beginOk: false, fail: false });
+    const divGuardTarget = { checked: true };
+    await divGuard.handler(() => ({ code: 9, hidden: false }))({
+      currentTarget: divGuardTarget,
+    });
+    expect(divGuard.calls.forwarded).toEqual([]);
+    expect(divGuardTarget.checked).toBe(true);
+
+    // Divergent failure: checked=true forwards !checked=false; revert
+    // writes !hidden=true (mutant hidden=checked would write false).
+    const divBad = makeHandler({ beginOk: true, fail: true });
+    const divBadTarget = { checked: true };
+    await divBad.handler(() => ({ code: 231, hidden: false }))({ currentTarget: divBadTarget });
+    expect(divBad.calls.forwarded).toEqual([[231, false]]);
+    expect(divBad.calls.failed).toEqual([undefined, 231]);
+    expect(divBadTarget.checked).toBe(true);
+
+    // currentTarget is captured synchronously at dispatch: nulling it
+    // afterwards (as the DOM does) must not break the deferred revert.
+    const capTarget = { checked: true };
+    let releaseCap: () => void = () => {};
+    const capGate = new Promise<void>((resolve) => {
+      releaseCap = resolve;
+    });
+    let capError = "stale";
+    const capFailed: (number | undefined)[] = [];
+    const capHandler = store.createDebugFilterChangeHandler({
+      begin: () => true,
+      finish: () => {},
+      setDebugHidden: async () => {
+        await capGate;
+        throw new Error("bridge down");
+      },
+      onError: (m: string) => {
+        capError = m;
+      },
+      getError: () => capError,
+      setFailedCode: (code: number | undefined) => {
+        capFailed.push(code);
+      },
+    });
+    const capEvent: { currentTarget: { checked: boolean } | null } = { currentTarget: capTarget };
+    const capPromise = capHandler(() => ({ code: 42, hidden: true }))(capEvent as never);
+    capEvent.currentTarget = null;
+    releaseCap();
+    await capPromise;
+    expect(capTarget.checked).toBe(false);
+    expect(capFailed).toEqual([undefined, 42]);
+  });
+
+  it("createZoneElapsed derives elapsed from the entered-at stamp", () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-06T15:11:05Z"));
+    try {
+      expect(store.createZoneElapsed()()).toBe("\u2014");
+      store.applyBatch([
+        ev("zone", "", {
+          zone: {
+            map_type: "Random Dungeon",
+            display: "Sunken Catacombs",
+            island_name: "",
+            cluster_index: "4000",
+            previous: "",
+          },
+          timestamp: TS,
+        } as never),
+        {
+          type: "zone",
+          message: "",
+          timestamp: "2026-12-06T15:09:05Z",
+          data: {
+            zone: {
+              map_type: "Random Dungeon",
+              display: "Hell Gate",
+              island_name: "",
+              cluster_index: "4000",
+              previous: "",
+            },
+          },
+        },
+      ]);
+      expect(store.zoneEnteredAt()).toBe("2026-12-06T15:09:05Z");
+      // From the newest entry (15:09:05), not the oldest history row.
+      expect(store.createZoneElapsed()()).toBe("2m 0s");
+      // Source is the entered-at stamp, not zoneHistory()[0]: clearing
+      // the history must not freeze or reset the elapsed label.
+      store.clearZoneHistory();
+      expect(store.zoneHistory()).toEqual([]);
+      expect(store.createZoneElapsed()()).toBe("2m 0s");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("createZoneClearHandler empties the zone history on click", () => {
+    store.applyBatch([
+      {
+        type: "zone",
+        message: "",
+        timestamp: TS,
+        data: {
+          zone: {
+            map_type: "Random Dungeon",
+            display: "Hell Gate",
+            island_name: "",
+            cluster_index: "4000",
+            previous: "",
+          },
+        },
+      },
+    ]);
+    expect(store.zoneHistory()).toHaveLength(1);
+    store.createZoneClearHandler(store.clearZoneHistory)();
+    expect(store.zoneHistory()).toEqual([]);
+  });
+
+  it("zone derivation appends from zone events only and stamps enteredAt", () => {
+    store.applyBatch([ev("fame", "not-zone")]);
+    expect(store.zoneHistory()).toEqual([]);
+    expect(store.zoneEnteredAt()).toBeUndefined();
+    store.applySnapshot(
+      snap({
+        zone: {
+          display: "Elms",
+          map_type: "Unknown",
+          cluster_index: "0000",
+          island_name: "",
+          has_dungeon_info: false,
+        },
+      }),
+    );
+    expect(store.zoneHistory()).toEqual([]);
+    expect(store.zoneEnteredAt()).toBeUndefined();
+    store.applyBatch([
+      ev("zone", "", {
+        zone: {
+          map_type: "Random Dungeon",
+          display: "Sunken Catacombs",
+          island_name: "",
+          cluster_index: "4000",
+          previous: "Unknown",
+        },
+      }),
+    ]);
+    expect(store.zoneHistory()).toEqual([{ display: "Sunken Catacombs", timestamp: TS }]);
+    expect(store.zoneEnteredAt()).toBe(TS);
+    store.applyBatch([
+      ev("zone", "", {
+        zone: {
+          map_type: "Hell Gate",
+          display: "",
+          island_name: "",
+          cluster_index: "",
+          previous: "Random Dungeon",
+        },
+      }),
+    ]);
+    expect(store.zoneHistory()).toEqual([
+      { display: "Sunken Catacombs", timestamp: TS },
+      { display: "Hell Gate", timestamp: TS },
+    ]);
+    store.clearZoneHistory();
+    expect(store.zoneHistory()).toEqual([]);
+    expect(store.zoneEnteredAt()).toBe(TS);
+  });
+
+  it("zone derivation gates on type+data and falls back display tiers", () => {
+    // Non-zone type carrying zone data must not seed history.
+    store.applyBatch([
+      ev("info", "sneaky", {
+        zone: {
+          map_type: "Hell Gate",
+          display: "Sneaky",
+          island_name: "",
+          cluster_index: "",
+          previous: "",
+        },
+      }),
+    ]);
+    // Zone type without data.zone must not seed either.
+    store.applyBatch([ev("zone", "no-data")]);
+    expect(store.zoneHistory()).toEqual([]);
+    expect(store.zoneEnteredAt()).toBeUndefined();
+    // Cluster-only fallback, then all-empty fallback.
+    store.applyBatch([
+      ev("zone", "", {
+        zone: { map_type: "", display: "", island_name: "", cluster_index: "4000", previous: "" },
+      }),
+    ]);
+    store.applyBatch([
+      ev("zone", "", {
+        zone: { map_type: "", display: "", island_name: "", cluster_index: "", previous: "" },
+      }),
+    ]);
+    // Precedence: map_type beats cluster_index when display is empty.
+    store.applyBatch([
+      ev("zone", "", {
+        zone: {
+          map_type: "Hell Gate",
+          display: "",
+          island_name: "",
+          cluster_index: "4000",
+          previous: "",
+        },
+      }),
+    ]);
+    expect(store.zoneHistory()).toEqual([
+      { display: "4000", timestamp: TS },
+      { display: "Unknown", timestamp: TS },
+      { display: "Hell Gate", timestamp: TS },
+    ]);
+  });
+
+  it("zone derivation stamps enteredAt from each event timestamp", () => {
+    const zoneAt = (display: string, timestamp: string) => ({
+      type: "zone",
+      message: "",
+      timestamp,
+      data: {
+        zone: { map_type: "Unknown", display, island_name: "", cluster_index: "", previous: "" },
+      },
+    });
+    store.applyBatch([zoneAt("First", "2026-12-06T15:00:00Z")]);
+    expect(store.zoneEnteredAt()).toBe("2026-12-06T15:00:00Z");
+    store.applyBatch([zoneAt("Second", "2026-12-06T16:30:00Z")]);
+    expect(store.zoneEnteredAt()).toBe("2026-12-06T16:30:00Z");
+    expect(store.zoneHistory()).toEqual([
+      { display: "First", timestamp: "2026-12-06T15:00:00Z" },
+      { display: "Second", timestamp: "2026-12-06T16:30:00Z" },
+    ]);
+  });
+
+  it("zone derivation processes every zone event in a mixed batch", () => {
+    store.applyBatch([
+      ev("zone", "", {
+        zone: {
+          map_type: "Unknown",
+          display: "BatchOne",
+          island_name: "",
+          cluster_index: "",
+          previous: "",
+        },
+      }),
+      ev("info", "noise"),
+      {
+        type: "zone",
+        message: "",
+        timestamp: "2026-12-06T16:00:00Z",
+        data: {
+          zone: {
+            map_type: "Unknown",
+            display: "BatchTwo",
+            island_name: "",
+            cluster_index: "",
+            previous: "",
+          },
+        },
+      },
+    ]);
+    expect(store.zoneHistory()).toEqual([
+      { display: "BatchOne", timestamp: TS },
+      { display: "BatchTwo", timestamp: "2026-12-06T16:00:00Z" },
+    ]);
+    expect(store.zoneEnteredAt()).toBe("2026-12-06T16:00:00Z");
+  });
+
+  it("zone history caps at the newest 500 transitions", () => {
+    for (let i = 0; i < 501; i++) {
+      store.applyBatch([
+        ev("zone", "", {
+          zone: {
+            map_type: "Unknown",
+            display: `Zone ${i}`,
+            island_name: "",
+            cluster_index: "",
+            previous: "",
+          },
+        }),
+      ]);
+    }
+    const history = store.zoneHistory();
+    expect(history).toHaveLength(500);
+    expect(history[0]?.display).toBe("Zone 1");
+    expect(history[history.length - 1]?.display).toBe("Zone 500");
   });
 
   it("startSnapshotSync re-applies a persisted false preference when snapshot debug is on", async () => {

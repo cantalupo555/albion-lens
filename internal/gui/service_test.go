@@ -224,6 +224,9 @@ func TestServiceStartSubscribesBeforeStart(t *testing.T) {
 	if snap.RecentRuns == nil {
 		t.Error("GetSnapshot().RecentRuns = nil, want empty non-nil slice")
 	}
+	if snap.DebugFilter == nil {
+		t.Error("GetSnapshot().DebugFilter = nil, want empty non-nil slice")
+	}
 
 	// The during-activation event rides the first poll's buffered flush.
 	batches := emitter.byName(EventNameEvents)
@@ -1725,5 +1728,456 @@ func TestServiceBuffersPreReadyCapsOneDropped(t *testing.T) {
 	}
 	if flushed[0].Message != "2 event(s) dropped before startup completed" || flushed[1].Message != "evt 3" || flushed[199].Message != "evt 201" {
 		t.Fatalf("flushed first/second/last = %q/%q/%q len %d, want 2-dropped marker (1 cap drop + 1 trim-displaced) + evt 3..evt 201", flushed[0].Message, flushed[1].Message, flushed[199].Message, len(flushed))
+	}
+}
+
+// TestServiceDebugFilterCountingAndToggle verifies debug codes are counted
+// before the hidden drop (hidden ones included), toggles change what the
+// next events do, and the merged entries ride both GetSnapshot and the
+// live emitSnapshot path.
+func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, emitter, _ := newTestServiceOpts(t, sess, 10*time.Millisecond, 100)
+	if snap0 := svc.GetSnapshot(); snap0.DebugFilter == nil || len(snap0.DebugFilter) != 0 {
+		t.Errorf("pre-start DebugFilter = %#v, want empty non-nil", snap0.DebugFilter)
+	}
+	svc.SetDebugHidden(231, true) // pre-Start toggle: state exists from NewService
+	sess.src.setSnap(Snapshot{
+		Player:      "Tester",
+		DebugFilter: []DebugCodeDTO{{Code: 999, Name: "Bogus", Count: 5, Hidden: true}},
+	})
+	if err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer svc.Stop()
+
+	ts := time.Unix(1_700_000_000, 0)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-spam", Timestamp: ts, Data: events.EventMove}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "party", Timestamp: ts, Data: events.EventCode(231)}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "named", Timestamp: ts, Data: "Tester"}
+
+	// FIFO proof: eventsLoop processes sequentially and counts before
+	// the pre-ready buffer append, so once "named" (sent third) sits in
+	// pendingEvents, Move and 231 were already counted pre-ready. Only
+	// then flip ready and read counts on the very first GetSnapshot.
+	deadlineSync := time.Now().Add(2 * time.Second)
+	for {
+		svc.logMu.Lock()
+		buffered := false
+		for _, dto := range svc.pendingEvents {
+			if dto.Message == "named" {
+				buffered = true
+			}
+		}
+		svc.logMu.Unlock()
+		if buffered {
+			break
+		}
+		if time.Now().After(deadlineSync) {
+			t.Fatal("named event was never buffered pre-ready; FIFO counting cannot be proven")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	entries := svc.GetSnapshot().DebugFilter
+	if len(entries) != 2 {
+		t.Fatalf("DebugFilter entries = %#v, want Move + 231 counted pre-ready (string debug uncounted)", entries)
+	}
+	if entries[0].Code != int(events.EventMove) || entries[0].Count != 1 || !entries[0].Hidden || entries[0].Name != events.EventCodeNames[events.EventMove] {
+		t.Errorf("entries[0] = %#v, want Move counted+hidden with its catalog name", entries[0])
+	}
+	if entries[1].Code != 231 || entries[1].Count != 1 || !entries[1].Hidden {
+		t.Errorf("entries[1] = %#v, want 231 counted+hidden by the pre-Start toggle", entries[1])
+	}
+	var msgs []string
+	deadline1 := time.Now().Add(2 * time.Second)
+	for {
+		msgs = msgs[:0]
+		for _, e := range emitter.byName(EventNameEvents) {
+			for _, ev := range e.data.([]EventDTO) {
+				msgs = append(msgs, ev.Message)
+			}
+		}
+		if len(msgs) > 0 {
+			break
+		}
+		if time.Now().After(deadline1) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(msgs) != 1 || msgs[0] != "named" {
+		t.Fatalf("forwarded messages = %v, want only the string debug line (both codes dropped)", msgs)
+	}
+
+	svc.SetDebugHidden(int(events.EventMove), false)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-visible", Timestamp: ts, Data: events.EventMove}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		found := false
+		for _, e := range emitter.byName(EventNameEvents) {
+			for _, ev := range e.data.([]EventDTO) {
+				if ev.Message == "move-visible" {
+					found = true
+				}
+			}
+		}
+		if found {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("unhidden Move event never reached the frontend")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	entries = svc.GetSnapshot().DebugFilter
+	if len(entries) != 2 || entries[0].Count != 2 || entries[0].Hidden || entries[1].Count != 1 || !entries[1].Hidden {
+		t.Fatalf("entries after unhide = %#v, want Move count=2 visible, 231 count=1 hidden", entries)
+	}
+
+	// Live emit path carries the same merged entries.
+	svc.emitSnapshot(sess.src)
+	emits := emitter.byName(EventNameSnapshot)
+	lastSnap, ok := emits[len(emits)-1].data.(Snapshot)
+	if !ok {
+		t.Fatalf("snapshot emit payload = %T, want Snapshot", emits[len(emits)-1].data)
+	}
+	if len(lastSnap.DebugFilter) != 2 || lastSnap.DebugFilter[0].Hidden {
+		t.Errorf("live emit DebugFilter = %#v, want merged entries with Move visible", lastSnap.DebugFilter)
+	}
+}
+
+// TestServiceDebugFilterConcurrentToggleAndCount races toggles against
+// counting; run under -race it pins the mutex discipline, and the final
+// count must equal every sent event regardless of intermediate toggles.
+func TestServiceDebugFilterConcurrentToggleAndCount(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, _, _ := newTestServiceOpts(t, sess, 10*time.Millisecond, 100)
+	if err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer svc.Stop()
+
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				svc.SetDebugHidden(int(events.EventMove), i%2 == 0)
+			}
+		}()
+	}
+	// Poll merges concurrently with toggles and counting so a missing
+	// debugMu in mergeDebugFilter races under -race instead of only
+	// running after every write has happened-before the first merge.
+	stopPoll := make(chan struct{})
+	var pollWg sync.WaitGroup
+	pollWg.Add(1)
+	go func() {
+		defer pollWg.Done()
+		for {
+			select {
+			case <-stopPoll:
+				return
+			default:
+				_ = svc.GetSnapshot()
+			}
+		}
+	}()
+	defer func() {
+		close(stopPoll)
+		pollWg.Wait()
+	}()
+
+	ts := time.Unix(1_700_000_000, 0)
+	for i := 0; i < 200; i++ {
+		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "flood", Timestamp: ts, Data: events.EventMove}
+	}
+	wg.Wait()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		entries := svc.GetSnapshot().DebugFilter
+		if len(entries) == 1 && entries[0].Code == int(events.EventMove) && entries[0].Count == 200 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("DebugFilter entries = %#v, want Move counted 200 times regardless of toggles", entries)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	svc.SetDebugHidden(int(events.EventMove), true)
+	entries := svc.GetSnapshot().DebugFilter
+	if len(entries) != 1 || !entries[0].Hidden {
+		t.Errorf("final entries = %#v, want Move hidden after the last toggle", entries)
+	}
+}
+
+// TestServiceDebugFilterUnknownCodeName pins the "?" fallback for codes
+// absent from the catalog.
+func TestServiceDebugFilterUnknownCodeName(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, _, _ := newTestServiceOpts(t, sess, 10*time.Millisecond, 100)
+	if err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer svc.Stop()
+
+	ts := time.Unix(1_700_000_000, 0)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "mystery", Timestamp: ts, Data: events.EventCode(32000)}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		entries := svc.GetSnapshot().DebugFilter
+		if len(entries) == 1 {
+			if entries[0].Code != 32000 || entries[0].Name != "?" || entries[0].Count != 1 || entries[0].Hidden {
+				t.Errorf("unknown-code entry = %#v, want code 32000 name ? count 1 visible", entries[0])
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("DebugFilter entries = %#v, want the unknown code counted", entries)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestServiceSetDebugHiddenRejectsAliasedCode pins the int16 range
+// guard: 65539 aliases EventMove (3) via truncation and must not toggle it.
+func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, emitter, _ := newTestServiceOpts(t, sess, 10*time.Millisecond, 100)
+	if err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer svc.Stop()
+	_ = svc.GetSnapshot() // flip ready
+
+	svc.SetDebugHidden(int(events.EventMove), false) // valid unhide first
+	svc.SetDebugHidden(65539, true)                  // int16 truncation would alias EventMove=3 back to hidden
+	ts := time.Unix(1_700_000_000, 0)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-alias", Timestamp: ts, Data: events.EventMove}
+	deadline := time.Now().Add(2 * time.Second)
+	found := false
+	for time.Now().Before(deadline) && !found {
+		for _, e := range emitter.byName(EventNameEvents) {
+			for _, ev := range e.data.([]EventDTO) {
+				if ev.Message == "move-after-alias" {
+					found = true
+				}
+			}
+		}
+		if !found {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if !found {
+		t.Fatal("aliased SetDebugHidden(65539) hid EventMove; out-of-range codes must be ignored")
+	}
+	entries := svc.GetSnapshot().DebugFilter
+	if len(entries) != 1 || entries[0].Hidden {
+		t.Errorf("entries = %#v, want Move counted and still visible", entries)
+	}
+
+	svc.SetDebugHidden(-65533, true) // int16 truncation would also alias EventMove=3
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-neg-alias", Timestamp: ts, Data: events.EventMove}
+	foundNeg := false
+	deadline2 := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline2) && !foundNeg {
+		for _, e := range emitter.byName(EventNameEvents) {
+			for _, ev := range e.data.([]EventDTO) {
+				if ev.Message == "move-after-neg-alias" {
+					foundNeg = true
+				}
+			}
+		}
+		if !foundNeg {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if !foundNeg {
+		t.Fatal("aliased SetDebugHidden(-65533) hid EventMove; negative out-of-range codes must be ignored")
+	}
+
+	// Valid wide codes stay toggleable: 407 (default-hidden) unhide delivers,
+	// and the int16 max 32767 hides and counts.
+	svc.SetDebugHidden(int(events.EventBattlEyeServerMessage), false)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "battlEye-visible", Timestamp: ts, Data: events.EventBattlEyeServerMessage}
+	svc.SetDebugHidden(32767, true)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "max-code", Timestamp: ts, Data: events.EventCode(32767)}
+	found407 := false
+	deadline3 := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline3) && !found407 {
+		for _, e := range emitter.byName(EventNameEvents) {
+			for _, ev := range e.data.([]EventDTO) {
+				if ev.Message == "battlEye-visible" {
+					found407 = true
+				}
+			}
+		}
+		if !found407 {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if !found407 {
+		t.Fatal("valid SetDebugHidden(407, false) did not unhide the BattlEye code")
+	}
+	time.Sleep(100 * time.Millisecond) // let any (incorrect) delivery land
+	for _, e := range emitter.byName(EventNameEvents) {
+		for _, ev := range e.data.([]EventDTO) {
+			if ev.Message == "max-code" {
+				t.Fatal("SetDebugHidden(32767, true) did not hide the max int16 code")
+			}
+		}
+	}
+	finalEntries := svc.GetSnapshot().DebugFilter
+	var maxEntry *DebugCodeDTO
+	for i := range finalEntries {
+		if finalEntries[i].Code == 32767 {
+			maxEntry = &finalEntries[i]
+		}
+	}
+	if maxEntry == nil || !maxEntry.Hidden || maxEntry.Count != 1 {
+		t.Errorf("max-code entry = %#v, want counted+hidden", finalEntries)
+	}
+
+	// Valid negative int16 codes stay toggleable (guard is range-based, not sign-based).
+	svc.SetDebugHidden(-32768, true)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "neg-code", Timestamp: ts, Data: events.EventCode(-32768)}
+	deadline4 := time.Now().Add(2 * time.Second)
+	for {
+		foundNegCode := false
+		for _, e := range svc.GetSnapshot().DebugFilter {
+			if e.Code == -32768 && e.Hidden && e.Count == 1 {
+				foundNegCode = true
+			}
+		}
+		if foundNegCode {
+			break
+		}
+		if time.Now().After(deadline4) {
+			t.Fatal("SetDebugHidden(-32768, true) was ignored; valid negative codes must toggle")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	for _, e := range emitter.byName(EventNameEvents) {
+		for _, ev := range e.data.([]EventDTO) {
+			if ev.Message == "neg-code" {
+				t.Fatal("hidden -32768 event reached the frontend")
+			}
+		}
+	}
+
+	// Just-outside aliases: 32768 aliases -32768 and -32769 aliases 32767
+	// through int16 truncation. Both extremes are first made visible, so
+	// delivery proves the alias attempt was ignored.
+	waitDelivered := func(message string) bool {
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			for _, e := range emitter.byName(EventNameEvents) {
+				for _, ev := range e.data.([]EventDTO) {
+					if ev.Message == message {
+						return true
+					}
+				}
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		return false
+	}
+	svc.SetDebugHidden(-32768, false)
+	svc.SetDebugHidden(32768, true)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "alias-32768", Timestamp: ts, Data: events.EventCode(-32768)}
+	if !waitDelivered("alias-32768") {
+		t.Fatal("SetDebugHidden(32768, true) aliased -32768; just-outside codes must be ignored")
+	}
+	svc.SetDebugHidden(32767, false)
+	svc.SetDebugHidden(-32769, true)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "alias-neg-32769", Timestamp: ts, Data: events.EventCode(32767)}
+	if !waitDelivered("alias-neg-32769") {
+		t.Fatal("SetDebugHidden(-32769, true) aliased 32767; just-outside codes must be ignored")
+	}
+}
+
+// TestServiceDebugFilterEntriesSortedAscending sends codes in scrambled
+// order and pins the merged entries to ascending code order (map
+// iteration is randomized, so an unsorted merge fails deterministically
+// enough over seven codes).
+func TestServiceDebugFilterEntriesSortedAscending(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, _, _ := newTestServiceOpts(t, sess, 10*time.Millisecond, 100)
+	if err := svc.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer svc.Stop()
+
+	ts := time.Unix(1_700_000_000, 0)
+	for _, code := range []events.EventCode{
+		events.EventCode(231), events.EventCode(32000), events.EventMove,
+		events.EventLeave, events.EventCode(-32768), events.EventTimeSync,
+		events.EventBattlEyeServerMessage,
+	} {
+		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "scramble", Timestamp: ts, Data: code}
+	}
+	want := []int{-32768, 1, 3, 159, 231, 407, 32000}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		entries := svc.GetSnapshot().DebugFilter
+		if len(entries) == len(want) {
+			got := make([]int, len(entries))
+			for i, e := range entries {
+				got[i] = e.Code
+			}
+			if fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Fatalf("entry codes = %v, want ascending %v", got, want)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("DebugFilter entries = %#v, want %d counted codes", entries, len(want))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestServiceDebugFilterStateIsPerService pins that hidden state is
+// copied per Service instance: toggling one service must not leak
+// into a fresh service's defaults.
+func TestServiceDebugFilterStateIsPerService(t *testing.T) {
+	var orderA, orderB []string
+	sessA := newFakeSession(&orderA)
+	svcA := NewService(ServiceOptions{
+		NewSession: func(func(string, string)) SessionHandle { return sessA },
+		Emitter:    &fakeEmitter{},
+	})
+	svcA.SetDebugHidden(int(events.EventMove), false)
+
+	sessB := newFakeSession(&orderB)
+	svcB, _, _ := newTestServiceOpts(t, sessB, 10*time.Millisecond, 100)
+	if err := svcB.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer svcB.Stop()
+
+	ts := time.Unix(1_700_000_000, 0)
+	sessB.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-b", Timestamp: ts, Data: events.EventMove}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		entries := svcB.GetSnapshot().DebugFilter
+		if len(entries) == 1 && entries[0].Code == int(events.EventMove) {
+			if !entries[0].Hidden {
+				t.Fatalf("fresh Service Move hidden = false; svcA toggle leaked across instances (%#v)", entries)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("entries = %#v, want Move counted with default-hidden preserved", entries)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

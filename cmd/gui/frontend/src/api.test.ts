@@ -25,10 +25,12 @@ vi.mock("@wailsio/runtime", () => ({
   },
 }));
 
-import { getSnapshot, onEvents, onLog, onSnapshot, setDebug } from "./api";
+import { getSnapshot, onEvents, onLog, onSnapshot, setDebug, setDebugHidden } from "./api";
 
 const GET_SNAPSHOT_FQN = "github.com/cantalupo555/albion-lens/internal/gui.Service.GetSnapshot";
 const SET_DEBUG_FQN = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebug";
+const SET_DEBUG_HIDDEN_FQN =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebugHidden";
 
 beforeEach(() => {
   h.byNameCalls.length = 0;
@@ -67,6 +69,21 @@ describe("api runtime wrappers", () => {
   it("setDebug propagates ByName rejection", async () => {
     h.nextError = new Error("boom");
     await expect(setDebug(true)).rejects.toThrow("boom");
+  });
+
+  it("setDebugHidden calls ByName with the FQN, code and flag", async () => {
+    await setDebugHidden(3, true);
+    expect(h.byNameCalls).toEqual([[SET_DEBUG_HIDDEN_FQN, 3, true]]);
+  });
+
+  it("setDebugHidden forwards false instead of hardcoding true", async () => {
+    await setDebugHidden(231, false);
+    expect(h.byNameCalls).toEqual([[SET_DEBUG_HIDDEN_FQN, 231, false]]);
+  });
+
+  it("setDebugHidden propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(setDebugHidden(3, true)).rejects.toThrow("boom");
   });
 
   it("subscribes with literal event names and unwraps ev.data", () => {

@@ -4,13 +4,19 @@ import { loadDebugPreference } from "./settingsStorage";
 import type { ViewName } from "./store";
 import { activeView, loadError, setActiveView, startSnapshotSync, viewKeyAction } from "./store";
 import Dashboard from "./views/Dashboard";
+import DebugFilter from "./views/DebugFilter";
+import Dungeons from "./views/Dungeons";
 import EventLog from "./views/EventLog";
 import Settings from "./views/Settings";
+import Zone from "./views/Zone";
 
 const NAV_ITEMS: { view: ViewName; label: string; shortcut: string }[] = [
   { view: "dashboard", label: "Dashboard", shortcut: "1" },
   { view: "eventlog", label: "Event Log", shortcut: "2" },
   { view: "settings", label: "Settings", shortcut: "3" },
+  { view: "zone", label: "Zone", shortcut: "4" },
+  { view: "dungeons", label: "Dungeons", shortcut: "5" },
+  { view: "debugfilter", label: "Debug Filter", shortcut: "6" },
 ];
 
 export default function App() {
@@ -102,6 +108,21 @@ export default function App() {
         <Show when={activeView() === "settings"}>
           <ErrorBoundary fallback={viewFallback}>
             <Settings />
+          </ErrorBoundary>
+        </Show>
+        <Show when={activeView() === "zone"}>
+          <ErrorBoundary fallback={viewFallback}>
+            <Zone />
+          </ErrorBoundary>
+        </Show>
+        <Show when={activeView() === "dungeons"}>
+          <ErrorBoundary fallback={viewFallback}>
+            <Dungeons />
+          </ErrorBoundary>
+        </Show>
+        <Show when={activeView() === "debugfilter"}>
+          <ErrorBoundary fallback={viewFallback}>
+            <DebugFilter />
           </ErrorBoundary>
         </Show>
       </main>

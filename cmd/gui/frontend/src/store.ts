@@ -1,5 +1,6 @@
-import { createSignal } from "solid-js";
+import { createMemo, createSignal } from "solid-js";
 import type { EventDTO, LogDTO, Snapshot, StatValues } from "./api";
+import { formatElapsedMs } from "./format";
 
 export const MAX_EVENTS = 1000;
 export const MAX_LOGS = 1000;
@@ -35,10 +36,11 @@ export function emptySnapshot(): Snapshot {
     },
     recent_runs: [],
     logs: [],
+    debug_filter: [],
   };
 }
 
-export type ViewName = "dashboard" | "eventlog" | "settings";
+export type ViewName = "dashboard" | "eventlog" | "settings" | "zone" | "dungeons" | "debugfilter";
 
 const [snapshot, setSnapshot] = createSignal<Snapshot>(emptySnapshot());
 const [events, setEvents] = createSignal<EventDTO[]>([]);
@@ -46,7 +48,26 @@ const [logs, setLogs] = createSignal<LogDTO[]>([]);
 const [loadError, setLoadError] = createSignal("");
 const [activeView, setActiveView] = createSignal<ViewName>("dashboard");
 
-export { activeView, events, loadError, logs, setActiveView, setLoadError, snapshot };
+export interface ZoneHistoryEntry {
+  display: string;
+  timestamp: string;
+}
+
+const MAX_ZONE_HISTORY = 500;
+const [zoneHistory, setZoneHistory] = createSignal<ZoneHistoryEntry[]>([]);
+const [zoneEnteredAt, setZoneEnteredAt] = createSignal<string | undefined>(undefined);
+
+export {
+  activeView,
+  events,
+  loadError,
+  logs,
+  setActiveView,
+  setLoadError,
+  snapshot,
+  zoneEnteredAt,
+  zoneHistory,
+};
 
 let snapshotSeeded = false;
 
@@ -64,6 +85,7 @@ export function applySnapshot(next: Snapshot): void {
     ...next,
     recent_runs: Array.isArray(next.recent_runs) ? next.recent_runs : [],
     logs: Array.isArray(next.logs) ? next.logs : [],
+    debug_filter: Array.isArray(next.debug_filter) ? next.debug_filter : [],
   };
   setSnapshot(normalized);
   setLoadError("");
@@ -111,6 +133,41 @@ export function applyBatch(batch: EventDTO[]): void {
       ? batch.slice(-MAX_EVENTS)
       : [...prev.slice(-(MAX_EVENTS - batch.length)), ...batch],
   );
+  for (const event of batch) {
+    const zone = event.type === "zone" ? event.data?.zone : undefined;
+    if (zone) {
+      const display = zone.display || zone.map_type || zone.cluster_index || "Unknown";
+      setZoneHistory((prev) =>
+        [...prev, { display, timestamp: event.timestamp }].slice(-MAX_ZONE_HISTORY),
+      );
+      setZoneEnteredAt(event.timestamp);
+    }
+  }
+}
+
+// createZoneElapsed derives the time-in-zone label. It subscribes to
+// the snapshot tick as well as the entered-at stamp, so the label
+// refreshes with backend snapshots while the view stays open (zone
+// events alone would freeze it). Extracted so the subscription is
+// unit-testable in a persistent memo without a DOM mount.
+export function createZoneElapsed() {
+  return createMemo(() => {
+    const entered = zoneEnteredAt();
+    void snapshot();
+    return entered ? formatElapsedMs(Date.now() - Date.parse(entered)) : "—";
+  });
+}
+
+export function clearZoneHistory(): void {
+  setZoneHistory([]);
+}
+
+// createZoneClearHandler adapts the clear-history click to the store
+// action so the wiring decision is unit-testable without a DOM.
+export function createZoneClearHandler(clear: () => void) {
+  return () => {
+    clear();
+  };
 }
 
 export function applyLog(log: LogDTO): void {
@@ -140,7 +197,7 @@ export interface ViewKeyEvent {
   altKey?: boolean;
 }
 
-// viewKeyAction maps a keydown event to a navigation action: "1"/"2"/"3"
+// viewKeyAction maps a keydown event to a navigation action: "1"-"6"
 // switch views (TUI tab parity), while modifier chords and keystrokes
 // aimed at form fields are ignored. Structural shape so it stays
 // testable without a DOM.
@@ -168,6 +225,12 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
       return "eventlog";
     case "3":
       return "settings";
+    case "4":
+      return "zone";
+    case "5":
+      return "dungeons";
+    case "6":
+      return "debugfilter";
     default:
       return undefined;
   }
@@ -225,6 +288,112 @@ export function toggleRevertValue(
   snapshotDebug: boolean,
 ): boolean | undefined {
   return errorMessage !== "" ? snapshotDebug : undefined;
+}
+
+// applyDebugHiddenToggle runs one Debug Filter row toggle: forwards
+// (code, hidden) to the backend and mirrors rejections to the error
+// line plus the diagnostics log, like applyDebugToggle.
+export async function applyDebugHiddenToggle(
+  code: number,
+  hidden: boolean,
+  deps: {
+    setDebugHidden: (code: number, hidden: boolean) => Promise<void>;
+    onError: (message: string) => void;
+  },
+): Promise<void> {
+  try {
+    await deps.setDebugHidden(code, hidden);
+    deps.onError("");
+  } catch (err: unknown) {
+    const message = `Failed to update debug filter for code ${code}: ${String(err)}`;
+    deps.onError(message);
+    applyLog({ level: "error", message, timestamp: new Date().toISOString() });
+  }
+}
+
+// debugCodeRevertValue decides the checkbox restore after a failed
+// filter toggle: the row reverts to the snapshot hidden flag only
+// when the attempt left an error.
+export function debugCodeRevertValue(
+  errorMessage: string,
+  snapshotHidden: boolean,
+): boolean | undefined {
+  return errorMessage !== "" ? snapshotHidden : undefined;
+}
+
+// runDebugFilterToggle runs one Debug Filter row toggle end to end:
+// the pending guard reverts the checkbox without publishing, a
+// published toggle forwards hidden=!checked, failures attribute the
+// error to the row and revert the checkbox to the snapshot state.
+// Extracted from the view so every decision is unit-testable without
+// a DOM; the view only adapts signals and the input element.
+export async function runDebugFilterToggle(
+  args: { code: number; checked: boolean; hidden: boolean },
+  deps: {
+    begin: () => boolean;
+    finish: () => void;
+    setDebugHidden: (code: number, hidden: boolean) => Promise<void>;
+    onError: (message: string) => void;
+    getError: () => string;
+    setFailedCode: (code: number | undefined) => void;
+    setChecked: (checked: boolean) => void;
+  },
+): Promise<void> {
+  if (!deps.begin()) {
+    deps.setChecked(!args.hidden);
+    return;
+  }
+  deps.onError("");
+  deps.setFailedCode(undefined);
+  await applyDebugHiddenToggle(args.code, !args.checked, {
+    setDebugHidden: deps.setDebugHidden,
+    onError: deps.onError,
+  });
+  deps.finish();
+  if (deps.getError() !== "") {
+    deps.setFailedCode(args.code);
+  }
+  const revert = debugCodeRevertValue(deps.getError(), args.hidden);
+  if (revert !== undefined) {
+    deps.setChecked(!revert);
+  }
+}
+
+// debugFilterRowFailed decides whether a row carries the failed-toggle
+// error association (aria-describedby/aria-invalid): only the row whose
+// code failed the last publish.
+export function debugFilterRowFailed(failedCode: number | undefined, code: number): boolean {
+  return failedCode === code;
+}
+
+// createDebugFilterChangeHandler adapts one checkbox change event to
+// runDebugFilterToggle: it reads the entry and the target's checked
+// state at event time and writes reverts back to the same target.
+// Extracted so the forwarding, guard and failure-revert wiring is
+// unit-testable with a fake target; the view only binds signals and
+// the real input element.
+export function createDebugFilterChangeHandler(deps: {
+  begin: () => boolean;
+  finish: () => void;
+  setDebugHidden: (code: number, hidden: boolean) => Promise<void>;
+  onError: (message: string) => void;
+  getError: () => string;
+  setFailedCode: (code: number | undefined) => void;
+}) {
+  return (entry: () => { code: number; hidden: boolean }) =>
+    async (event: { currentTarget: { checked: boolean } }) => {
+      const target = event.currentTarget;
+      const current = entry();
+      await runDebugFilterToggle(
+        { code: current.code, checked: target.checked, hidden: current.hidden },
+        {
+          ...deps,
+          setChecked: (checked) => {
+            target.checked = checked;
+          },
+        },
+      );
+    };
 }
 
 function applyPersistedDebug(
