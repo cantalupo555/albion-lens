@@ -1,7 +1,7 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { formatClock, formatInt, formatUptime } from "./format";
+import { formatClock, formatElapsedMs, formatInt, formatUptime } from "./format";
 
 describe("formatInt", () => {
   it("groups thousands", () => {
@@ -59,5 +59,25 @@ describe("formatUptime", () => {
     expect(formatUptime(3600)).toBe("1h 00m");
     expect(formatUptime(3599.9)).toBe("59m 59s");
     expect(formatUptime(3600.9)).toBe("1h 00m");
+  });
+});
+
+describe("formatElapsedMs", () => {
+  it.each([
+    [-5000, "0s"],
+    [0, "0s"],
+    [12000, "12s"],
+    [59000, "59s"],
+    [60000, "1m 0s"],
+    [65000, "1m 5s"],
+    [3599000, "59m 59s"],
+    [3600000, "1h 0m 0s"],
+    [3665000, "1h 1m 5s"],
+    [12001, "12s"],
+    [59999, "59s"],
+    [Number.NaN, "0s"],
+    [Number.POSITIVE_INFINITY, "0s"],
+  ])("formats %sms as %s", (ms, want) => {
+    expect(formatElapsedMs(ms)).toBe(want);
   });
 });
