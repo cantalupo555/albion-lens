@@ -73,6 +73,14 @@ export interface Snapshot {
   active_dungeon?: DungeonRunDTO;
   recent_runs: DungeonRunDTO[];
   logs: LogDTO[];
+  debug_filter: DebugCodeDTO[];
+}
+
+export interface DebugCodeDTO {
+  code: number;
+  name: string;
+  count: number;
+  hidden: boolean;
 }
 
 export interface FameDataDTO {
@@ -146,6 +154,8 @@ export interface EventDTO {
 export const METHOD_GET_SNAPSHOT =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.GetSnapshot";
 export const METHOD_SET_DEBUG = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebug";
+export const METHOD_SET_DEBUG_HIDDEN =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebugHidden";
 
 export function getSnapshot(): Promise<Snapshot> {
   return Call.ByName(METHOD_GET_SNAPSHOT) as Promise<Snapshot>;
@@ -153,6 +163,10 @@ export function getSnapshot(): Promise<Snapshot> {
 
 export function setDebug(enabled: boolean): Promise<void> {
   return Call.ByName(METHOD_SET_DEBUG, enabled) as Promise<void>;
+}
+
+export function setDebugHidden(code: number, hidden: boolean): Promise<void> {
+  return Call.ByName(METHOD_SET_DEBUG_HIDDEN, code, hidden) as Promise<void>;
 }
 
 export function onSnapshot(handler: (snapshot: Snapshot) => void): () => void {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"sync"
 	"time"
 
@@ -25,12 +26,11 @@ const maxBufferedLogs = 200
 // GetSnapshot flush instead of being emitted to no listener.
 const maxBufferedEvents = 200
 
-// hiddenDebugCodes mirrors the TUI default-hidden debug set
+// hiddenDebugCodes is the TUI default-hidden debug set
 // (defaultHiddenDebugEvents in internal/tui/model.go): high-frequency
-// codes dropped before conversion so flood cannot evict real events from
-// the frontend cap. Parity is with the TUI DEFAULT VIEW only — the TUI
-// counts these and can re-enable them via its overlay; the GUI has no
-// toggle in B1 and drops them at this site instead.
+// default-hidden codes dropped before conversion so flood cannot evict real events from
+// the frontend cap. Each Service copies it at construction and counts
+// every debug code (hidden ones included) for the Debug Filter view.
 var hiddenDebugCodes = map[events.EventCode]bool{
 	events.EventLeave:                    true,
 	events.EventMove:                     true,
@@ -87,6 +87,10 @@ type Service struct {
 	session SessionHandle
 	src     Source
 
+	debugMu     sync.Mutex
+	debugCounts map[events.EventCode]int
+	debugHidden map[events.EventCode]bool
+
 	logMu         sync.Mutex
 	pendingLogs   []LogDTO
 	pendingEvents []EventDTO
@@ -107,12 +111,18 @@ func NewService(opts ServiceOptions) *Service {
 	if flushSize <= 0 {
 		flushSize = 50
 	}
+	hidden := make(map[events.EventCode]bool, len(hiddenDebugCodes))
+	for code := range hiddenDebugCodes {
+		hidden[code] = true
+	}
 	return &Service{
 		newSession:  opts.NewSession,
 		emitter:     opts.Emitter,
 		batchWindow: batchWindow,
 		flushSize:   flushSize,
 		done:        make(chan struct{}),
+		debugCounts: make(map[events.EventCode]int),
+		debugHidden: hidden,
 	}
 }
 
@@ -241,6 +251,7 @@ func (s *Service) GetSnapshot() Snapshot {
 	if snap.Logs == nil {
 		snap.Logs = []LogDTO{}
 	}
+	s.mergeDebugFilter(&snap)
 
 	s.logMu.Lock()
 	if !s.ready && src != nil {
@@ -354,7 +365,55 @@ func (s *Service) emitSnapshot(src Source) {
 	if !ready {
 		return
 	}
-	s.emitter.Emit(EventNameSnapshot, src.Snapshot())
+	snap := src.Snapshot()
+	s.mergeDebugFilter(&snap)
+	s.emitter.Emit(EventNameSnapshot, snap)
+}
+
+// SetDebugHidden toggles whether a debug event code is dropped before
+// conversion (TUI filter-overlay parity). State lives on the Service,
+// so it can be set before Start and applies from the first matching debug event.
+// Counting is unaffected: hidden codes keep counting.
+func (s *Service) SetDebugHidden(code int, hidden bool) {
+	if code != int(events.EventCode(code)) {
+		return // out-of-range codes alias real ones via int16 truncation; ignore
+	}
+	s.debugMu.Lock()
+	s.debugHidden[events.EventCode(code)] = hidden
+	s.debugMu.Unlock()
+}
+
+// mergeDebugFilter stamps the counted debug-code entries (sorted
+// ascending, counted codes only) onto a snapshot. Counts/hidden flags
+// are copied under the lock; sorting and DTO building happen after
+// unlocking so the counting path never waits on snapshot-side work.
+func (s *Service) mergeDebugFilter(snap *Snapshot) {
+	type rawEntry struct {
+		code   events.EventCode
+		count  int
+		hidden bool
+	}
+	s.debugMu.Lock()
+	raw := make([]rawEntry, 0, len(s.debugCounts))
+	for code, count := range s.debugCounts {
+		raw = append(raw, rawEntry{code, count, s.debugHidden[code]})
+	}
+	s.debugMu.Unlock()
+	sort.Slice(raw, func(i, j int) bool { return raw[i].code < raw[j].code })
+	entries := make([]DebugCodeDTO, 0, len(raw))
+	for _, r := range raw {
+		name, ok := events.EventCodeNames[r.code]
+		if !ok {
+			name = "?"
+		}
+		entries = append(entries, DebugCodeDTO{
+			Code:   int(r.code),
+			Name:   name,
+			Count:  r.count,
+			Hidden: r.hidden,
+		})
+	}
+	snap.DebugFilter = entries
 }
 
 func (s *Service) eventsLoop(src Source) {
@@ -376,8 +435,14 @@ func (s *Service) eventsLoop(src Source) {
 	}
 
 	addEvent := func(ev backend.GameEvent) {
-		if code, isCode := ev.Data.(events.EventCode); string(ev.Type) == "debug" && isCode && hiddenDebugCodes[code] {
-			return // hidden debug code (TUI default-hidden set); see hiddenDebugCodes
+		if code, isCode := ev.Data.(events.EventCode); string(ev.Type) == "debug" && isCode {
+			s.debugMu.Lock()
+			s.debugCounts[code]++
+			hidden := s.debugHidden[code]
+			s.debugMu.Unlock()
+			if hidden {
+				return // counted above; dropped before conversion (TUI filter parity)
+			}
 		}
 		dto := ConvertEvent(ev)
 		s.logMu.Lock()

@@ -90,12 +90,12 @@ type LogDTO struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
-// Snapshot is the full dashboard state. RecentRuns holds at most the 5
-// most recent completed runs (oldest first; the active run is exposed
+// Snapshot is the full dashboard state. RecentRuns holds the retained
+// completed runs (at most 500, oldest first; the active run is exposed
 // separately as ActiveDungeon) and Logs carries diagnostics buffered
 // before the frontend was ready. Today is the local-calendar-day bucket.
-// RecentRuns and Logs are always non-nil so the frontend never sees JSON
-// null for them.
+// RecentRuns, Logs, and DebugFilter are always non-nil so the frontend
+// never sees JSON null for them.
 type Snapshot struct {
 	Player        string          `json:"player"`
 	Online        bool            `json:"online"`
@@ -109,6 +109,16 @@ type Snapshot struct {
 	ActiveDungeon *DungeonRunDTO  `json:"active_dungeon,omitempty"`
 	RecentRuns    []DungeonRunDTO `json:"recent_runs"`
 	Logs          []LogDTO        `json:"logs"`
+	DebugFilter   []DebugCodeDTO  `json:"debug_filter"`
+}
+
+// DebugCodeDTO is one counted debug event code with its filter state
+// (TUI debug-filter overlay parity; counted codes only).
+type DebugCodeDTO struct {
+	Code   int    `json:"code"`
+	Name   string `json:"name"`
+	Count  int    `json:"count"`
+	Hidden bool   `json:"hidden"`
 }
 
 // EventDTO is one backend game event on the wire.
@@ -195,8 +205,9 @@ type ZoneDataDTO struct {
 // the corresponding zero values.
 func BuildSnapshot(svc snapshotSource) Snapshot {
 	snap := Snapshot{
-		RecentRuns: []DungeonRunDTO{},
-		Logs:       []LogDTO{},
+		RecentRuns:  []DungeonRunDTO{},
+		Logs:        []LogDTO{},
+		DebugFilter: []DebugCodeDTO{},
 	}
 	if svc == nil {
 		return snap
@@ -248,7 +259,7 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 		Deaths: today.Deaths, Loot: today.Loot,
 	}
 
-	recent, active := h.RecentDungeonRuns(5)
+	recent, active := h.RecentDungeonRuns(500)
 	if active != nil {
 		dto := toDungeonRunDTO(*active)
 		snap.ActiveDungeon = &dto

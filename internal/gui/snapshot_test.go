@@ -226,6 +226,9 @@ func TestBuildSnapshotNilGuards(t *testing.T) {
 			if snap.Logs == nil {
 				t.Error("Logs = nil, want empty non-nil slice")
 			}
+			if snap.DebugFilter == nil {
+				t.Error("DebugFilter = nil, want empty non-nil slice")
+			}
 			if snap.ActiveDungeon != nil {
 				t.Errorf("ActiveDungeon = %#v, want nil", snap.ActiveDungeon)
 			}
@@ -573,6 +576,10 @@ func literalSnapshot() Snapshot {
 			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7,
 		}},
 		Logs: []LogDTO{{Level: "warning", Message: "could not load persisted state: corrupt", Timestamp: entered}},
+		DebugFilter: []DebugCodeDTO{
+			{Code: 1, Name: "Leave", Count: 42, Hidden: true},
+			{Code: 231, Name: "PartyDisbanded", Count: 7, Hidden: false},
+		},
 	}
 }
 
@@ -648,7 +655,7 @@ func TestAPIMethodNamesMatchFrontendClient(t *testing.T) {
 	}
 	src := string(data)
 	svcType := reflect.TypeOf(&Service{})
-	for _, name := range []string{"GetSnapshot", "SetDebug"} {
+	for _, name := range []string{"GetSnapshot", "SetDebug", "SetDebugHidden"} {
 		if _, ok := svcType.MethodByName(name); !ok {
 			t.Errorf("gui.Service has no method %s", name)
 		}
@@ -746,10 +753,11 @@ func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	}
 }
 
-// TestBuildSnapshotRecentRunsKeepsLastFive verifies the recent-runs cap:
-// six completed runs plus an active run yield the last five completed,
-// oldest first, with the active run excluded.
-func TestBuildSnapshotRecentRunsKeepsLastFive(t *testing.T) {
+// TestBuildSnapshotRecentRunsCoversRetention verifies the snapshot
+// carries the full retained run history (handler cap 500): completed
+// runs oldest-first, the active run only in ActiveDungeon, a 501-run
+// seed keeps the newest 500, and DebugFilter starts empty non-nil.
+func TestBuildSnapshotRecentRunsCoversRetention(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	base := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	for i := range 6 {
@@ -760,24 +768,31 @@ func TestBuildSnapshotRecentRunsKeepsLastFive(t *testing.T) {
 	h.EnterDungeon(time.Now()) // active: exposed separately, never in RecentRuns
 
 	snap := BuildSnapshot(&fakeSnapshotSource{handler: h})
-	if len(snap.RecentRuns) != 5 {
-		t.Fatalf("RecentRuns = %d entries, want the 5-run cap", len(snap.RecentRuns))
+	if len(snap.RecentRuns) != 6 {
+		t.Fatalf("RecentRuns = %d entries, want all 6 completed runs (retention, not last-5)", len(snap.RecentRuns))
+	}
+	if !snap.RecentRuns[0].EnteredAt.Equal(base) || !snap.RecentRuns[5].EnteredAt.Equal(base.Add(5*time.Hour)) {
+		t.Errorf("RecentRuns bounds = %v..%v, want oldest-first retention window", snap.RecentRuns[0].EnteredAt, snap.RecentRuns[5].EnteredAt)
 	}
 	if snap.ActiveDungeon == nil {
 		t.Fatal("ActiveDungeon = nil, want the active run")
 	}
-	wantFirst := base.Add(time.Hour) // run #2: run #1 fell off the cap
-	if !snap.RecentRuns[0].EnteredAt.Equal(wantFirst) {
-		t.Errorf("first kept run entered %v, want %v (run #2)", snap.RecentRuns[0].EnteredAt, wantFirst)
+	if snap.DebugFilter == nil || len(snap.DebugFilter) != 0 {
+		t.Errorf("DebugFilter = %#v, want empty non-nil from BuildSnapshot", snap.DebugFilter)
 	}
-	wantLast := base.Add(5 * time.Hour)
-	if !snap.RecentRuns[4].EnteredAt.Equal(wantLast) {
-		t.Errorf("last kept run entered %v, want %v (run #6)", snap.RecentRuns[4].EnteredAt, wantLast)
+
+	h2 := handlers.NewAlbionHandler()
+	for i := range 501 {
+		entered := base.Add(time.Duration(i) * time.Hour)
+		h2.EnterDungeon(entered)
+		h2.ExitDungeon(entered.Add(10 * time.Minute))
 	}
-	for _, r := range snap.RecentRuns {
-		if r.Status == "Active" {
-			t.Error("active run leaked into RecentRuns")
-		}
+	snap2 := BuildSnapshot(&fakeSnapshotSource{handler: h2})
+	if len(snap2.RecentRuns) != 500 {
+		t.Fatalf("RecentRuns at retention bound = %d, want 500", len(snap2.RecentRuns))
+	}
+	if !snap2.RecentRuns[0].EnteredAt.Equal(base.Add(time.Hour)) {
+		t.Errorf("oldest retained run = %v, want the second seeded run (first fell off the 500 cap)", snap2.RecentRuns[0].EnteredAt)
 	}
 }
 

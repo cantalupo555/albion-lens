@@ -83,5 +83,19 @@
       "message": "could not load persisted state: corrupt",
       "timestamp": "2026-12-06T15:00:00Z"
     }
+  ],
+  "debug_filter": [
+    {
+      "code": 1,
+      "name": "Leave",
+      "count": 42,
+      "hidden": true
+    },
+    {
+      "code": 231,
+      "name": "PartyDisbanded",
+      "count": 7,
+      "hidden": false
+    }
   ]
 }
