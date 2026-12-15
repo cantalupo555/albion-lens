@@ -1,0 +1,22 @@
+{
+	"FixedFileInfo": {
+		"FileVersion": {"Major": 0, "Minor": 0, "Patch": 0, "Build": 0},
+		"ProductVersion": {"Major": 0, "Minor": 0, "Patch": 0, "Build": 0},
+		"FileFlagsMask": "3f",
+		"FileFlags": "00",
+		"FileOS": "040004",
+		"FileType": "01",
+		"FileSubType": "00"
+	},
+	"StringFileInfo": {
+		"CompanyName": "cantalupo555",
+		"FileDescription": "Albion Lens - real-time network traffic analyzer for Albion Online",
+		"InternalName": "albion-lens",
+		"LegalCopyright": "GPL-3.0",
+		"OriginalFilename": "albion-lens.exe",
+		"ProductName": "Albion Lens"
+	},
+	"VarFileInfo": {
+		"Translation": {"LangID": "0409", "CharsetID": "04B0"}
+	}
+}

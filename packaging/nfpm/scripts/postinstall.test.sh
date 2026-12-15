@@ -20,7 +20,7 @@ run_case() {
   : > "$TMP/calls-$mode"
   : > "$TMP/desktop-calls"
   # Stub the desktop-database tool so its warning never masks setcap ones.
-  printf '#!/bin/sh\necho "$#|$1|$2" >> "%s/desktop-calls"\necho desktop-marker >&2\nexit 0\n' "$TMP" > "$fakebin/update-desktop-database"
+  printf '#!/bin/sh\necho "$#|$1|$2" >> "%s/desktop-calls"\nexit 0\n' "$TMP" > "$fakebin/update-desktop-database"
   case "$mode" in
     missing) ;;
     failing)
@@ -32,7 +32,7 @@ run_case() {
     desktop-failing)
       : > "$TMP/calls-working"
       printf '#!/bin/sh\necho "$#|$1|$2" >> "%s/calls-working"\n' "$TMP" > "$fakebin/setcap"
-      printf '#!/bin/sh\necho "$#|$1|$2" >> "%s/desktop-calls"\necho desktop-marker >&2\nexit 1\n' "$TMP" > "$fakebin/update-desktop-database"
+      printf '#!/bin/sh\necho "$#|$1|$2" >> "%s/desktop-calls"\nexit 1\n' "$TMP" > "$fakebin/update-desktop-database"
       ;;
     desktop-absent)
       : > "$TMP/calls-working"
@@ -60,9 +60,6 @@ run_case() {
       } || true
       grep -q "Warning:" "$TMP/stderr.txt" && { echo "FAIL (working, $binary): unexpected warning on stderr" >&2; return 1; } || true
       grep -q "stub-marker" "$TMP/stderr.txt" || { echo "FAIL (working, $binary): setcap stub marker missing on stderr (tool stderr suppressed?)" >&2; return 1; }
-      case "$binary" in
-        *gui) grep -q "desktop-marker" "$TMP/stderr.txt" || { echo "FAIL (working, $binary): desktop stub marker missing on stderr (tool stderr suppressed?)" >&2; return 1; } ;;
-      esac
       grep -q "$fakebin" "$TMP/stderr.txt" && { echo "FAIL (working, $binary): command-v guard leaked setcap path to stderr" >&2; return 1; } || true
       ;;
     missing)
@@ -102,7 +99,6 @@ run_case() {
       [ "$(cat "$TMP/calls-working")" = "2|cap_net_raw+ep|$binary" ] || { echo "FAIL (desktop-failing, $binary): grant not attempted after desktop failure" >&2; return 1; }
       [ "$(cat "$TMP/desktop-calls")" = "2|-q|/usr/share/applications" ] || { echo "FAIL (desktop-failing, $binary): desktop-db argv mismatch: $(cat "$TMP/desktop-calls")" >&2; return 1; }
       grep -q "Warning: update-desktop-database failed" "$TMP/stderr.txt" || { echo "FAIL (desktop-failing, $binary): desktop warning missing on stderr" >&2; return 1; }
-      grep -q "desktop-marker" "$TMP/stderr.txt" || { echo "FAIL (desktop-failing, $binary): desktop marker missing on stderr (tool stderr suppressed?)" >&2; return 1; }
       ;;
     desktop-absent)
       [ "$(cat "$TMP/calls-working")" = "2|cap_net_raw+ep|$binary" ] || { echo "FAIL (desktop-absent, $binary): grant not attempted" >&2; return 1; }

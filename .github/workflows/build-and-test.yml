@@ -1,11 +1,13 @@
 # Build and test on every supported platform/architecture (Linux amd64/arm64, Windows amd64, macOS amd64/arm64).
-# Keep GO_VERSION and NFPM_VERSION in sync with release.yml; GitHub Actions does not share env across workflow files.
+# Keep GO_VERSION, NFPM_VERSION, GOVERSIONINFO_VERSION, NODE_VERSION and PNPM_VERSION in sync with release.yml; GitHub Actions does not share env across workflow files.
 name: Build and Test
 
 on:
+  # push only on master: PR branches are covered by pull_request, so a
+  # same-repo branch push does not spawn a duplicate run for the same head.
   push:
     branches:
-      - '**'
+      - master
   pull_request:
   workflow_dispatch:
 
@@ -19,6 +21,10 @@ permissions:
 env:
   GO_VERSION: '1.27'
   NFPM_VERSION: 'v2.49.1'
+  GOVERSIONINFO_VERSION: 'v1.7.0'
+  # Keep GO_VERSION/NFPM_VERSION/GOVERSIONINFO_VERSION/NODE_VERSION/PNPM_VERSION in sync with release.yml.
+  NODE_VERSION: '22'
+  PNPM_VERSION: '12'
   SMOKE_VERSION: '0.0.0'
 
 jobs:
@@ -44,10 +50,33 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Verify runner architecture
+        run: |
+          actual="$(go env GOARCH)"
+          if [ "$actual" != "${{ matrix.arch }}" ]; then
+            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
+            exit 1
+          fi
+
       # Unpinned on purpose: apt verifies signed archive metadata, and an exact
       # version pin would break across the rolling ubuntu-latest label (mirrors release.yml).
       - name: Install libpcap-dev
         run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+
+      - name: Install GUI build dependencies
+        run: sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libgtk-4-dev libwebkit2gtk-6.0-dev
 
       - name: Check formatting
         if: matrix.arch == 'amd64'
@@ -71,10 +100,36 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Build GUI frontend
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Test frontend
+        if: matrix.arch == 'amd64'
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm run test
+          pnpm run typecheck
+          pnpm run lint
+
+      - name: Build GUI binary
+        run: CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" -o /tmp/albion-lens-gui ./cmd/gui
+
+      - name: Test GUI package
+        run: go test -tags gui ./cmd/gui/... -count=1
+
       - name: Build binary for packaging smoke test
         run: |
           mkdir -p bin
           go build -o bin/albion-lens_${{ env.SMOKE_VERSION }}_linux_${{ matrix.arch }} ./cmd/tui
+
+      - name: Smoke test stamped version banner
+        run: |
+          go build -ldflags "-X main.appVersion=9.9.9" -o /tmp/albion-lens-ver ./cmd/tui
+          /tmp/albion-lens-ver -list 2>/tmp/banner.txt >/dev/null || true
+          grep -Fxq "albion-lens 9.9.9" /tmp/banner.txt
 
       - name: Verify nfpm version floor
         run: |
@@ -92,42 +147,82 @@ jobs:
         # and GHSA-839m-5qhj-w4rm, patched in 2.49.0 — do not downgrade the pin.)
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
 
-      - name: Create nfpm config
-        run: |
-          cat > nfpm.yaml <<EOF
-          name: albion-lens
-          arch: ${{ matrix.arch }}
-          platform: linux
-          version: ${{ env.SMOKE_VERSION }}
-          maintainer: cantalupo555 <cantalupo@protonmail.com>
-          description: |
-            Real-time network traffic analyzer for Albion Online.
-            Captures and decodes game packets to provide insights into game events.
-          vendor: cantalupo555
-          homepage: https://github.com/cantalupo555/albion-lens
-          license: GPL-3.0
-          contents:
-            - src: ./bin/albion-lens_${{ env.SMOKE_VERSION }}_linux_${{ matrix.arch }}
-              dst: /usr/bin/albion-lens
-              file_info:
-                mode: 0755
-            - src: ./README.md
-              dst: /usr/share/doc/albion-lens/README.md
-              file_info:
-                mode: 0644
-          depends:
-            - libpcap0.8
-          EOF
+      - name: Stage binary for nfpm
+        run: cp bin/albion-lens_${{ env.SMOKE_VERSION }}_linux_${{ matrix.arch }} bin/albion-lens
 
       - name: Smoke test .deb packaging
+        env:
+          APP_VERSION: ${{ env.SMOKE_VERSION }}
+          GOARCH: ${{ matrix.arch }}
         run: |
-          nfpm package -p deb -f nfpm.yaml
-          test -f albion-lens_${{ env.SMOKE_VERSION }}_${{ matrix.arch }}.deb
+          nfpm package -p deb -f packaging/nfpm/albion-lens.yaml
+          test -f albion-lens_${{ env.SMOKE_VERSION }}-1_${{ matrix.arch }}.deb
 
       - name: Smoke test .rpm packaging
+        env:
+          APP_VERSION: ${{ env.SMOKE_VERSION }}
+          GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
         run: |
-          nfpm package -p rpm -f nfpm.yaml
+          nfpm package -p rpm -f packaging/nfpm/albion-lens.yaml
           ls albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm >/dev/null
+          case "${{ matrix.arch }}" in arm64) want_rpm_arch=aarch64;; *) want_rpm_arch=x86_64;; esac
+          ls albion-lens-${{ env.SMOKE_VERSION }}-1.${want_rpm_arch}.rpm >/dev/null || { echo "TUI rpm ARCH is not $want_rpm_arch" >&2; exit 1; }
+          grep -a -q "$want_rpm_arch" albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm || { echo "TUI rpm ARCH content is not $want_rpm_arch" >&2; exit 1; }
+
+      - name: Verify deb postinstall grants capture capability
+        run: |
+          echo "checking deb postinstall for setcap grant"
+          if ! dpkg-deb -I albion-lens_${{ env.SMOKE_VERSION }}-1_${{ matrix.arch }}.deb postinst | grep -q "setcap cap_net_raw+ep /usr/bin/albion-lens;"; then
+            echo "deb postinst missing setcap grant; packaged postinst:" >&2
+            dpkg-deb -I albion-lens_${{ env.SMOKE_VERSION }}-1_${{ matrix.arch }}.deb postinst >&2
+            exit 1
+          fi
+
+      - name: Verify rpm postinstall grants capture capability
+        run: |
+          echo "checking rpm postinstall for setcap grant"
+          if ! grep -a -q "setcap cap_net_raw+ep /usr/bin/albion-lens;" albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm; then
+            echo "rpm missing setcap grant; packaged nfpm script:" >&2
+            cat packaging/nfpm/scripts/postinstall.sh >&2
+            exit 1
+          fi
+
+      - name: Smoke test GUI .deb packaging
+        working-directory: cmd/gui
+        env:
+          APP_VERSION: ${{ env.SMOKE_VERSION }}
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p bin
+          cp /tmp/albion-lens-gui bin/albion-lens-gui
+          nfpm package -p deb -f build/linux/nfpm/nfpm.yaml
+          test -f albion-lens-gui_${{ env.SMOKE_VERSION }}-1_${{ matrix.arch }}.deb || { echo "GUI deb missing exact GOARCH filename" >&2; exit 1; }
+          if ! dpkg-deb -I albion-lens-gui_${{ env.SMOKE_VERSION }}*.deb postinst | grep -q "setcap cap_net_raw+ep /usr/bin/albion-lens-gui;"; then
+            echo "GUI deb postinst missing setcap grant; packaged postinst:" >&2
+            dpkg-deb -I albion-lens-gui_${{ env.SMOKE_VERSION }}*.deb postinst >&2
+            exit 1
+          fi
+          rm -f albion-lens-gui_*.deb bin/albion-lens-gui
+
+      - name: Smoke test GUI .rpm packaging
+        working-directory: cmd/gui
+        env:
+          APP_VERSION: ${{ env.SMOKE_VERSION }}
+          GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
+        run: |
+          mkdir -p bin
+          cp /tmp/albion-lens-gui bin/albion-lens-gui
+          nfpm package -p rpm -f build/linux/nfpm/nfpm.yaml
+          grep -a -q "setcap cap_net_raw+ep /usr/bin/albion-lens-gui;" albion-lens-gui-${{ env.SMOKE_VERSION }}-1.*.rpm || { echo "GUI rpm missing setcap grant" >&2; exit 1; }
+          case "${{ matrix.arch }}" in arm64) want_rpm_arch=aarch64;; *) want_rpm_arch=x86_64;; esac
+          ls albion-lens-gui-${{ env.SMOKE_VERSION }}-1.${want_rpm_arch}.rpm >/dev/null || { echo "GUI rpm ARCH is not $want_rpm_arch" >&2; exit 1; }
+          grep -a -q "$want_rpm_arch" albion-lens-gui-${{ env.SMOKE_VERSION }}-1.*.rpm || { echo "GUI rpm ARCH content is not $want_rpm_arch" >&2; exit 1; }
+          rm -f albion-lens-gui-*.rpm bin/albion-lens-gui
+
+      - name: Test packaging scripts
+        run: |
+          bash packaging/nfpm/scripts/postinstall.test.sh
+          bash packaging/macos/install-access-bpf.test.sh
 
   build-windows:
     runs-on: windows-latest
@@ -147,6 +242,18 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
       - name: Install WinPcap SDK
         shell: powershell
         run: |
@@ -158,9 +265,61 @@ jobs:
         shell: bash
         run: go vet ./...
 
+      - name: Install goversioninfo (pinned)
+        run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@${{ env.GOVERSIONINFO_VERSION }}
+
+      - name: Generate Windows manifest resources
+        shell: bash
+        run: |
+          ver="9.8.7.6"
+          IFS='.' read -r a b c d <<< "$ver"
+          sed "s/\"FileVersion\": {\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0}/\"FileVersion\": {\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}}/" packaging/windows/versioninfo.tui.json > /tmp/versioninfo.tui.json
+          sed "s/\"FileVersion\": {\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0}/\"FileVersion\": {\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}}/" packaging/windows/versioninfo.gui.json > /tmp/versioninfo.gui.json
+          sed "s/\"ProductVersion\": {\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0}/\"ProductVersion\": {\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}}/" /tmp/versioninfo.tui.json > /tmp/versioninfo.tui.json.p && mv /tmp/versioninfo.tui.json.p /tmp/versioninfo.tui.json
+          sed "s/\"ProductVersion\": {\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0}/\"ProductVersion\": {\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}}/" /tmp/versioninfo.gui.json > /tmp/versioninfo.gui.json.p && mv /tmp/versioninfo.gui.json.p /tmp/versioninfo.gui.json
+          grep -q '"FileVersion": {"Major": 9, "Minor": 8, "Patch": 7, "Build": 6}' /tmp/versioninfo.tui.json && grep -q '"FileVersion": {"Major": 9, "Minor": 8, "Patch": 7, "Build": 6}' /tmp/versioninfo.gui.json && grep -q '"ProductVersion": {"Major": 9, "Minor": 8, "Patch": 7, "Build": 6}' /tmp/versioninfo.tui.json && grep -q '"ProductVersion": {"Major": 9, "Minor": 8, "Patch": 7, "Build": 6}' /tmp/versioninfo.gui.json || { echo "versioninfo stamp did not apply" >&2; exit 1; }
+          sed "s/version=\"1.0.0.0\"/version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"/" packaging/windows/albion-lens.manifest > /tmp/albion-lens.manifest
+          sed "s/version=\"1.0.0.0\"/version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"/" packaging/windows/albion-lens-gui.manifest > /tmp/albion-lens-gui.manifest
+          grep -q 'version="9.8.7.6"' /tmp/albion-lens.manifest && grep -q 'version="9.8.7.6"' /tmp/albion-lens-gui.manifest || { echo "manifest assemblyIdentity stamp did not apply" >&2; exit 1; }
+          goversioninfo -manifest=/tmp/albion-lens.manifest -o cmd/tui/resource.syso /tmp/versioninfo.tui.json
+          goversioninfo -manifest=/tmp/albion-lens-gui.manifest -o cmd/gui/resource.syso /tmp/versioninfo.gui.json
+
       - name: Build
         shell: bash
         run: go build ./...
+
+      - name: Build GUI frontend
+        shell: bash
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Build GUI binary
+        shell: bash
+        run: CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" -o /tmp/albion-lens-gui.exe ./cmd/gui
+
+      - name: Build TUI binary
+        shell: bash
+        run: CGO_ENABLED=1 go build -o /tmp/albion-lens.exe ./cmd/tui
+
+      - name: Verify embedded Windows manifests
+        shell: bash
+        run: |
+          grep -a -q "requireAdministrator" /tmp/albion-lens.exe || { echo "TUI exe missing requireAdministrator manifest" >&2; exit 1; }
+          grep -a -q "requireAdministrator" /tmp/albion-lens-gui.exe || { echo "GUI exe missing requireAdministrator manifest" >&2; exit 1; }
+          grep -a -q 'version="9.8.7.6"' /tmp/albion-lens.exe || { echo "TUI exe missing stamped manifest version" >&2; exit 1; }
+          grep -a -q 'version="9.8.7.6"' /tmp/albion-lens-gui.exe || { echo "GUI exe missing stamped manifest version" >&2; exit 1; }
+          grep -a -q 'name="albion-lens"' /tmp/albion-lens.exe || { echo "TUI exe missing its own manifest assemblyIdentity (swapped -manifest inputs?)" >&2; exit 1; }
+          grep -a -q 'name="albion-lens-gui"' /tmp/albion-lens-gui.exe || { echo "GUI exe missing its own manifest assemblyIdentity (swapped -manifest inputs?)" >&2; exit 1; }
+          tr -d '\0' < /tmp/albion-lens.exe | grep -a -q "albion-lens.exe" || { echo "TUI exe missing its own versioninfo OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
+          tr -d '\0' < /tmp/albion-lens-gui.exe | grep -a -q "albion-lens-gui.exe" || { echo "GUI exe missing its own versioninfo OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
+          printf '\071\000\056\000\070\000\056\000\067\000\056\000\066\000' > /tmp/fv-utf16.bin
+          printf '\010\000\011\000\006\000\007\000' > /tmp/fv-dword.bin
+          grep -a -q -F -f /tmp/fv-utf16.bin /tmp/albion-lens.exe || grep -a -q -F -f /tmp/fv-dword.bin /tmp/albion-lens.exe || { echo "TUI exe missing stamped FileVersion 9.8.7.6" >&2; exit 1; }
+          grep -a -q -F -f /tmp/fv-utf16.bin /tmp/albion-lens-gui.exe || grep -a -q -F -f /tmp/fv-dword.bin /tmp/albion-lens-gui.exe || { echo "GUI exe missing stamped FileVersion 9.8.7.6" >&2; exit 1; }
+          grep -a -q "http://schemas.microsoft.com/SMI/2016/WindowsSettings" /tmp/albion-lens-gui.exe || { echo "GUI exe missing dpiAwareness SMI namespace (loader would reject the manifest)" >&2; exit 1; }
+          grep -a -q "PerMonitorV2" /tmp/albion-lens-gui.exe || { echo "GUI exe missing PerMonitorV2 dpiAwareness value" >&2; exit 1; }
 
       - name: Provision Npcap runtime DLLs
         shell: bash
@@ -177,6 +336,10 @@ jobs:
           cp "$RUNNER_TEMP/npcap-extract/wpcap_x64.dll" "$RUNNER_TEMP/npcap-dlls/wpcap.dll"
           cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
           echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
+
+      - name: Test GUI package
+        shell: bash
+        run: go test -tags gui ./cmd/gui/... -count=1
 
       - name: Test
         shell: bash
@@ -204,6 +367,18 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
       - name: Verify runner architecture
         run: |
           actual="$(go env GOARCH)"
@@ -220,3 +395,20 @@ jobs:
 
       - name: Test
         run: go test ./...
+
+      - name: Build GUI frontend
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Build GUI binary
+        run: CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" -o /tmp/albion-lens-gui ./cmd/gui
+
+      - name: Test GUI package
+        run: go test -tags gui ./cmd/gui/... -count=1
+
+      - name: Test macOS packaging scripts
+        run: |
+          bash packaging/macos/bundle-app.test.sh
+          bash -n packaging/macos/install-access-bpf.sh

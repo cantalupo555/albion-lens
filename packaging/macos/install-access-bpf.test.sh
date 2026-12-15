@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Exercises install-access-bpf.sh branches with argument-asserting,
+# stateful stubs: platform guard (stubbed uname, portable to any
+# host), group-create fallback, group-exists skip, account resolution
+# derivation (root trusts SUDO_USER only; non-root derives from id -un and ignores env tiers), empty/root refusal BEFORE any
+# dseditgroup mutation, sudo presence on privileged calls, and
+# failure propagation (no "Done" on failed edit).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$SCRIPT_DIR/install-access-bpf.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/fakebin"
+
+# Stub sudo: log the invocation, then execute the wrapped command.
+printf '#!/bin/sh\necho "sudo $@" >> "%s/sudo.log"\nexec "$@"\n' "$TMP" > "$TMP/fakebin/sudo"
+# Stub uname: assert -s, answer from FAKE_UNAME.
+cat > "$TMP/fakebin/uname" <<'STUB'
+#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = "-s" ] || { echo "uname stub: unexpected args: $*" >&2; exit 9; }
+echo "${FAKE_UNAME:-Linux}"
+STUB
+# Stub id: assert -un, answer from FAKE_ID (plain '-' form keeps empty empty).
+cat > "$TMP/fakebin/id" <<'STUB'
+#!/bin/sh
+[ "$#" -eq 1 ] || { echo "id stub: unexpected argv count: $*" >&2; exit 9; }
+case "$1" in
+  -u) echo "${FAKE_UID:-1000}" ;;
+  -un) echo "${FAKE_ID-alice}" ;;
+  *) echo "id stub: unexpected args: $*" >&2; exit 9 ;;
+esac
+STUB
+# Stateful dseditgroup stub: exact read form required; create records
+# group state; edit fails when the group was never created/read-ok.
+cat > "$TMP/fakebin/dseditgroup" <<STUB
+#!/bin/sh
+echo "\$@" >> "$TMP/dseditgroup.log"
+if [ "\$#" -eq 3 ] && [ "\$1" = "-o" ] && [ "\$2" = "read" ] && [ "\$3" = "access_bpf" ]; then
+  echo "READ-MARKER-OUT"
+  echo "READ-MARKER-ERR" >&2
+  [ -f "$TMP/group_exists" ]
+elif [ "\$#" -eq 3 ] && [ "\$1" = "-o" ] && [ "\$2" = "create" ] && [ "\$3" = "access_bpf" ]; then
+  if [ "\${FAKE_RACE_CREATE:-0}" = "1" ]; then touch "$TMP/group_exists"; exit 9; fi
+  if [ "\${FAKE_FAIL_CREATE:-0}" = "1" ]; then exit 9; fi
+  touch "$TMP/group_exists"
+elif [ "\$#" -eq 7 ] && [ "\$1" = "-o" ] && [ "\$2" = "edit" ] && [ "\$3" = "-a" ] && [ "\$5" = "-t" ] && [ "\$6" = "user" ] && [ "\$7" = "access_bpf" ]; then
+  if [ "\${FAKE_FAIL_EDIT:-0}" = "1" ]; then exit 9; fi
+  [ -f "$TMP/group_exists" ] || exit 9
+else
+  echo "dseditgroup stub: unexpected args: \$*" >&2; exit 9
+fi
+STUB
+chmod +x "$TMP/fakebin/sudo" "$TMP/fakebin/uname" "$TMP/fakebin/id" "$TMP/fakebin/dseditgroup"
+export ACCESS_BPF_PATH="$TMP/fakebin:$PATH"  # script pins PATH; harness injects stubs via its override
+
+# Case 1: stubbed non-Darwin uname -> guard exits 1 with guidance,
+# before any dseditgroup/sudo invocation.
+: > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(FAKE_UNAME=Linux bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL guard: expected exit 1" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL guard: exit $rc, want 1" >&2; exit 1; }
+grep -q "macOS only" "$TMP/stderr.txt" || { echo "FAIL guard: guidance missing on stderr" >&2; exit 1; }
+echo "$out" | grep -q "macOS only" && { echo "FAIL guard: guidance leaked to stdout" >&2; exit 1; } || true
+echo "ok (non-Darwin guard, stubbed uname)"
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL guard: dseditgroup invoked before platform guard" >&2; exit 1; }
+[ ! -s "$TMP/sudo.log" ] || { echo "FAIL guard: sudo invoked before platform guard" >&2; exit 1; }
+
+# Case 1b: another non-Darwin (AIX) also refuses on the same guard.
+: > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(FAKE_UNAME=AIX bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL guard-AIX: expected exit 1" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL guard-AIX: exit $rc, want 1" >&2; exit 1; }
+grep -q "macOS only" "$TMP/stderr.txt" || { echo "FAIL guard-AIX: guidance missing on stderr" >&2; exit 1; }
+echo "$out" | grep -q "macOS only" && { echo "FAIL guard-AIX: guidance leaked to stdout" >&2; exit 1; } || true
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL guard-AIX: dseditgroup invoked before platform guard" >&2; exit 1; }
+[ ! -s "$TMP/sudo.log" ] || { echo "FAIL guard-AIX: sudo invoked before platform guard" >&2; exit 1; }
+echo "ok (non-Darwin AIX guard)"
+
+export FAKE_UNAME=Darwin
+
+# Case 2: group absent -> sudo create, then sudo edit with id -un account.
+rm -f "$TMP/group_exists"; : > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(env -u SUDO_USER -u USER bash "$SCRIPT" 2>&1)"
+grep -q -- "-o create access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL: group-create branch not taken" >&2; exit 1; }
+grep -q -- "-o edit -a alice -t user access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL: edit did not target id -un account" >&2; exit 1; }
+grep -q "sudo dseditgroup -o create access_bpf" "$TMP/sudo.log" || { echo "FAIL: create not run via sudo" >&2; exit 1; }
+grep -q "sudo dseditgroup -o edit -a alice" "$TMP/sudo.log" || { echo "FAIL: edit not run via sudo" >&2; exit 1; }
+grep -q -- "-o read" "$TMP/sudo.log" && { echo "FAIL: dseditgroup read must not run via sudo" >&2; exit 1; } || true
+echo "$out" | grep -q "READ-MARKER" && { echo "FAIL: dseditgroup read output leaked (redirect removed): $out" >&2; exit 1; } || true
+echo "$out" | grep -q "Done\." || { echo "FAIL: success output missing Done confirmation: $out" >&2; exit 1; }
+echo "$out" | grep -q "Creating access_bpf group..." || { echo "FAIL: progress line 'Creating access_bpf group...' missing: $out" >&2; exit 1; }
+echo "$out" | grep -q "Adding alice to access_bpf..." || { echo "FAIL: progress line 'Adding alice to access_bpf...' missing: $out" >&2; exit 1; }
+echo "ok (group create + sudo + id -un account + Done)"
+
+# Case 3: group exists -> no create, still edit (id -un; USER ignored non-root).
+touch "$TMP/group_exists"; : > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(env -u SUDO_USER USER=bob bash "$SCRIPT" 2>&1)"
+echo "$out" | grep -q "READ-MARKER" && { echo "FAIL: dseditgroup read output leaked (redirect removed): $out" >&2; exit 1; } || true
+if grep -q -- "-o create access_bpf" "$TMP/dseditgroup.log"; then
+  echo "FAIL: create attempted when group already exists" >&2; exit 1
+fi
+grep -q -- "-o edit -a alice -t user access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL: non-root must derive account from id -un, not USER" >&2; exit 1; }
+grep -q -- "-o read" "$TMP/sudo.log" && { echo "FAIL: dseditgroup read must not run via sudo" >&2; exit 1; } || true
+echo "ok (group-exists skip + id -un derivation, USER ignored)"
+
+# Case 4: root process trusts SUDO_USER (the sudo-invoked script).
+: > "$TMP/dseditgroup.log"
+FAKE_ID=root FAKE_UID=0 SUDO_USER=carol USER=bob bash "$SCRIPT" >/dev/null
+grep -q -- "-o edit -a carol -t user access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL: root tier must use SUDO_USER" >&2; exit 1; }
+echo "ok (root derives account from SUDO_USER)"
+
+# Case 5: empty env tiers -> id -un (non-root derivation).
+: > "$TMP/dseditgroup.log"
+env -u SUDO_USER USER="" bash "$SCRIPT" >/dev/null
+grep -q -- "-o edit -a alice -t user access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL: empty env tiers not derived from id" >&2; exit 1; }
+echo "ok (empty env tiers derive from id -un)"
+
+# Case 6: root via SUDO_USER -> refusal BEFORE any dseditgroup mutation.
+rm -f "$TMP/group_exists"; : > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(FAKE_UID=0 SUDO_USER=root USER=alice bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL root: expected refusal" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL root: exit $rc, want 1" >&2; exit 1; }
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL root: dseditgroup invoked before refusal" >&2; exit 1; }
+[ ! -s "$TMP/sudo.log" ] || { echo "FAIL root: sudo invoked before refusal" >&2; exit 1; }
+grep -q "could not determine" "$TMP/stderr.txt" || { echo "FAIL refusal message missing on stderr (silent exit or stdout)" >&2; exit 1; }
+echo "$out" | grep -q "could not determine" && { echo "FAIL refusal message leaked to stdout" >&2; exit 1; } || true
+echo "ok (root refusal before any mutation)"
+
+# Case 7: root without SUDO_USER -> refusal before any mutation (USER untrusted).
+: > "$TMP/dseditgroup.log"
+out="$(FAKE_UID=0 env -u SUDO_USER USER=bob bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL root-no-sudo-user: expected refusal" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL root-no-sudo-user: exit $rc, want 1" >&2; exit 1; }
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL root-no-sudo-user: dseditgroup invoked before refusal" >&2; exit 1; }
+grep -q "could not determine" "$TMP/stderr.txt" || { echo "FAIL refusal message missing on stderr" >&2; exit 1; }
+echo "$out" | grep -q "could not determine" && { echo "FAIL refusal message leaked to stdout" >&2; exit 1; } || true
+echo "ok (root without SUDO_USER refusal)"
+
+# Case 8: empty id -un refuses even with usable env tiers (no env fallback).
+: > "$TMP/dseditgroup.log"
+out="$(FAKE_ID= SUDO_USER=mallory USER=mallory bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL empty: expected refusal" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL empty: exit $rc, want 1" >&2; exit 1; }
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL empty: dseditgroup invoked before refusal" >&2; exit 1; }
+[ ! -s "$TMP/sudo.log" ] || { echo "FAIL empty: sudo invoked before refusal" >&2; exit 1; }
+grep -q "could not determine" "$TMP/stderr.txt" || { echo "FAIL refusal message missing on stderr" >&2; exit 1; }
+echo "$out" | grep -q "could not determine" && { echo "FAIL refusal message leaked to stdout" >&2; exit 1; } || true
+echo "ok (empty account refusal)"
+
+# Case 9: failing edit propagates (nonzero exit, no Done).
+out="$(FAKE_FAIL_EDIT=1 env -u SUDO_USER USER=alice bash "$SCRIPT" 2>&1)" && { echo "FAIL edit-fail: expected nonzero exit" >&2; exit 1; } || rc=$?
+[ "$rc" -ne 0 ] || { echo "FAIL edit-fail: exit $rc" >&2; exit 1; }
+echo "$out" | grep -q "Done\." && { echo "FAIL edit-fail: printed Done despite failed edit" >&2; exit 1; } || true
+echo "ok (edit failure propagates)"
+
+# Case 10: non-root spoofed env tiers ignored (stale SUDO_USER/USER).
+: > "$TMP/dseditgroup.log"
+FAKE_ID=alice SUDO_USER=dave USER=bob bash "$SCRIPT" >/dev/null
+grep -q -- "-o edit -a alice -t user access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL: non-root env tiers must be ignored" >&2; exit 1; }
+echo "ok (non-root env tiers ignored)"
+
+# Case 11: root via id -un refuses even with usable env tiers (no env fallback) before any mutation.
+: > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(FAKE_ID=root SUDO_USER=mallory USER=mallory bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL root-via-id: expected refusal" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL root-via-id: exit $rc, want 1" >&2; exit 1; }
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL root-via-id: dseditgroup invoked before refusal" >&2; exit 1; }
+grep -q "could not determine" "$TMP/stderr.txt" || { echo "FAIL refusal message missing on stderr" >&2; exit 1; }
+echo "$out" | grep -q "could not determine" && { echo "FAIL refusal message leaked to stdout" >&2; exit 1; } || true
+echo "ok (root via id -un refusal)"
+
+# Case 12: failing group-create propagates (exit 1, message on stderr
+# only, no edit, no Done).
+rm -f "$TMP/group_exists"; : > "$TMP/dseditgroup.log"
+out="$(FAKE_FAIL_CREATE=1 env -u SUDO_USER USER=alice bash "$SCRIPT" 2>"$TMP/stderr.txt")" && { echo "FAIL create-fail: expected exit 1" >&2; exit 1; } || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL create-fail: exit $rc, want 1" >&2; exit 1; }
+grep -q "failed to create access_bpf group" "$TMP/stderr.txt" || { echo "FAIL create-fail: message missing on stderr" >&2; exit 1; }
+echo "$out" | grep -q "failed to create access_bpf group" && { echo "FAIL create-fail: message leaked to stdout" >&2; exit 1; } || true
+grep -q -- "-o edit" "$TMP/dseditgroup.log" && { echo "FAIL create-fail: edit attempted after failed create" >&2; exit 1; } || true
+echo "$out" | grep -q "Done\." && { echo "FAIL create-fail: printed Done despite failed create" >&2; exit 1; } || true
+echo "ok (create failure propagates)"
+
+# Case 13: direct execution (shebang + exec bit) happy path.
+head -n 1 "$SCRIPT" | grep -qx '#!/usr/bin/env bash' || { echo "FAIL direct-exec: shebang missing or wrong on line 1 of $SCRIPT" >&2; exit 1; }
+: > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"; touch "$TMP/group_exists"
+out="$(env -u SUDO_USER USER=alice "$SCRIPT" 2>&1)" || { echo "FAIL direct-exec: exit $?; output: $out" >&2; exit 1; }
+echo "$out" | grep -q "Done\." || { echo "FAIL direct-exec: missing Done: $out" >&2; exit 1; }
+echo "ok (direct execution via shebang)"
+
+# Case 14: concurrent-creation race — initial read misses, create fails
+# because another run created the group, recheck finds it and the edit
+# still proceeds instead of aborting ungranted.
+rm -f "$TMP/group_exists"; : > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"
+out="$(FAKE_RACE_CREATE=1 env -u SUDO_USER USER=alice bash "$SCRIPT" 2>&1)" || { echo "FAIL race-create: exit $?; output: $out" >&2; exit 1; }
+echo "$out" | grep -q "Done\." || { echo "FAIL race-create: missing Done: $out" >&2; exit 1; }
+grep -q -- "-o edit -a alice -t user access_bpf" "$TMP/dseditgroup.log" || { echo "FAIL race-create: edit not attempted after recheck" >&2; exit 1; }
+echo "$out" | grep -q "READ-MARKER" && { echo "FAIL race-create: READ-MARKER leaked (recheck redirect missing?)" >&2; exit 1; } || true
+grep -q -- "-o read" "$TMP/sudo.log" && { echo "FAIL race-create: recheck read ran via sudo" >&2; exit 1; } || true
+echo "ok (create race recheck proceeds to edit)"
+
+# Case 15: PATH pin — with fakebin first in the inherited PATH but no
+# ACCESS_BPF_PATH override, the script must ignore the stubs entirely
+# (system tools only), so neither stub log may be written.
+: > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"; rm -f "$TMP/group_exists"
+env -u ACCESS_BPF_PATH -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" >/dev/null 2>&1 || true
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL pin: fake dseditgroup invoked despite PATH pin" >&2; exit 1; }
+[ ! -s "$TMP/sudo.log" ] || { echo "FAIL pin: fake sudo invoked despite PATH pin" >&2; exit 1; }
+echo "ok (PATH pin ignores inherited fakebin without override)"
+
+echo "install-access-bpf.test.sh: all cases pass"
