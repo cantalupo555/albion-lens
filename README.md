@@ -25,7 +25,7 @@ Cross-platform network analyzer for Albion Online written in Go.
 
 ### Linux
 ```bash
-sudo apt-get install libpcap-dev
+sudo apt-get install libpcap-dev libcap2-bin
 ```
 
 ### Windows
@@ -43,35 +43,57 @@ Download the latest release for your platform from the [Releases](https://github
 
 | Platform | Architecture | File |
 |----------|--------------|------|
-| **Linux** | x64 (Intel/AMD) | `.deb`, `.rpm`, or binary |
-| **Linux** | ARM64 | `.deb`, `.rpm`, or binary |
-| **Windows** | x64 (Intel/AMD) | `.exe` |
-| **macOS** | Intel | `.zip` |
-| **macOS** | Apple Silicon (M1/M2/M3) | `.zip` |
+| **Linux** | x64 (Intel/AMD) | TUI/GUI `.deb`/`.rpm`, TUI binary |
+| **Linux** | ARM64 | TUI/GUI `.deb`/`.rpm`, TUI binary |
+| **Windows** | x64 (Intel/AMD) | TUI/GUI `.exe` |
+| **macOS** | Intel | TUI/GUI `.zip` |
+| **macOS** | Apple Silicon (M1/M2/M3) | TUI/GUI `.zip` |
+
+Packaged installs need no per-launch sudo on any platform: Linux packages grant the capture capability at install time, Windows executables request elevation via their embedded manifest, and macOS uses a one-time `access_bpf` group grant (below).
 
 #### Linux (Debian/Ubuntu)
 ```bash
-# Download and install .deb package
-sudo dpkg -i albion-lens_*_linux_amd64.deb
+# Download and install .deb packages (TUI + GUI; apt resolves the
+# dependencies, and the postinstall grants cap_net_raw+ep to each
+# binary, so both run without sudo afterwards)
+sudo apt install ./albion-lens_*_linux_amd64.deb ./albion-lens-gui_*_linux_amd64.deb
+# On ARM64 use the *_linux_arm64.deb filenames instead
 ```
 
 #### Linux (Fedora/RHEL)
 ```bash
-# Download and install .rpm package
-sudo rpm -i albion-lens_*_linux_amd64.rpm
+# Download and install .rpm packages (same capability grant; dnf
+# resolves the dependencies like apt above)
+sudo dnf install ./albion-lens_*_linux_amd64.rpm ./albion-lens-gui_*_linux_amd64.rpm
+# On ARM64 use the *_linux_arm64.rpm filenames instead
 ```
+
+The GUI package needs the Ubuntu 24.04+ / Debian 13+ GTK/WebKitGTK 6.0 stack; on older releases install only the TUI package.
+
+If a postinstall prints a `setcap` warning, capture will require sudo until you grant it manually (`sudo setcap cap_net_raw+ep /usr/bin/albion-lens`, likewise for `albion-lens-gui`) — see the troubleshooting table in [BUILD.md](BUILD.md).
 
 #### Windows
-1. Download the `.exe` file
+1. Download the TUI and/or GUI `.exe` file
 2. Install [Npcap](https://npcap.com/) with WinPcap compatibility mode
-3. Run directly or add to PATH
+3. Run directly or add to PATH — both executables carry a
+   `requireAdministrator` manifest, so Windows shows a UAC prompt at launch
 
-#### macOS
+#### macOS (TUI)
 ```bash
-# Extract and run
-unzip albion-lens_*_macOS_arm64.zip
-sudo ./albion-lens
+# Extract, then run the one-time permission setup included in the zip
+unzip albion-lens_*_macOS_arm64.zip   # or the amd64 zip on Intel Macs
+./install-access-bpf.sh   # once: adds your user to the access_bpf group
+./albion-lens           # log out/in or reboot first if capture still fails
 ```
+
+#### macOS (GUI)
+```bash
+unzip albion-lens-gui_*_macOS_arm64.zip   # or the amd64 zip on Intel Macs
+./install-access-bpf.sh   # once: same setup as the TUI zip
+open AlbionLens.app       # log out/in or reboot first if capture still fails
+```
+
+The GUI bundle is unsigned. On macOS 15 (Sequoia) and later, launch the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**. On older macOS, right-click (or Control-click; with VoiceOver, VO+Shift+M) the app and choose **Open**.
 
 ### Option 2: Build from Source
 
@@ -88,8 +110,19 @@ go mod download
 # Build (Linux/macOS example)
 go build -o bin/albion-lens ./cmd/tui
 
-# Run (requires sudo/root for packet capture)
-sudo ./bin/albion-lens
+# Run on Linux (manual builds need a one-time capability grant instead
+# of sudo; repeat the setcap after every rebuild -- packaged installs
+# do it for you):
+sudo setcap cap_net_raw+ep ./bin/albion-lens
+./bin/albion-lens
+```
+
+Run on macOS instead (one-time `access_bpf` setup instead of sudo;
+log out/in or reboot afterwards if capture still fails):
+
+```bash
+./packaging/macos/install-access-bpf.sh
+./bin/albion-lens
 ```
 
 Windows requires the WinPcap SDK (WpdPack) and CGO flags; macOS needs the Xcode Command Line Tools. See **[BUILD.md](BUILD.md)** for full per-platform instructions, runtime requirements, and troubleshooting.
@@ -97,30 +130,29 @@ Windows requires the WinPcap SDK (WpdPack) and CGO flags; macOS needs the Xcode 
 
 ## Usage
 
+Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual builds run the granted binary from Option 2. The examples below use the bare `albion-lens` name, which resolves for packaged installs; on macOS zip installs prefix it with `./`, on manual builds with `./bin/`, and on Windows use the version-suffixed `.exe` name. The Linux bare TUI binary is likewise version-suffixed (e.g. `./albion-lens_<version>_linux_<arch>`) and receives no postinstall capability grant: after downloading it (release assets arrive without the executable bit), run `chmod +x <path>` first, then use that `./` path after the one-time `sudo setcap cap_net_raw+ep <path>` grant from Option 2.
+
 ```bash
 # Run (capture on all interfaces)
-sudo ./albion-lens
+albion-lens
 
 # List network devices
-sudo ./albion-lens -list
+albion-lens -list
 
 # Capture on specific device
-sudo ./albion-lens -device eth0
+albion-lens -device eth0
 
 # Debug mode (shows all packets)
-sudo ./albion-lens -debug
+albion-lens -debug
 
 # Discovery mode - discover new event codes
-sudo ./albion-lens -discovery
+albion-lens -discover
 
 # With item name resolution (ao-bin-dumps)
-sudo ./albion-lens -items ../ao-bin-dumps
-
-# Save discovered events to specific file
-sudo ./albion-lens -discovery -save-discovery output/events.json
+albion-lens -items ../ao-bin-dumps
 
 # Full combination
-sudo ./albion-lens -discovery -items ../ao-bin-dumps -debug
+albion-lens -discover -items ../ao-bin-dumps -debug
 ```
 
 
@@ -129,13 +161,13 @@ sudo ./albion-lens -discovery -items ../ao-bin-dumps -debug
 Discovery mode is essential for identifying new event codes when the game is updated:
 
 ```bash
-sudo ./albion-lens -discovery
+albion-lens -discover
 ```
 
 When enabled:
 - Logs all unknown events with their parameters
 - Shows a summary at the end of the session (known vs unknown events)
-- Auto-saves discovered events to `output/discovered_events_YYYY-MM-DD_HH-MM-SS.json`
+- Auto-saves discovered events to `output/discovered-events-YYYYMMDD-HHMMSS.json`
 
 
 ### Item Name Resolution
@@ -147,7 +179,7 @@ To see item names instead of numeric IDs, point to the [ao-bin-dumps](https://gi
 git clone https://github.com/ao-data/ao-bin-dumps ../ao-bin-dumps
 
 # Run with the -items flag
-sudo ./albion-lens -items ../ao-bin-dumps
+albion-lens -items ../ao-bin-dumps
 ```
 
 Albion Lens also attempts to auto-detect ao-bin-dumps in common locations.

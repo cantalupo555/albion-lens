@@ -428,7 +428,7 @@ func TestAllDevicesFailedErrorAggregates(t *testing.T) {
 	if !errors.Is(err, errBeta) {
 		t.Errorf("aggregated error does not wrap beta sentinel: %v", err)
 	}
-	for _, want := range []string{"tried 2 device(s)", "alpha0", "beta0", "grant the binary"} {
+	for _, want := range []string{"tried 2 device(s)", "alpha0", "beta0", "grant the binary", "setcap", "install-access-bpf.sh", "administrator"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("aggregated error missing %q, got: %v", want, err)
 		}
@@ -447,7 +447,7 @@ func TestAllDevicesFailedErrorSingle(t *testing.T) {
 	if !errors.Is(err, errSolo) {
 		t.Errorf("single-device error does not wrap sentinel: %v", err)
 	}
-	for _, want := range []string{"tried 1 device(s)", "solo0", "grant the binary"} {
+	for _, want := range []string{"tried 1 device(s)", "solo0", "grant the binary", "setcap", "install-access-bpf.sh", "administrator"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("single-device error missing %q, got: %v", want, err)
 		}
