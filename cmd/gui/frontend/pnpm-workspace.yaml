@@ -1,0 +1,6 @@
+# vite 8.4.3 shipped on 2026-12-14; exempt this exact version from the
+# minimum-release-age cooldown so frozen-lockfile installs pass while
+# it is still inside the window. Remove after 2026-12-21, once it is
+# outside even the 7-day window the .npmrc policy intends.
+minimumReleaseAgeExclude:
+  - vite@8.4.3
