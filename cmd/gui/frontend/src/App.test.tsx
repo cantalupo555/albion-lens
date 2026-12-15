@@ -104,14 +104,16 @@ beforeEach(async () => {
 
 describe("App wiring", () => {
   it("subscribes and loads the initial snapshot on mount, unsubscribing on dispose", async () => {
-    const { createComponent, createRoot } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { createRoot } = await import("solid-js");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     let dispose: (() => void) | undefined;
+    let ssrDispose: (() => void) | undefined;
     h.snapValue = { ...h.store.emptySnapshot(), player: "Settled" };
     const html = renderToString(() =>
       createRoot((d) => {
-        dispose = d;
+        ssrDispose = d;
         return createComponent(App, {});
       }),
     );
@@ -157,8 +159,18 @@ describe("App wiring", () => {
     expect(html).toContain("Settings");
     expect(html).not.toContain("MockEventLog");
     expect(html).not.toContain("MockSettings");
-    expect(h.getSnapshotCalls).toBe(1);
-    expect(h.offs).toEqual([]);
+    // Solid 2 SSR disposes the render root (cancelling the first pull),
+    // so dispose it explicitly (idempotent if already disposed) and
+    // mount a persistent root to exercise subscribe/settle/dispose.
+    ssrDispose?.();
+    const callsBefore = h.getSnapshotCalls;
+    const offsBefore = h.offs.length;
+    createRoot((d) => {
+      dispose = d;
+      createComponent(App, {});
+    });
+    expect(h.getSnapshotCalls).toBe(callsBefore + 1);
+    expect(h.offs).toHaveLength(offsBefore);
     // The initial pull settles the gate with the distinctive snapshot.
     for (let i = 0; i < 20 && h.store.snapshot().player !== "Settled"; i++) {
       await Promise.resolve();
@@ -177,13 +189,13 @@ describe("App wiring", () => {
     expect(h.handlers.has("events")).toBe(true);
     expect(h.handlers.has("log")).toBe(true);
     dispose?.();
-    expect(h.offs).toEqual(expect.arrayContaining(["snapshot", "events", "log"]));
+    expect(h.offs.slice(offsBefore)).toEqual(["snapshot", "events", "log"]);
   });
 
   it("renders the seeded non-default view and names it current", async () => {
     h.store.setActiveView("eventlog");
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("MockEventLog");
@@ -240,24 +252,29 @@ describe("App wiring", () => {
       setItem: () => {},
       removeItem: () => {},
     });
+    let dispose: (() => void) | undefined;
     try {
-      const { createComponent } = await import("solid-js");
-      const { renderToString } = await import("solid-js/web");
+      const { createComponent } = await import("@solidjs/web");
+      const { createRoot } = await import("solid-js");
       const App = (await import("./App")).default;
-      renderToString(() => createComponent(App, {}));
+      createRoot((d) => {
+        dispose = d;
+        createComponent(App, {});
+      });
       for (let i = 0; i < 20 && h.setDebugCalls.length === 0; i++) {
         await Promise.resolve();
       }
       expect(h.setDebugCalls).toEqual([true]);
     } finally {
+      dispose?.();
       vi.unstubAllGlobals();
     }
   });
 
   it("shows the hoisted load-error banner above the views", async () => {
     h.store.setLoadError("boom-app");
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("boom-app");
@@ -272,17 +289,22 @@ describe("App wiring", () => {
       setItem: () => {},
       removeItem: () => {},
     });
+    let dispose: (() => void) | undefined;
     try {
       h.snapValue = { ...h.store.emptySnapshot(), debug: true };
-      const { createComponent } = await import("solid-js");
-      const { renderToString } = await import("solid-js/web");
+      const { createComponent } = await import("@solidjs/web");
+      const { createRoot } = await import("solid-js");
       const App = (await import("./App")).default;
-      renderToString(() => createComponent(App, {}));
+      createRoot((d) => {
+        dispose = d;
+        createComponent(App, {});
+      });
       for (let i = 0; i < 20 && h.setDebugCalls.length === 0; i++) {
         await Promise.resolve();
       }
       expect(h.setDebugCalls).toEqual([false]);
     } finally {
+      dispose?.();
       vi.unstubAllGlobals();
     }
   });
@@ -290,8 +312,8 @@ describe("App wiring", () => {
   it("keeps navigation usable when Dashboard throws and another view is selected", async () => {
     h.throwDashboard = true;
     h.store.setActiveView("eventlog");
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("MockEventLog");
@@ -300,8 +322,8 @@ describe("App wiring", () => {
   });
 
   it("falls back per-view while navigation survives EventLog and Settings crashes", async () => {
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     h.throwEventLog = true;
     h.store.setActiveView("eventlog");
@@ -324,8 +346,8 @@ describe("App wiring", () => {
   it("falls back per-view while navigation survives a Zone crash", async () => {
     h.throwZone = true;
     h.store.setActiveView("zone");
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("Something went wrong:");
@@ -336,8 +358,8 @@ describe("App wiring", () => {
   });
 
   it("falls back per-view while navigation survives Dungeons and DebugFilter crashes", async () => {
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     h.throwDungeons = true;
     h.store.setActiveView("dungeons");
@@ -357,10 +379,10 @@ describe("App wiring", () => {
     expect(htmlFilter).toContain("Dungeons");
   });
 
-  it("renders the ErrorBoundary fallback when Dashboard throws", async () => {
+  it("renders the Errored fallback when Dashboard throws", async () => {
     h.throwDashboard = true;
-    const { createComponent } = await import("solid-js");
-    const { renderToString } = await import("solid-js/web");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
     const App = (await import("./App")).default;
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("Something went wrong:");

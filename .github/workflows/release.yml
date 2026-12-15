@@ -11,25 +11,33 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   GO_VERSION: '1.27'
   NFPM_VERSION: 'v2.49.1'
+  GOVERSIONINFO_VERSION: 'v1.7.0'
+  # Keep GO_VERSION/NFPM_VERSION/GOVERSIONINFO_VERSION/NODE_VERSION/PNPM_VERSION in sync with build-and-test.yml.
+  NODE_VERSION: '22'
+  PNPM_VERSION: '12'
 
 jobs:
   # ===========================================================================
   # Generate Changelog from Conventional Commits
   # ===========================================================================
   changelog:
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-latest
     outputs:
       changelog: ${{ steps.changelog.outputs.changelog }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0  # Fetch all history for changelog generation
+          persist-credentials: false
 
       - name: Generate changelog
         id: changelog
@@ -215,12 +223,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
+
+      - name: Verify runner architecture
+        run: |
+          actual="$(go env GOARCH)"
+          if [ "$actual" != "${{ matrix.arch }}" ]; then
+            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
+            exit 1
+          fi
 
       - name: Install libpcap-dev
         run: sudo apt-get update && sudo apt-get install -y libpcap-dev
@@ -235,6 +253,11 @@ jobs:
           go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
             -o bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} \
             ./cmd/tui
+
+      - name: Verify stamped app version
+        run: |
+          ./bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} -list 2>version-banner.txt >/dev/null || true
+          grep -Fxq "albion-lens ${{ steps.version.outputs.VERSION }}" version-banner.txt
 
       - name: Verify nfpm version floor
         run: |
@@ -252,47 +275,132 @@ jobs:
         # and GHSA-839m-5qhj-w4rm, patched in 2.49.0 — do not downgrade the pin.)
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
 
-      - name: Create nfpm config
-        run: |
-          cat > nfpm.yaml <<EOF
-          name: albion-lens
-          arch: ${{ matrix.arch }}
-          platform: linux
-          version: ${{ steps.version.outputs.VERSION }}
-          maintainer: cantalupo555 <cantalupo@protonmail.com>
-          description: |
-            Real-time network traffic analyzer for Albion Online.
-            Captures and decodes game packets to provide insights into game events.
-          vendor: cantalupo555
-          homepage: https://github.com/cantalupo555/albion-lens
-          license: GPL-3.0
-          contents:
-            - src: ./bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}
-              dst: /usr/bin/albion-lens
-              file_info:
-                mode: 0755
-            - src: ./README.md
-              dst: /usr/share/doc/albion-lens/README.md
-              file_info:
-                mode: 0644
-          depends:
-            - libpcap0.8
-          EOF
+      - name: Stage binary for nfpm
+        run: cp bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} bin/albion-lens
 
       - name: Build .deb package
+        env:
+          APP_VERSION: ${{ steps.version.outputs.VERSION }}
+          GOARCH: ${{ matrix.arch }}
         run: |
-          nfpm package -p deb -f nfpm.yaml
+          nfpm package -p deb -f packaging/nfpm/albion-lens.yaml
           mv *.deb bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
 
       - name: Build .rpm package
+        env:
+          APP_VERSION: ${{ steps.version.outputs.VERSION }}
+          GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
         run: |
-          nfpm package -p rpm -f nfpm.yaml
+          nfpm package -p rpm -f packaging/nfpm/albion-lens.yaml
           mv *.rpm bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: binaries-linux-${{ matrix.arch }}
+          path: |
+            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}
+            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
+            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
+
+  # ===========================================================================
+  # GUI Linux Builds (native builds - GTK/WebKit stack)
+  # ===========================================================================
+  build-gui-linux:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Verify runner architecture
+        run: |
+          actual="$(go env GOARCH)"
+          if [ "$actual" != "${{ matrix.arch }}" ]; then
+            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
+            exit 1
+          fi
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install GUI build dependencies
+        run: sudo apt-get update && (sudo apt-get install -y libpcap-dev libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libpcap-dev libgtk-4-dev libwebkit2gtk-6.0-dev)
+
+      - name: Get version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Build frontend
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Build GUI binary
+        run: |
+          mkdir -p cmd/gui/bin bin
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o cmd/gui/bin/albion-lens-gui ./cmd/gui
+
+      - name: Verify nfpm version floor
+        run: |
+          v="${{ env.NFPM_VERSION }}"
+          lowest="v2.49.0"
+          first="$(printf '%s\n%s\n' "$lowest" "$v" | sort -V | head -n1)"
+          if [ "$v" = "latest" ] || { [ "$first" = "$v" ] && [ "$v" != "$lowest" ]; }; then
+            echo "NFPM_VERSION '$v' unacceptable: must be pinned >= $lowest (GHSA-cfgx-mprf-xh64, GHSA-839m-5qhj-w4rm patched in 2.49.0)" >&2
+            exit 1
+          fi
+
+      - name: Install nfpm (pinned)
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
+
+      - name: Build .deb package
+        working-directory: cmd/gui
+        env:
+          APP_VERSION: ${{ steps.version.outputs.VERSION }}
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          nfpm package -p deb -f build/linux/nfpm/nfpm.yaml
+          mv albion-lens-gui_*.deb ${{ github.workspace }}/bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
+
+      - name: Build .rpm package
+        working-directory: cmd/gui
+        env:
+          APP_VERSION: ${{ steps.version.outputs.VERSION }}
+          GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
+        run: |
+          nfpm package -p rpm -f build/linux/nfpm/nfpm.yaml
+          mv albion-lens-gui-*.rpm ${{ github.workspace }}/bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binaries-gui-linux-${{ matrix.arch }}
           path: bin/*
 
   # ===========================================================================
@@ -303,10 +411,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
 
@@ -314,12 +424,29 @@ jobs:
         shell: powershell
         run: |
           Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
+          if ((Get-FileHash .\WpdPack.zip -Algorithm SHA256).Hash -ne "ea799cf2f26e4afb1892938070fd2b1ca37ce5cf75fec4349247df12b784edbd") { throw "WpdPack.zip SHA-256 mismatch" }
           Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
 
       - name: Get version from tag
         id: version
         shell: bash
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Install goversioninfo (pinned)
+        run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@${{ env.GOVERSIONINFO_VERSION }}
+
+      - name: Generate Windows manifest resource
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          ver="${VERSION%%-*}"
+          IFS='.' read -r a b c d <<< "$ver"
+          sed "s/\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0/\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}/g" packaging/windows/versioninfo.tui.json > /tmp/versioninfo-stamped.json
+          sed "s/version=\"1.0.0.0\"/version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"/" packaging/windows/albion-lens.manifest > /tmp/albion-lens.manifest
+          grep -q "\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}" /tmp/versioninfo-stamped.json || { echo "versioninfo stamp did not apply" >&2; exit 1; }
+          grep -q "version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"" /tmp/albion-lens.manifest || { echo "manifest assemblyIdentity stamp did not apply" >&2; exit 1; }
+          goversioninfo -manifest=/tmp/albion-lens.manifest -o cmd/tui/resource.syso /tmp/versioninfo-stamped.json
 
       - name: Build binary
         shell: bash
@@ -333,10 +460,120 @@ jobs:
             -o bin/albion-lens_${{ steps.version.outputs.VERSION }}_windows_amd64.exe \
             ./cmd/tui
 
+      - name: Verify embedded manifest
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          exe="bin/albion-lens_${VERSION}_windows_amd64.exe"
+          ver="${VERSION%%-*}"; IFS='.' read -r a b c d <<< "$ver"; quad="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
+          grep -a -q "requireAdministrator" "$exe" || { echo "TUI exe missing requireAdministrator manifest" >&2; exit 1; }
+          grep -a -q "version=\"$quad\"" "$exe" || { echo "TUI exe missing stamped manifest version $quad (unstamped manifest embedded?)" >&2; exit 1; }
+          grep -a -q 'name="albion-lens"' "$exe" || { echo "TUI exe missing its own assemblyIdentity (swapped manifest inputs?)" >&2; exit 1; }
+          tr -d '\0' < "$exe" | grep -a -q "albion-lens.exe" || { echo "TUI exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
+          perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "TUI exe missing stamped FileVersion $quad" >&2; exit 1; }
+
       - name: Upload artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: binaries-windows
+          path: bin/*
+
+  # ===========================================================================
+  # GUI Windows Builds (native builds - CGO required for WinPcap)
+  # ===========================================================================
+  build-gui-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Install WinPcap SDK
+        shell: powershell
+        run: |
+          Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
+          if ((Get-FileHash .\WpdPack.zip -Algorithm SHA256).Hash -ne "ea799cf2f26e4afb1892938070fd2b1ca37ce5cf75fec4349247df12b784edbd") { throw "WpdPack.zip SHA-256 mismatch" }
+          Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
+
+      - name: Get version from tag
+        id: version
+        shell: bash
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Build frontend
+        shell: bash
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Install goversioninfo (pinned)
+        run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@${{ env.GOVERSIONINFO_VERSION }}
+
+      - name: Generate Windows manifest resource
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          ver="${VERSION%%-*}"
+          IFS='.' read -r a b c d <<< "$ver"
+          sed "s/\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0/\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}/g" packaging/windows/versioninfo.gui.json > /tmp/versioninfo-stamped.json
+          sed "s/version=\"1.0.0.0\"/version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"/" packaging/windows/albion-lens-gui.manifest > /tmp/albion-lens-gui.manifest
+          grep -q "\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}" /tmp/versioninfo-stamped.json || { echo "versioninfo stamp did not apply" >&2; exit 1; }
+          grep -q "version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"" /tmp/albion-lens-gui.manifest || { echo "manifest assemblyIdentity stamp did not apply" >&2; exit 1; }
+          goversioninfo -manifest=/tmp/albion-lens-gui.manifest -o cmd/gui/resource.syso /tmp/versioninfo-stamped.json
+
+      - name: Build GUI binary
+        shell: bash
+        env:
+          CGO_ENABLED: 1
+          CGO_CFLAGS: "-IC:/WpdPack/Include"
+          CGO_LDFLAGS: "-LC:/WpdPack/Lib/x64"
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_windows_amd64.exe \
+            ./cmd/gui
+
+      - name: Verify embedded manifest
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          exe="bin/albion-lens-gui_${VERSION}_windows_amd64.exe"
+          ver="${VERSION%%-*}"; IFS='.' read -r a b c d <<< "$ver"; quad="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
+          grep -a -q "requireAdministrator" "$exe" || { echo "GUI exe missing requireAdministrator manifest" >&2; exit 1; }
+          grep -a -q "version=\"$quad\"" "$exe" || { echo "GUI exe missing stamped manifest version $quad (unstamped manifest embedded?)" >&2; exit 1; }
+          grep -a -q 'name="albion-lens-gui"' "$exe" || { echo "GUI exe missing its own assemblyIdentity (swapped manifest inputs?)" >&2; exit 1; }
+          tr -d '\0' < "$exe" | grep -a -q "albion-lens-gui.exe" || { echo "GUI exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
+          perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "GUI exe missing stamped FileVersion $quad" >&2; exit 1; }
+          grep -a -q "http://schemas.microsoft.com/SMI/2016/WindowsSettings" "$exe" || { echo "GUI exe missing dpiAwareness SMI namespace (loader would reject the manifest)" >&2; exit 1; }
+          grep -a -q "PerMonitorV2" "$exe" || { echo "GUI exe missing PerMonitorV2 dpiAwareness value" >&2; exit 1; }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binaries-gui-windows
           path: bin/*
 
   # ===========================================================================
@@ -355,10 +592,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: ${{ env.GO_VERSION }}
 
@@ -380,24 +619,99 @@ jobs:
           go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
             -o albion-lens \
             ./cmd/tui
-          zip bin/albion-lens_${{ steps.version.outputs.VERSION }}_macOS_${{ matrix.arch }}.zip albion-lens
-          rm albion-lens
+          cp packaging/macos/install-access-bpf.sh install-access-bpf.sh
+          zip bin/albion-lens_${{ steps.version.outputs.VERSION }}_macOS_${{ matrix.arch }}.zip albion-lens install-access-bpf.sh
+          rm albion-lens install-access-bpf.sh
 
       - name: Upload artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: binaries-macos-${{ matrix.arch }}
+          path: bin/*
+
+  # ===========================================================================
+  # GUI macOS Builds (native builds - unsigned app bundle)
+  # ===========================================================================
+  build-gui-macos:
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+          - os: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Verify runner architecture
+        run: |
+          actual="$(go env GOARCH)"
+          if [ "$actual" != "${{ matrix.arch }}" ]; then
+            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
+            exit 1
+          fi
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
+
+      - name: Get version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Build frontend
+        working-directory: cmd/gui/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Build GUI binary
+        run: |
+          mkdir -p bin dist-macos
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
+            -o albion-lens-gui ./cmd/gui
+
+      - name: Assemble app bundle
+        run: |
+          bash packaging/macos/bundle-app.sh albion-lens-gui "${{ steps.version.outputs.VERSION }}" dist-macos
+          cp packaging/macos/install-access-bpf.sh dist-macos/
+          (cd dist-macos && zip -r ../bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_macOS_${{ matrix.arch }}.zip AlbionLens.app install-access-bpf.sh)
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binaries-gui-macos-${{ matrix.arch }}
           path: bin/*
 
   # ===========================================================================
   # Create GitHub Release with Custom Changelog
   # ===========================================================================
   release:
-    needs: [changelog, build-linux, build-windows, build-macos]
+    permissions:
+      contents: write
+    needs: [changelog, build-linux, build-gui-linux, build-windows, build-gui-windows, build-macos, build-gui-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: bin
           merge-multiple: true
@@ -405,8 +719,14 @@ jobs:
       - name: List artifacts
         run: ls -la bin/
 
+      - name: Generate checksums
+        run: |
+          cd bin
+          find . -maxdepth 1 -type f ! -name checksums.txt -print0 | sort -z | xargs -0 sha256sum > checksums.txt
+          cat checksums.txt
+
       - name: Create Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
         with:
           files: bin/*
           body: ${{ needs.changelog.outputs.changelog }}

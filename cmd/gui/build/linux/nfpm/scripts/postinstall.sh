@@ -16,10 +16,10 @@ fi
 # binary, so this runs on every install/upgrade.
 if command -v setcap >/dev/null 2>&1; then
   if ! setcap cap_net_raw+ep /usr/bin/albion-lens-gui; then
-    echo "Warning: failed to grant cap_net_raw+ep on /usr/bin/albion-lens-gui; capture will require sudo." >&2
+    echo "Warning: failed to grant cap_net_raw+ep on /usr/bin/albion-lens-gui; capture will require sudo (fix: sudo setcap cap_net_raw+ep /usr/bin/albion-lens-gui)." >&2
   fi
 else
-  echo "Warning: setcap not found; capture will require sudo or a manual capability grant." >&2
+  echo "Warning: setcap not found; capture will require sudo (fix: install libcap2-bin (Debian/Ubuntu) or libcap (Fedora/RHEL), then sudo setcap cap_net_raw+ep /usr/bin/albion-lens-gui)." >&2
 fi
 
 exit 0

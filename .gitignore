@@ -41,3 +41,9 @@ output/*
 
 # Debug files
 __debug_bin*
+
+# Generated Windows resources (CI goversioninfo output)
+*.syso
+
+# Generated macOS bundle (BUILD.md GUI sequence)
+dist-macos/

@@ -46,7 +46,7 @@ export default function Settings() {
             }
             aria-invalid={error() ? "true" : undefined}
             aria-disabled={toggle.pending() ? "true" : undefined}
-            aria-busy={toggle.pending() || undefined}
+            aria-busy={toggle.pending() ? "true" : undefined}
             onChange={onToggle}
             class="focus-visible:outline-2 focus-visible:outline-gold-bright"
           />

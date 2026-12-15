@@ -28,27 +28,29 @@ go mod download
 Debian / Ubuntu:
 
 ```bash
-sudo apt-get install -y libpcap-dev
+sudo apt-get install -y libpcap-dev libcap2-bin
 ```
 
 Fedora / RHEL:
 
 ```bash
-sudo dnf install -y libpcap-devel
+sudo dnf install -y libpcap-devel libcap
 ```
 
 ### 2. Build
 
 ```bash
+mkdir -p bin
 go build -o bin/albion-lens ./cmd/tui
 ```
 
 ### 3. Run
 
-Packet capture requires root privileges:
+Manual builds need a one-time capability grant instead of running under sudo (repeat after every rebuild; packaged `.deb`/`.rpm` installs apply it in their postinstall):
 
 ```bash
-sudo ./bin/albion-lens
+sudo setcap cap_net_raw+ep ./bin/albion-lens
+./bin/albion-lens
 ```
 
 
@@ -72,6 +74,7 @@ You also need a C compiler (CGO requirement). Git Bash + [MinGW-w64](https://www
 Run from a shell that understands the environment-variable syntax below (Git Bash, WSL, or PowerShell with appropriate syntax adjustments):
 
 ```bash
+mkdir -p bin
 CGO_ENABLED=1 \
   CGO_CFLAGS="-IC:/WpdPack/Include" \
   CGO_LDFLAGS="-LC:/WpdPack/Lib/x64" \
@@ -98,15 +101,74 @@ If the tools are already installed, the command will report so — no further ac
 ### 2. Build
 
 ```bash
+mkdir -p bin
 go build -o bin/albion-lens ./cmd/tui
 ```
 
 ### 3. Run
 
+Run the one-time `access_bpf` setup shipped in `packaging/macos/` (or grant it manually), then capture without sudo:
+
 ```bash
-sudo ./bin/albion-lens
+./packaging/macos/install-access-bpf.sh
+./bin/albion-lens
 ```
 
+
+## GUI (desktop)
+
+The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev` (or `libwebkit2gtk-6.0-dev` on Ubuntu 24.04, which CI falls back to)), `libpcap-dev` (capture), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build:
+
+```bash
+pnpm --dir cmd/gui/frontend install --frozen-lockfile
+pnpm --dir cmd/gui/frontend run build
+mkdir -p bin
+CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" -o bin/albion-lens-gui ./cmd/gui
+sudo setcap cap_net_raw+ep bin/albion-lens-gui   # Linux only
+./bin/albion-lens-gui
+```
+
+On Windows, in this order: install the pinned `goversioninfo` tool, point the CGO flags at the extracted WpdPack (see the Windows build section above), generate the elevation manifest resource, then build:
+
+```powershell
+pnpm --dir cmd/gui/frontend install --frozen-lockfile
+pnpm --dir cmd/gui/frontend run build
+go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0
+$env:PATH = "$(go env GOPATH)\bin;$env:PATH"
+$env:CGO_CFLAGS = "-IC:/WpdPack/Include"
+$env:CGO_LDFLAGS = "-LC:/WpdPack/Lib/x64"
+$env:CGO_ENABLED = "1"
+$ver = "9.9.9.9"  # chosen version for this manual build (CI stamps the tag quad)
+$ver = ($ver -replace '^v', '') -replace '-.*$', ''
+$parts = @($ver -split '\.')
+while ($parts.Count -lt 4) { $parts += '0' }
+$a,$b,$c,$d = $parts[0..3]
+$ver = "$a.$b.$c.$d"
+$json = Get-Content packaging/windows/versioninfo.gui.json -Raw
+$json = $json -replace '"Major": 0, "Minor": 0, "Patch": 0, "Build": 0', "`"Major`": $a, `"Minor`": $b, `"Patch`": $c, `"Build`": $d"
+$jsonPath = Join-Path $env:TEMP "versioninfo.gui.json"
+$json | Set-Content $jsonPath
+$manifest = (Get-Content packaging/windows/albion-lens-gui.manifest -Raw) -replace 'version="1\.0\.0\.0"', "version=`"$ver`""
+$manifestPath = Join-Path $env:TEMP "albion-lens-gui.manifest"
+$manifest | Set-Content $manifestPath
+goversioninfo -manifest=$manifestPath -o cmd/gui/resource.syso $jsonPath
+New-Item -ItemType Directory -Force bin | Out-Null
+go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w" -o bin/albion-lens-gui.exe ./cmd/gui
+```
+
+On macOS, assemble the unsigned app bundle and run the one-time `access_bpf` setup shipped in `packaging/macos/` (log out/in or reboot afterwards if capture still fails):
+
+```bash
+pnpm --dir cmd/gui/frontend install --frozen-lockfile
+pnpm --dir cmd/gui/frontend run build
+mkdir -p bin
+CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" -o bin/albion-lens-gui ./cmd/gui
+bash packaging/macos/bundle-app.sh bin/albion-lens-gui 1.2.3 dist-macos   # <version> without the leading v, e.g. 1.2.3
+./packaging/macos/install-access-bpf.sh
+open dist-macos/AlbionLens.app
+```
+
+Linux packages are built with nfpm from `packaging/nfpm/albion-lens.yaml` (TUI) and `cmd/gui/build/linux/nfpm/nfpm.yaml` (GUI); both postinstall scripts grant `cap_net_raw+ep` on their binary.
 
 ## Troubleshooting
 
@@ -115,7 +177,7 @@ sudo ./bin/albion-lens
 | `cgo: C compiler "gcc" not found` | No C compiler installed. Linux: `sudo apt-get install build-essential`. Windows: install MinGW-w64 and ensure `gcc` is on `PATH`. macOS: run `xcode-select --install`. |
 | `pcap.h: No such file or directory` | `CGO_CFLAGS` does not point to the extracted WpdPack `Include` folder, or libpcap headers are not installed on Linux/macOS. |
 | Linker errors referencing `wpcap` / `Packet` | `CGO_LDFLAGS` does not point to `C:/WpdPack/Lib/x64`, or you are building for an unsupported architecture (only amd64 is supported on Windows). |
-| `You don't have permission to capture` / raw-socket error | Run the binary with administrator / root privileges (`sudo` on Linux/macOS, "Run as administrator" on Windows). |
+| `You don't have permission to capture` / raw-socket error | Grant capture permission for your platform. Linux: packaged installs carry `cap_net_raw+ep` from their postinstall (verify with `getcap <binary>`; a postinstall warning means it was not granted) — manual builds need the one-time `sudo setcap cap_net_raw+ep <binary>` above. macOS: run `install-access-bpf.sh` once, then log out/in or reboot if capture still fails. Windows: the packaged executables elevate via their UAC manifest (a manual GUI build also elevates automatically through its generated manifest resource); manual TUI builds need "Run as administrator". On Linux/macOS, running under `sudo` also works as a fallback. |
 | Build works but no traffic is captured on Windows | Npcap was not installed with WinPcap compatibility mode. Reinstall Npcap and enable that option. |
 
 

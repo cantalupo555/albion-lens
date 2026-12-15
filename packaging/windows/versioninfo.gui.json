@@ -1,0 +1,22 @@
+{
+	"FixedFileInfo": {
+		"FileVersion": {"Major": 0, "Minor": 0, "Patch": 0, "Build": 0},
+		"ProductVersion": {"Major": 0, "Minor": 0, "Patch": 0, "Build": 0},
+		"FileFlagsMask": "3f",
+		"FileFlags": "00",
+		"FileOS": "040004",
+		"FileType": "01",
+		"FileSubType": "00"
+	},
+	"StringFileInfo": {
+		"CompanyName": "cantalupo555",
+		"FileDescription": "Albion Lens GUI - real-time traffic analysis for Albion Online",
+		"InternalName": "albion-lens-gui",
+		"LegalCopyright": "GPL-3.0",
+		"OriginalFilename": "albion-lens-gui.exe",
+		"ProductName": "Albion Lens GUI"
+	},
+	"VarFileInfo": {
+		"Translation": {"LangID": "0409", "CharsetID": "04B0"}
+	}
+}

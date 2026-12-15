@@ -128,6 +128,18 @@ func PrintDevices() error {
 	return nil
 }
 
+// allDevicesFailedError builds the fatal Start error when no device could
+// be opened. The zero-device case carries no per-device failures, so it
+// must not format an empty errors.Join (which renders %!w(<nil>)).
+func allDevicesFailedError(deviceCount int, openErrors []error) error {
+	const hint = "Common cause: insufficient permissions — try running with sudo, or grant the binary the capture permission for your platform (Linux: sudo setcap cap_net_raw+ep <binary>; macOS: run install-access-bpf.sh; Windows: run as administrator; see BUILD.md troubleshooting)"
+	if len(openErrors) == 0 {
+		return fmt.Errorf("failed to open any capture device: no IPv4 devices found. %s", hint)
+	}
+	return fmt.Errorf("failed to open any capture device: tried %d device(s), all failed (errors: %w). %s",
+		deviceCount, errors.Join(openErrors...), hint)
+}
+
 // Start begins capturing packets on all available interfaces.
 //
 // Devices are opened synchronously so that an honest error can be returned
@@ -171,8 +183,7 @@ func (s *Capture) Start() error {
 
 	if len(s.handles) == 0 {
 		s.running.Store(false)
-		return fmt.Errorf("failed to open any capture device: tried %d device(s), all failed (errors: %w). Common cause: insufficient permissions — try running with sudo",
-			len(deviceNames), errors.Join(openErrors...))
+		return allDevicesFailedError(len(deviceNames), openErrors)
 	}
 
 	// Start online status checker only when at least one device is capturing.
