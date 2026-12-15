@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Albion Lens
+Comment=Real-time traffic analysis for Albion Online
+Exec=albion-lens-gui
+Icon=albion-lens-gui
+Categories=Network;
+Terminal=false
+Keywords=Albion;capture;network;
+Version=1.0
+StartupNotify=false

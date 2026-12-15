@@ -2,6 +2,7 @@ package capture
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -204,11 +205,26 @@ func TestStart_AllOpenersFail_ReturnsError(t *testing.T) {
 	if !strings.Contains(err.Error(), "sudo") {
 		t.Errorf("expected error to mention 'sudo' hint, got: %v", err)
 	}
+	if strings.Contains(err.Error(), "%!w") {
+		t.Errorf("expected no unformatted %%!w verb in error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "grant the binary") {
+		t.Errorf("expected error to mention the platform grant guidance, got: %v", err)
+	}
 	// The aggregated error must carry the per-device diagnostic context so
 	// that callers (main.go) can surface which interface failed even though
 	// the TUI never starts to consume DeviceErrorCallback events.
 	if !strings.Contains(err.Error(), "permission denied") {
 		t.Errorf("expected aggregated error to include per-device failure reason, got: %v", err)
+	}
+	wantTried := fmt.Sprintf("tried %d device(s)", len(selectDevices(devices)))
+	if !strings.Contains(err.Error(), wantTried) {
+		t.Errorf("expected aggregated error to mention %q, got: %v", wantTried, err)
+	}
+	for _, devName := range selectDevices(devices) {
+		if !strings.Contains(err.Error(), devName) {
+			t.Errorf("expected aggregated error to include device %q, got: %v", devName, err)
+		}
 	}
 	if c.running.Load() {
 		t.Error("expected running=false after Start() total failure")
@@ -396,5 +412,63 @@ func TestStartOnDevice_InvalidCustomFilter_Fails(t *testing.T) {
 	}
 	if c.running.Load() {
 		t.Error("expected running=false after StartOnDevice failure")
+	}
+}
+
+func TestAllDevicesFailedErrorAggregates(t *testing.T) {
+	errAlpha := errors.New("alpha0: permission denied")
+	errBeta := errors.New("beta0: permission denied")
+	err := allDevicesFailedError(2, []error{errAlpha, errBeta})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !errors.Is(err, errAlpha) {
+		t.Errorf("aggregated error does not wrap alpha sentinel: %v", err)
+	}
+	if !errors.Is(err, errBeta) {
+		t.Errorf("aggregated error does not wrap beta sentinel: %v", err)
+	}
+	for _, want := range []string{"tried 2 device(s)", "alpha0", "beta0", "grant the binary", "setcap", "install-access-bpf.sh", "administrator"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("aggregated error missing %q, got: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "%!w") {
+		t.Errorf("expected no unformatted %%!w verb in error, got: %v", err)
+	}
+}
+
+func TestAllDevicesFailedErrorSingle(t *testing.T) {
+	errSolo := errors.New("solo0: permission denied")
+	err := allDevicesFailedError(1, []error{errSolo})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !errors.Is(err, errSolo) {
+		t.Errorf("single-device error does not wrap sentinel: %v", err)
+	}
+	for _, want := range []string{"tried 1 device(s)", "solo0", "grant the binary", "setcap", "install-access-bpf.sh", "administrator"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("single-device error missing %q, got: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "%!w") {
+		t.Errorf("expected no unformatted %%!w verb in error, got: %v", err)
+	}
+}
+
+func TestAllDevicesFailedErrorZeroDevices(t *testing.T) {
+	err := allDevicesFailedError(0, nil)
+	if err == nil {
+		t.Fatal("expected error for zero devices, got nil")
+	}
+	if !strings.Contains(err.Error(), "no IPv4 devices found") {
+		t.Errorf("expected zero-device message, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "%!w") {
+		t.Errorf("expected no unformatted %%!w verb in error, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "grant the binary") {
+		t.Errorf("expected grant guidance in zero-device error, got: %v", err)
 	}
 }

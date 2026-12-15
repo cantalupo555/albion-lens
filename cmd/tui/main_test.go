@@ -258,3 +258,16 @@ func TestConstantsHaveExpectedValues(t *testing.T) {
 		t.Errorf("expected eventFlushInterval=50ms, got %v", eventFlushInterval)
 	}
 }
+
+func TestWriteVersionBanner(t *testing.T) {
+	var stamped bytes.Buffer
+	writeVersionBanner(&stamped, "9.9.9")
+	if stamped.String() != "albion-lens 9.9.9\n" {
+		t.Errorf("stamped banner = %q, want %q", stamped.String(), "albion-lens 9.9.9\n")
+	}
+	var unstamped bytes.Buffer
+	writeVersionBanner(&unstamped, "")
+	if unstamped.Len() != 0 {
+		t.Errorf("unstamped banner = %q, want empty", unstamped.String())
+	}
+}

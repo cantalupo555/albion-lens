@@ -16,12 +16,25 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
+// appVersion is stamped by release builds via -ldflags "-X main.appVersion=<tag>".
+var appVersion string
+
 const (
 	bulkEventChannelSize = 5 // 5 batches × eventBatchSize = 250 events buffered
 	statsChannelSize     = 10
 	eventBatchSize       = 50
 	eventFlushInterval   = 50 * time.Millisecond
 )
+
+// writeVersionBanner prints the stamped release version to w when set;
+// unstamped dev builds stay silent. Referencing appVersion here also
+// keeps it reachable so the linker does not deadcode-eliminate the
+// -X stamp.
+func writeVersionBanner(w io.Writer, version string) {
+	if version != "" {
+		fmt.Fprintf(w, "albion-lens %s\n", version)
+	}
+}
 
 func main() {
 	// Parse command line flags
@@ -31,6 +44,7 @@ func main() {
 	discover := flag.Bool("discover", false, "Enable discovery mode to log all events (dumps JSON to output/ on exit)")
 	itemsPath := flag.String("items", "", "Path to ao-bin-dumps directory for item name resolution")
 	flag.Parse()
+	writeVersionBanner(os.Stderr, appVersion)
 
 	// List devices if requested
 	if *listDevices {
