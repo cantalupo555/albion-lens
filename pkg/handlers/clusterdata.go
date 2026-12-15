@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 //go:embed data/world.json
@@ -15,6 +16,7 @@ type worldEntry struct {
 	Name  string `json:"Name"`
 	Tier  string `json:"Tier"`
 	Area  string `json:"Area"`
+	Type  string `json:"Type"`
 }
 
 // clusterOverrides takes precedence over world.json for entries where we want
@@ -24,9 +26,24 @@ var clusterOverrides = map[string]string{
 	"3013": "Caerleon",
 }
 
-// zoneType classifies a zone by its PvP risk level, derived from the area
-// code and tier using heuristics that match the Albion Online map layout.
-func zoneType(area, tier string) string {
+// zoneType classifies a zone by its PvP risk level. The game-recorded
+// cluster type (the @type field of the Albion world data, merged into
+// the embedded world.json from the Albion-Online-OpenRadar ao-bin-dumps
+// snapshot, fetched 2026-12-15) wins for open-PvP zones: types containing
+// OPENPVP_BLACK (snapshot values OPENPVP_BLACK_1 through OPENPVP_BLACK_6),
+// OPENPVP_RED or OPENPVP_YELLOW are authoritative per zone, since tier
+// alone does not determine the label (in the snapshot, T5 open-PvP zones
+// are Yellow or Black). All other types, and entries missing from the
+// snapshot, keep the area+tier heuristic below.
+func zoneType(area, tier, typ string) string {
+	switch {
+	case strings.Contains(typ, "OPENPVP_BLACK"):
+		return "Black"
+	case strings.Contains(typ, "OPENPVP_RED"):
+		return "Red"
+	case strings.Contains(typ, "OPENPVP_YELLOW"):
+		return "Yellow"
+	}
 	switch area {
 	case "CTY":
 		return "" // City — safe, no label needed
@@ -97,7 +114,7 @@ func ClusterDisplay(index string) string {
 	if e.Tier != "" && e.Tier != "1" && e.Area != "CTY" {
 		parts = append(parts, "T"+e.Tier)
 	}
-	if zt := zoneType(e.Area, e.Tier); zt != "" {
+	if zt := zoneType(e.Area, e.Tier, e.Type); zt != "" {
 		parts = append(parts, zt)
 	}
 

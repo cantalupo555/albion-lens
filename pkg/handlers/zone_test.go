@@ -1,6 +1,10 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -594,8 +598,9 @@ func TestClusterDisplay(t *testing.T) {
 		{"4000", "Fort Sterling"},                     // City T1 → just name
 		{"3005", "Caerleon"},                          // City T7 → just name (cities omit tier)
 		{"3348", "Battlebrae Grassland · T7 · Black"}, // Outlands T7
-		{"0201", "Sleetwater Basin · T5 · Red"},       // Royal T5 → Red
+		{"0201", "Sleetwater Basin · T5 · Yellow"},    // Royal T5 OPENPVP_YELLOW → Yellow (game type wins over tier heuristic)
 		{"0202", "Chillhag · T3 · Yellow"},            // Royal T3 → Yellow
+		{"4213", "Cairn Camain · T5 · Yellow"},        // Royal T5 OPENPVP_YELLOW → Yellow
 		{"1008", "The Lighthouse · Blue"},             // T1 no area → Blue
 		{"9999", "9999"},                              // Unknown → raw
 	}
@@ -603,6 +608,64 @@ func TestClusterDisplay(t *testing.T) {
 		if got := ClusterDisplay(tt.index); got != tt.want {
 			t.Errorf("ClusterDisplay(%q) = %q, want %q", tt.index, got, tt.want)
 		}
+	}
+}
+
+func TestZoneType_OpenPvPOverride(t *testing.T) {
+	tests := []struct {
+		area, tier, typ, want string
+	}{
+		{"ROY", "5", "OPENPVP_BLACK_5", "Black"}, // heuristic would say Red
+		{"ROY", "3", "OPENPVP_RED", "Red"},       // heuristic would say Yellow
+		{"ROY", "5", "OPENPVP_YELLOW", "Yellow"}, // heuristic would say Red
+		{"ROY", "5", "", "Red"},                  // fallback heuristic (no recorded type)
+		{"ROY", "5", "SAFEAREA", "Red"},          // fallback heuristic (non-OPENPVP type)
+	}
+	for _, tt := range tests {
+		if got := zoneType(tt.area, tt.tier, tt.typ); got != tt.want {
+			t.Errorf("zoneType(%q, %q, %q) = %q, want %q", tt.area, tt.tier, tt.typ, got, tt.want)
+		}
+	}
+}
+
+// TestWorldDataOpenPvPTypeCounts locks the embedded snapshot's
+// index-to-type pairing: flipping any single entry's Type changes a
+// count (or a spot check) and fails here instead of silently
+// mislabeling that zone. Update counts only from a fresh dump merge.
+func TestWorldDataOpenPvPTypeCounts(t *testing.T) {
+	counts := map[string]int{"BLACK": 0, "RED": 0, "YELLOW": 0}
+	for _, e := range clusterData {
+		for marker := range counts {
+			if strings.Contains(e.Type, "OPENPVP_"+marker) {
+				counts[marker]++
+			}
+		}
+	}
+	if counts["BLACK"] != 276 || counts["RED"] != 33 || counts["YELLOW"] != 44 {
+		t.Errorf("embedded OPENPVP counts = BLACK %d RED %d YELLOW %d, want 276/33/44 (snapshot merge regression)", counts["BLACK"], counts["RED"], counts["YELLOW"])
+	}
+	for idx, want := range map[string]string{"4213": "OPENPVP_YELLOW", "4206": "OPENPVP_YELLOW", "3348": "OPENPVP_BLACK_5"} {
+		if got := clusterData[idx].Type; got != want {
+			t.Errorf("clusterData[%q].Type = %q, want %q", idx, got, want)
+		}
+	}
+	// Full pairing lock: counts+spots cannot catch a swap of Type values
+	// between two unspotted entries (counts preserved, labels wrong).
+	// The hash over every index=Type pair catches any assignment change;
+	// recompute it only from a fresh dump merge (sorted "index=Type\n" lines).
+	indexes := make([]string, 0, len(clusterData))
+	for idx := range clusterData {
+		indexes = append(indexes, idx)
+	}
+	sort.Strings(indexes)
+	var pairing strings.Builder
+	for _, idx := range indexes {
+		pairing.WriteString(idx + "=" + clusterData[idx].Type + "\n")
+	}
+	sum := sha256.Sum256([]byte(pairing.String()))
+	const wantPairingHash = "aa5ad0b77a30db86950162a17e4eaa0c0383c5c28810c26e8a85627200436958"
+	if got := hex.EncodeToString(sum[:]); got != wantPairingHash {
+		t.Errorf("index-to-Type pairing hash = %s, want %s (snapshot merge regression: an entry gained, lost, or swapped Type)", got, wantPairingHash)
 	}
 }
 
