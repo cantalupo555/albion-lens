@@ -37,7 +37,14 @@ func WithItemDatabasePath(path string) Option {
 	}
 }
 
-// WithBPFFilter sets a custom BPF filter for packet capture
+// WithBPFFilter sets a custom BPF filter for packet capture. On Windows
+// any libpcap BPF expression is accepted; on Linux/macOS (pure-Go capture
+// backends without a BPF compiler) only these exact forms are: "udp";
+// "port N [or port M ...]"; "udp port N [or port M ...]";
+// "udp and port N [or port M ...]"; "(port N [or port M ...])" and
+// "udp and (port N [or port M ...])" (the default form) — every port
+// number in 1..65535. Anything else fails capture startup with a
+// "bpf filter" error. Empty selects the default Albion port set.
 func WithBPFFilter(filter string) Option {
 	return func(s *Service) {
 		s.bpfFilter = filter
