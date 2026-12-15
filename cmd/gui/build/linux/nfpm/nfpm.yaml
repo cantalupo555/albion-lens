@@ -30,7 +30,6 @@ contents:
 depends:
   - libgtk-4-1
   - libwebkitgtk-6.0-4 | libwebkit2gtk-6.0-4
-  - libpcap0.8
   - libcap2-bin
   - desktop-file-utils
 
@@ -41,7 +40,6 @@ overrides:
     depends:
       - gtk4
       - webkit2gtk6.0
-      - libpcap
       - libcap
       - desktop-file-utils
 
@@ -50,7 +48,6 @@ overrides:
     depends:
       - gtk4
       - webkit2gtk-6.0
-      - libpcap
       - libcap
       - desktop-file-utils
 
@@ -67,7 +64,6 @@ scripts:
 # depends:
 #   - libgtk-3-0
 #   - libwebkit2gtk-4.1-0
-#   - libpcap0.8
 #   - libcap2-bin
 #   - desktop-file-utils
 # overrides:
@@ -75,13 +71,11 @@ scripts:
 #     depends:
 #       - gtk3
 #       - webkit2gtk4.1
-#       - libpcap
 #       - libcap
 #       - desktop-file-utils
 #   archlinux:
 #     depends:
 #       - gtk3
 #       - webkit2gtk-4.1
-#       - libpcap
 #       - libcap
 #       - desktop-file-utils

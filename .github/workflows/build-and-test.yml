@@ -70,13 +70,8 @@ jobs:
             exit 1
           fi
 
-      # Unpinned on purpose: apt verifies signed archive metadata, and an exact
-      # version pin would break across the rolling ubuntu-latest label (mirrors release.yml).
-      - name: Install libpcap-dev
-        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
-
       - name: Install GUI build dependencies
-        run: sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libgtk-4-dev libwebkit2gtk-6.0-dev
+        run: sudo apt-get update && (sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libgtk-4-dev libwebkit2gtk-6.0-dev)
 
       - name: Check formatting
         if: matrix.arch == 'amd64'
@@ -128,8 +123,9 @@ jobs:
       - name: Smoke test stamped version banner
         run: |
           go build -ldflags "-X main.appVersion=9.9.9" -o /tmp/albion-lens-ver ./cmd/tui
-          /tmp/albion-lens-ver -list 2>/tmp/banner.txt >/dev/null || true
+          /tmp/albion-lens-ver -list 2>/tmp/banner.txt >/tmp/devices.txt || true
           grep -Fxq "albion-lens 9.9.9" /tmp/banner.txt
+          grep -q "Available network devices:" /tmp/devices.txt
 
       - name: Verify nfpm version floor
         run: |

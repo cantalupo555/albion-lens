@@ -4,7 +4,7 @@ This document describes how to build **albion-lens** from source on Linux, Windo
 
 These instructions mirror the official release pipeline in [`.github/workflows/release.yml`](.github/workflows/release.yml), so a local build reproduces the binaries published on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
 
-albion-lens requires [CGO](https://go.dev/blog/cgo) because it links against **libpcap** (the packet-capture library). Each platform provides libpcap differently, so the build steps vary slightly per OS.
+Packet capture needs no [CGO](https://go.dev/blog/cgo) or libpcap on Linux/macOS: both use pure-Go backends (AF_PACKET on Linux, BSD BPF on macOS). **Windows** still requires CGO with libpcap (Npcap), so the build steps vary per OS. The Linux GUI build additionally needs CGO for the GTK/WebKit stack.
 
 
 ## Prerequisites (all platforms)
@@ -18,23 +18,25 @@ cd albion-lens
 go mod download
 ```
 
-- CGO must be enabled (it is by default when a C compiler and libpcap are available).
+- On Windows, CGO must be enabled with a C compiler and the WinPcap SDK (below). Linux/macOS capture builds need neither; the Linux/macOS GUI builds still use CGO for the desktop toolkit.
 
 
 ## Linux
 
-### 1. Install libpcap development headers
+### 1. Install the capability tooling
+
+Capture itself is pure Go (AF_PACKET) — no libpcap development package is needed. Only `setcap`/`getcap` (for the one-time capability grant in step 3) is required:
 
 Debian / Ubuntu:
 
 ```bash
-sudo apt-get install -y libpcap-dev libcap2-bin
+sudo apt-get install -y libcap2-bin
 ```
 
 Fedora / RHEL:
 
 ```bash
-sudo dnf install -y libpcap-devel libcap
+sudo dnf install -y libcap
 ```
 
 ### 2. Build
@@ -90,7 +92,7 @@ Capturing packets at runtime requires [Npcap](https://npcap.com/) installed **wi
 
 ### 1. Install Xcode Command Line Tools
 
-macOS ships libpcap as part of the Xcode Command Line Tools:
+Capture on macOS uses BSD BPF (`/dev/bpf`) in pure Go — no libpcap install is needed (the system libpcap is no longer used). The Xcode Command Line Tools are only needed for the GUI build toolchain:
 
 ```bash
 xcode-select --install
@@ -117,7 +119,7 @@ Run the one-time `access_bpf` setup shipped in `packaging/macos/` (or grant it m
 
 ## GUI (desktop)
 
-The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev` (or `libwebkit2gtk-6.0-dev` on Ubuntu 24.04, which CI falls back to)), `libpcap-dev` (capture), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build:
+The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev` (or `libwebkit2gtk-6.0-dev` on Ubuntu 24.04, which CI falls back to)), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
 
 ```bash
 pnpm --dir cmd/gui/frontend install --frozen-lockfile
@@ -175,7 +177,7 @@ Linux packages are built with nfpm from `packaging/nfpm/albion-lens.yaml` (TUI) 
 | Symptom | Cause / Fix |
 |---|---|
 | `cgo: C compiler "gcc" not found` | No C compiler installed. Linux: `sudo apt-get install build-essential`. Windows: install MinGW-w64 and ensure `gcc` is on `PATH`. macOS: run `xcode-select --install`. |
-| `pcap.h: No such file or directory` | `CGO_CFLAGS` does not point to the extracted WpdPack `Include` folder, or libpcap headers are not installed on Linux/macOS. |
+| `pcap.h: No such file or directory` | Windows-only: `CGO_CFLAGS` does not point to the extracted WpdPack `Include` folder. (Linux/macOS capture no longer uses libpcap.) |
 | Linker errors referencing `wpcap` / `Packet` | `CGO_LDFLAGS` does not point to `C:/WpdPack/Lib/x64`, or you are building for an unsupported architecture (only amd64 is supported on Windows). |
 | `You don't have permission to capture` / raw-socket error | Grant capture permission for your platform. Linux: packaged installs carry `cap_net_raw+ep` from their postinstall (verify with `getcap <binary>`; a postinstall warning means it was not granted) — manual builds need the one-time `sudo setcap cap_net_raw+ep <binary>` above. macOS: run `install-access-bpf.sh` once, then log out/in or reboot if capture still fails. Windows: the packaged executables elevate via their UAC manifest (a manual GUI build also elevates automatically through its generated manifest resource); manual TUI builds need "Run as administrator". On Linux/macOS, running under `sudo` also works as a fallback. |
 | Build works but no traffic is captured on Windows | Npcap was not installed with WinPcap compatibility mode. Reinstall Npcap and enable that option. |

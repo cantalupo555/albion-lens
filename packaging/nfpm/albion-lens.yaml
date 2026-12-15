@@ -20,12 +20,10 @@ contents:
     file_info:
       mode: 0644
 depends:
-  - libpcap0.8
   - libcap2-bin
 overrides:
   rpm:
     depends:
-      - libpcap
       - libcap
 scripts:
   postinstall: ./packaging/nfpm/scripts/postinstall.sh

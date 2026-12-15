@@ -1,7 +1,7 @@
 # GitHub Actions Release Pipeline for albion-lens
 # Triggered on version tags (v*)
 # Builds binaries for Linux (amd64/arm64), Windows (amd64), and macOS (amd64/arm64)
-# NOTE: This project requires CGO (libpcap) so builds must be native (no cross-compilation)
+# NOTE: Windows builds require CGO (libpcap via Npcap/WpdPack) so builds must be native (no cross-compilation); Linux/macOS capture is pure Go
 
 name: Release
 
@@ -210,7 +210,7 @@ jobs:
 
   # ===========================================================================
   # Linux Builds (native builds with .deb and .rpm packages)
-  # NOTE: CGO required for libpcap - must build natively
+  # NOTE: Linux capture is pure Go (AF_PACKET); builds run natively per-arch
   # ===========================================================================
   build-linux:
     strategy:
@@ -239,9 +239,6 @@ jobs:
             echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
             exit 1
           fi
-
-      - name: Install libpcap-dev
-        run: sudo apt-get update && sudo apt-get install -y libpcap-dev
 
       - name: Get version from tag
         id: version
@@ -348,7 +345,7 @@ jobs:
           cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
 
       - name: Install GUI build dependencies
-        run: sudo apt-get update && (sudo apt-get install -y libpcap-dev libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libpcap-dev libgtk-4-dev libwebkit2gtk-6.0-dev)
+        run: sudo apt-get update && (sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libgtk-4-dev libwebkit2gtk-6.0-dev)
 
       - name: Get version from tag
         id: version
@@ -577,7 +574,7 @@ jobs:
           path: bin/*
 
   # ===========================================================================
-  # macOS Builds (native builds - libpcap included in macOS)
+  # macOS Builds (native builds - BSD BPF capture, pure Go)
   # ===========================================================================
   build-macos:
     strategy:

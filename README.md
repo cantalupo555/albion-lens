@@ -25,14 +25,15 @@ Cross-platform network analyzer for Albion Online written in Go.
 
 ### Linux
 ```bash
-sudo apt-get install libpcap-dev libcap2-bin
+sudo apt-get install libcap2-bin
 ```
+(Capture is pure Go — no libpcap development package needed.)
 
 ### Windows
 Install [Npcap](https://npcap.com/) with WinPcap compatibility mode.
 
 ### macOS
-libpcap is already included in macOS.
+No capture library to install: capture uses BSD BPF in pure Go. Run the one-time `install-access-bpf.sh` setup under Installation below.
 
 
 ## Installation
@@ -97,7 +98,7 @@ The GUI bundle is unsigned. On macOS 15 (Sequoia) and later, launch the app once
 
 ### Option 2: Build from Source
 
-Requires **Go 1.26+** and platform-specific pcap dependencies (Linux, Windows, macOS).
+Requires **Go 1.26+**. Windows additionally needs the WinPcap SDK (WpdPack) — Linux/macOS capture is pure Go and needs no pcap dependencies.
 
 ```bash
 # Clone the repository
@@ -125,7 +126,7 @@ log out/in or reboot afterwards if capture still fails):
 ./bin/albion-lens
 ```
 
-Windows requires the WinPcap SDK (WpdPack) and CGO flags; macOS needs the Xcode Command Line Tools. See **[BUILD.md](BUILD.md)** for full per-platform instructions, runtime requirements, and troubleshooting.
+Windows requires the WinPcap SDK (WpdPack) and CGO flags; macOS needs the Xcode Command Line Tools only for the GUI build. See **[BUILD.md](BUILD.md)** for full per-platform instructions, runtime requirements, and troubleshooting.
 
 
 ## Usage
