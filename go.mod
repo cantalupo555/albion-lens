@@ -8,7 +8,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/google/gopacket v1.1.19
 	github.com/wailsapp/wails/v3 v3.1.0
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
