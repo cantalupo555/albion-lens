@@ -5,13 +5,13 @@ type Store = typeof import("./store");
 
 let store: Store;
 let Dungeons: typeof import("./views/Dungeons").default;
-let createComponent: typeof import("solid-js").createComponent;
-let renderToString: typeof import("solid-js/web").renderToString;
+let createComponent: typeof import("@solidjs/web").createComponent;
+let renderToString: typeof import("@solidjs/web").renderToString;
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ createComponent } = await import("solid-js"));
-  ({ renderToString } = await import("solid-js/web"));
+  ({ createComponent } = await import("@solidjs/web"));
+  ({ renderToString } = await import("@solidjs/web"));
   store = await import("./store");
   Dungeons = (await import("./views/Dungeons")).default;
 });

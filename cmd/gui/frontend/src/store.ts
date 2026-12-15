@@ -236,6 +236,45 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
   }
 }
 
+// createViewShortcutHandler adapts a keydown event to view activation:
+// mapped keys call activate, everything else is ignored. Extracted so
+// the dispatch decision is unit-testable without a DOM; registerViewShortcuts
+// (below) creates the handler internally and its activate callback performs
+// setActiveView, the query, and the focus move.
+export function createViewShortcutHandler(deps: { activate: (view: ViewName) => void }) {
+  return (event: ViewKeyEvent) => {
+    const view = viewKeyAction(event);
+    if (view) {
+      deps.activate(view);
+    }
+  };
+}
+
+// registerViewShortcuts wires the keyboard view switcher onto a target
+// (window in production) and returns the removal cleanup. Extracted
+// with injected target/query/setActiveView so the App glue — listener
+// registration, activation, focus move, and removal on dispose — is
+// unit-testable without a DOM; App only adapts window/document.
+export function registerViewShortcuts(deps: {
+  target: {
+    addEventListener: (type: "keydown", handler: (event: ViewKeyEvent) => void) => void;
+    removeEventListener: (type: "keydown", handler: (event: ViewKeyEvent) => void) => void;
+  };
+  querySelector: (selector: string) => unknown;
+  setActiveView: (view: ViewName) => void;
+}) {
+  const onKeyDown = createViewShortcutHandler({
+    activate: (view) => {
+      deps.setActiveView(view);
+      (
+        deps.querySelector(`button[data-view="${view}"]`) as { focus?: () => void } | null
+      )?.focus?.();
+    },
+  });
+  deps.target.addEventListener("keydown", onKeyDown);
+  return () => deps.target.removeEventListener("keydown", onKeyDown);
+}
+
 // applyDebugToggle runs the Settings debug toggle end to end: the
 // preference is saved only after the backend call resolves, and the
 // error line is cleared on success / set on rejection.

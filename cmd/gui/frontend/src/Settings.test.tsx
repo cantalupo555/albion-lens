@@ -13,14 +13,14 @@ type Store = typeof import("./store");
 
 let store: Store;
 let Settings: typeof import("./views/Settings").default;
-let createComponent: typeof import("solid-js").createComponent;
-let renderToString: typeof import("solid-js/web").renderToString;
+let createComponent: typeof import("@solidjs/web").createComponent;
+let renderToString: typeof import("@solidjs/web").renderToString;
 
 beforeEach(async () => {
   vi.resetModules();
   h.setDebugCalls.length = 0;
-  ({ createComponent } = await import("solid-js"));
-  ({ renderToString } = await import("solid-js/web"));
+  ({ createComponent } = await import("@solidjs/web"));
+  ({ renderToString } = await import("@solidjs/web"));
   store = await import("./store");
   Settings = (await import("./views/Settings")).default;
 });
@@ -39,6 +39,19 @@ describe("Settings view", () => {
     expect(html).toContain("-discover");
     expect(html).not.toContain('role="alert"');
     expect(h.setDebugCalls).toEqual([]);
+  });
+
+  it("marks the debug toggle busy only while a toggle is pending", () => {
+    const toggle = store.createPendingToggle();
+    expect(toggle.begin()).toBe(true);
+    store.applySnapshot(snap({ debug: true }));
+    const pendingHtml = renderToString(() => createComponent(Settings, {}));
+    expect(pendingHtml).toContain('aria-busy="true"');
+    expect(pendingHtml).toContain('aria-disabled="true"');
+    toggle.finish();
+    const idleHtml = renderToString(() => createComponent(Settings, {}));
+    expect(idleHtml).not.toContain("aria-busy");
+    expect(idleHtml).not.toContain("aria-disabled");
   });
 
   it("reflects debug false and discovery enabled, with no error line (crossed seeds)", () => {

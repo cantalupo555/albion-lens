@@ -1,8 +1,14 @@
-import { ErrorBoundary, onCleanup, onMount, Show } from "solid-js";
+import { Errored, onCleanup, onSettled, Show } from "solid-js";
 import { getSnapshot, onEvents, onLog, onSnapshot, setDebug } from "./api";
 import { loadDebugPreference } from "./settingsStorage";
 import type { ViewName } from "./store";
-import { activeView, loadError, setActiveView, startSnapshotSync, viewKeyAction } from "./store";
+import {
+  activeView,
+  loadError,
+  registerViewShortcuts,
+  setActiveView,
+  startSnapshotSync,
+} from "./store";
 import Dashboard from "./views/Dashboard";
 import DebugFilter from "./views/DebugFilter";
 import Dungeons from "./views/Dungeons";
@@ -24,7 +30,8 @@ export default function App() {
   // (its logs field carries diagnostics buffered before mount). The
   // snapshot gate inside startSnapshotSync holds live snapshots until
   // the initial pull settles. Subscribing at creation (rather than
-  // onMount) also covers emits between App creation and mount. The
+  // onSettled) also covers emits between App creation and the onSettled
+  // callback firing. The
   // persisted debug preference is re-applied on settle (see store.ts).
   const cleanup = startSnapshotSync({
     onSnapshot,
@@ -35,28 +42,24 @@ export default function App() {
     loadDebugPreference,
   });
 
-  // Keyboard view switching (TUI tab parity). Registered in onMount so
+  // Keyboard view switching (TUI tab parity). Registered in onSettled so
   // SSR rendering never touches window; removed on cleanup. Focus moves
   // to the new view's nav button so keyboard users land somewhere named.
-  onMount(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const view = viewKeyAction(event);
-      if (view) {
-        setActiveView(view);
-        document.querySelector<HTMLButtonElement>(`button[data-view="${view}"]`)?.focus();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
-  });
+  onSettled(() =>
+    registerViewShortcuts({
+      target: window,
+      querySelector: (sel) => document.querySelector(sel),
+      setActiveView,
+    }),
+  );
 
   onCleanup(() => {
     cleanup();
   });
 
-  const viewFallback = (err: unknown) => (
+  const viewFallback = (err: () => unknown) => (
     <div class="flex items-center justify-center p-6">
-      <p role="alert">Something went wrong: {String(err)}</p>
+      <p role="alert">Something went wrong: {String(err())}</p>
     </div>
   );
 
@@ -96,34 +99,34 @@ export default function App() {
       </p>
       <main>
         <Show when={activeView() === "dashboard"}>
-          <ErrorBoundary fallback={viewFallback}>
+          <Errored fallback={viewFallback}>
             <Dashboard />
-          </ErrorBoundary>
+          </Errored>
         </Show>
         <Show when={activeView() === "eventlog"}>
-          <ErrorBoundary fallback={viewFallback}>
+          <Errored fallback={viewFallback}>
             <EventLog />
-          </ErrorBoundary>
+          </Errored>
         </Show>
         <Show when={activeView() === "settings"}>
-          <ErrorBoundary fallback={viewFallback}>
+          <Errored fallback={viewFallback}>
             <Settings />
-          </ErrorBoundary>
+          </Errored>
         </Show>
         <Show when={activeView() === "zone"}>
-          <ErrorBoundary fallback={viewFallback}>
+          <Errored fallback={viewFallback}>
             <Zone />
-          </ErrorBoundary>
+          </Errored>
         </Show>
         <Show when={activeView() === "dungeons"}>
-          <ErrorBoundary fallback={viewFallback}>
+          <Errored fallback={viewFallback}>
             <Dungeons />
-          </ErrorBoundary>
+          </Errored>
         </Show>
         <Show when={activeView() === "debugfilter"}>
-          <ErrorBoundary fallback={viewFallback}>
+          <Errored fallback={viewFallback}>
             <DebugFilter />
-          </ErrorBoundary>
+          </Errored>
         </Show>
       </main>
     </div>

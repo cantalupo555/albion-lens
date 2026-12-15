@@ -1,4 +1,4 @@
-import { createMemo, Index, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import type { DungeonRunDTO } from "../api";
 import { formatElapsedMs, formatInt } from "../format";
 import { snapshot } from "../store";
@@ -75,7 +75,7 @@ export default function Dungeons() {
                 </tr>
               </thead>
               <tbody>
-                <Index each={newestFirst()}>
+                <For each={newestFirst()} keyed={false}>
                   {(run) => (
                     <tr class={run().status === "Closed" ? "opacity-60" : ""}>
                       <td>{run().mode}</td>
@@ -88,7 +88,7 @@ export default function Dungeons() {
                       <td>{run().status}</td>
                     </tr>
                   )}
-                </Index>
+                </For>
               </tbody>
             </table>
           </section>

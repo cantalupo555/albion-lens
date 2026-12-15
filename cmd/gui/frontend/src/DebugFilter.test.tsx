@@ -13,14 +13,14 @@ type Store = typeof import("./store");
 
 let store: Store;
 let DebugFilter: typeof import("./views/DebugFilter").default;
-let createComponent: typeof import("solid-js").createComponent;
-let renderToString: typeof import("solid-js/web").renderToString;
+let createComponent: typeof import("@solidjs/web").createComponent;
+let renderToString: typeof import("@solidjs/web").renderToString;
 
 beforeEach(async () => {
   vi.resetModules();
   h.setDebugHiddenCalls.length = 0;
-  ({ createComponent } = await import("solid-js"));
-  ({ renderToString } = await import("solid-js/web"));
+  ({ createComponent } = await import("@solidjs/web"));
+  ({ renderToString } = await import("@solidjs/web"));
   store = await import("./store");
   DebugFilter = (await import("./views/DebugFilter")).default;
 });

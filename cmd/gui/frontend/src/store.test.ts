@@ -616,6 +616,92 @@ describe("store", () => {
     expect(store.events().map((e) => e.message)).toEqual(["evt-kept"]);
   });
 
+  it("createViewShortcutHandler activates only mapped unmodified keys", () => {
+    const activated: string[] = [];
+    const handler = store.createViewShortcutHandler({
+      activate: (view) => activated.push(view),
+    });
+    handler({ key: "4" });
+    handler({ key: "6" });
+    handler({ key: "2", ctrlKey: true });
+    handler({ key: "x" });
+    handler({ key: "2", target: { tagName: "INPUT" } });
+    expect(activated).toEqual(["zone", "debugfilter"]);
+  });
+
+  it("registerViewShortcuts registers keydown, activates and focuses, removes on cleanup", () => {
+    const activated: string[] = [];
+    const focused: string[] = [];
+    const removed: string[] = [];
+    let captured:
+      | ((event: {
+          key: string;
+          ctrlKey?: boolean;
+          metaKey?: boolean;
+          altKey?: boolean;
+          target?: unknown;
+        }) => void)
+      | undefined;
+    const cleanup = store.registerViewShortcuts({
+      target: {
+        addEventListener: (type, handler) => {
+          expect(type).toBe("keydown");
+          captured = handler;
+        },
+        removeEventListener: (type, handler) => {
+          removed.push(type);
+          expect(handler).toBe(captured);
+        },
+      },
+      querySelector: (sel) => ({
+        focus: () => {
+          focused.push(sel);
+        },
+      }),
+      setActiveView: (view) => activated.push(view),
+    });
+    expect(captured).toBeTypeOf("function");
+    captured?.({ key: "2" });
+    expect(activated).toEqual(["eventlog"]);
+    expect(focused).toEqual(['button[data-view="eventlog"]']);
+    captured?.({ key: "3", ctrlKey: true });
+    expect(activated).toEqual(["eventlog"]);
+    captured?.({ key: "4" });
+    expect(activated).toEqual(["eventlog", "zone"]);
+    expect(focused).toEqual(['button[data-view="eventlog"]', 'button[data-view="zone"]']);
+    cleanup();
+    expect(removed).toEqual(["keydown"]);
+  });
+
+  it("registerViewShortcuts tolerates null and focus-less query results", () => {
+    const activated: string[] = [];
+    let captured:
+      | ((event: {
+          key: string;
+          ctrlKey?: boolean;
+          metaKey?: boolean;
+          altKey?: boolean;
+          target?: unknown;
+        }) => void)
+      | undefined;
+    for (const querySelector of [() => null, () => ({})]) {
+      const cleanup = store.registerViewShortcuts({
+        target: {
+          addEventListener: (_type, handler) => {
+            captured = handler;
+          },
+          removeEventListener: () => {},
+        },
+        querySelector,
+        setActiveView: (view) => activated.push(view),
+      });
+      expect(captured).toBeTypeOf("function");
+      captured?.({ key: "5" });
+      cleanup();
+    }
+    expect(activated).toEqual(["dungeons", "dungeons"]);
+  });
+
   it("viewKeyAction maps 1-6 and ignores modifiers and form fields", () => {
     expect(store.viewKeyAction({ key: "1" })).toBe("dashboard");
     expect(store.viewKeyAction({ key: "2" })).toBe("eventlog");
