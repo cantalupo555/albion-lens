@@ -10,6 +10,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/cantalupo555/albion-lens/internal/console"
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
@@ -97,6 +98,8 @@ func main() {
 	debugFlag := flag.Bool("debug", false, "enable handler debug output")
 	discoverFlag := flag.Bool("discover", false, "dump discovered events to output/ on exit")
 	itemsFlag := flag.String("items", "", "path to item database directory")
+	console.Attach() // before anything prints, the flag errors included
+	flag.CommandLine.SetOutput(os.Stderr)
 	flag.Parse()
 
 	if *listFlag {
@@ -130,6 +133,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "%s: %s\n", entry.Level, entry.Message)
 		}
 		fmt.Fprintln(os.Stderr, "Check capture permissions: run with sudo/admin, or grant the binary (see cmd/gui/README.md).")
+		console.ShowError("Albion Lens", "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
 		log.Fatalf("start capture session: %v", err)
 	}
 
@@ -157,6 +161,7 @@ func main() {
 	}
 
 	if runErr != nil {
+		console.ShowError("Albion Lens", "The window could not open.\n\n"+runErr.Error())
 		log.Fatalf("run gui: %v", runErr)
 	}
 }
