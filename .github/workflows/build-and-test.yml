@@ -89,11 +89,14 @@ jobs:
       - name: Build
         run: go build ./...
 
-      # No -race step yet: pkg/photon pool-reuse tests false-red under the race
-      # detector (sync.Pool private-slot misses); a dedicated fix for those
-      # tests is needed before a -race step can be enabled.
       - name: Test
         run: go test ./...
+
+      # One architecture is enough: the race detector finds the same data races
+      # on both, and the regular run above still covers arm64.
+      - name: Test with race detector
+        if: matrix.arch == 'amd64'
+        run: go test -race ./...
 
       - name: Build GUI frontend
         working-directory: cmd/gui/frontend

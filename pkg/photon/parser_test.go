@@ -1724,36 +1724,42 @@ func TestParsePacket_MalformedResponseTableCountsMalformed(t *testing.T) {
 }
 
 func TestDecodeParametersScanErrorReleasesBuffer(t *testing.T) {
+	pinPoolToOneP(t)
+
 	// A scan error must return the acquired pooled buffer (cleared) instead
 	// of losing it to a fresh allocation on the next parse.
 	parser := NewParser(&mockHandler{})
 	defer parser.Close()
 
-	sentinel := make(Parameters, 0, 33)
-	parser.paramPool.Put(&sentinel)
-
 	// Valid first parameter (its Blob lands in the pooled backing array),
 	// then a string parameter claiming 50 bytes with only 2 present.
 	data := []byte{2, 9, P18String, 0x01, 'z', 10, P18String, 50, 'a', 'b'}
-	if _, err := parser.decodeParameters(NewBufferReader(data)); err == nil {
-		t.Fatal("decodeParameters accepted a truncated string parameter")
-	}
 
-	got := parser.paramPool.Get().(*Parameters)
-	if got != &sentinel {
-		t.Fatal("scan-error buffer was not returned to the pool")
-	}
-	if len(*got) != 0 {
-		t.Fatalf("released buffer len = %d, want 0", len(*got))
-	}
-	// The error path must clear the partially scanned entries before
-	// returning the buffer: without assigning the partial result, the
-	// valid first entry's Blob stays reachable in the pooled backing.
-	for i, p := range (*got)[:2] {
-		if p.ID != 0 || p.Kind != 0 || p.Blob != nil {
-			t.Fatalf("pooled entry %d = %+v, want cleared after scan error", i, p)
+	for range poolReuseAttempts {
+		sentinel := make(Parameters, 0, 33)
+		parser.paramPool.Put(&sentinel)
+
+		if _, err := parser.decodeParameters(NewBufferReader(data)); err == nil {
+			t.Fatal("decodeParameters accepted a truncated string parameter")
+		}
+
+		got := parser.paramPool.Get().(*Parameters)
+		if len(*got) != 0 {
+			t.Fatalf("released buffer len = %d, want 0", len(*got))
+		}
+		// The error path must clear the partially scanned entries before
+		// returning the buffer: without assigning the partial result, the
+		// valid first entry's Blob stays reachable in the pooled backing.
+		for i, p := range (*got)[:2] {
+			if p.ID != 0 || p.Kind != 0 || p.Blob != nil {
+				t.Fatalf("pooled entry %d = %+v, want cleared after scan error", i, p)
+			}
+		}
+		if got == &sentinel {
+			return
 		}
 	}
+	t.Fatalf("scan-error buffer never returned to the pool in %d attempts", poolReuseAttempts)
 }
 
 func TestReleaseParametersDropLogsInDebug(t *testing.T) {
