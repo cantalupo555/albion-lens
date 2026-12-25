@@ -44,8 +44,8 @@ Download the latest release for your platform from the [Releases](https://github
 
 | Platform | Architecture | File |
 |----------|--------------|------|
-| **Linux** | x64 (Intel/AMD) | TUI/GUI `.deb`/`.rpm`, TUI binary |
-| **Linux** | ARM64 | TUI/GUI `.deb`/`.rpm`, TUI binary |
+| **Linux** | x64 (Intel/AMD) | `.deb`/`.rpm` (TUI + GUI), TUI binary |
+| **Linux** | ARM64 | `.deb`/`.rpm` (TUI + GUI), TUI binary |
 | **Windows** | x64 (Intel/AMD) | TUI/GUI `.exe` |
 | **macOS** | Intel | TUI/GUI `.zip` |
 | **macOS** | Apple Silicon (M1/M2/M3) | TUI/GUI `.zip` |
@@ -54,22 +54,26 @@ Packaged installs need no per-launch sudo on any platform: Linux packages grant 
 
 #### Linux (Debian/Ubuntu)
 ```bash
-# Download and install .deb packages (TUI + GUI; apt resolves the
+# Download and install the .deb package (TUI + GUI; apt resolves the
 # dependencies, and the postinstall grants cap_net_raw+ep to each
 # binary, so both run without sudo afterwards)
-sudo apt install ./albion-lens_*_linux_amd64.deb ./albion-lens-gui_*_linux_amd64.deb
-# On ARM64 use the *_linux_arm64.deb filenames instead
+sudo apt install ./albion-lens_*_linux_amd64.deb
+# On ARM64 use the *_linux_arm64.deb filename instead
 ```
+
+`apt` may end with `Notice: Download is performed unsandboxed as root ... Permission denied`. The installation still worked: the notice only means that `apt`'s restricted user cannot read your home folder. Installing from `/tmp` avoids it.
 
 #### Linux (Fedora/RHEL)
 ```bash
-# Download and install .rpm packages (same capability grant; dnf
+# Download and install the .rpm package (same capability grant; dnf
 # resolves the dependencies like apt above)
-sudo dnf install ./albion-lens_*_linux_amd64.rpm ./albion-lens-gui_*_linux_amd64.rpm
-# On ARM64 use the *_linux_arm64.rpm filenames instead
+sudo dnf install ./albion-lens_*_linux_amd64.rpm
+# On ARM64 use the *_linux_arm64.rpm filename instead
 ```
 
-The GUI package needs the Ubuntu 24.04+ / Debian 13+ GTK/WebKitGTK 6.0 stack; on older releases install only the TUI package.
+Version 0.8.0 had a separate `albion-lens-gui` package. Installing this one replaces it, and your saved data stays.
+
+The GUI needs the GTK 4 and WebKitGTK 6.0 libraries of Ubuntu 24.04+ / Debian 13+. The package only recommends them, so it also installs on older releases and on servers, where the TUI works and the GUI does not. To skip them on purpose, pass `--no-install-recommends` to `apt` or `--setopt=install_weak_deps=False` to `dnf`.
 
 If a postinstall prints a `setcap` warning, capture will require sudo until you grant it manually (`sudo setcap cap_net_raw+ep /usr/bin/albion-lens`, likewise for `albion-lens-gui`) — see the troubleshooting table in [BUILD.md](BUILD.md).
 
@@ -136,6 +140,9 @@ Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual bui
 ```bash
 # Run (capture on all interfaces)
 albion-lens
+
+# Open the desktop GUI (Linux packages; also in the application menu)
+albion-lens -gui
 
 # List network devices
 albion-lens -list
