@@ -229,6 +229,7 @@ jobs:
         run: |
           bash packaging/nfpm/scripts/postinstall.test.sh
           bash packaging/macos/install-access-bpf.test.sh
+          bash packaging/macos/package.test.sh
 
   build-windows:
     runs-on: windows-latest

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercises package.sh: argument guard, the files in the zip, a TUI without
-# the executable bit, and an output zip that already exists.
+# the executable bit, an output zip that already exists, and a relative output
+# path in a new folder, which is how the release calls it.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/package.sh"
@@ -35,3 +36,10 @@ echo "ok (an existing zip is replaced)"
 [ "$("$TMP/unzipped/AlbionLens.app/Contents/MacOS/albion-lens-gui")" = gui ] || fail "the GUI does not run"
 [ -x "$TMP/unzipped/install-access-bpf.sh" ] || fail "the permission setup is not executable"
 echo "ok (programs are executable)"
+
+mkdir "$TMP/work" "$TMP/tmpdir"
+(cd "$TMP/work" && TMPDIR="$TMP/tmpdir" bash "$SCRIPT" ../tui ../gui 1.2.3 bin/lens.zip >/dev/null) || fail "relative output path"
+[ -f "$TMP/work/bin/lens.zip" ] || fail "no zip at the relative path"
+left="$(ls -A "$TMP/tmpdir")"
+[ -z "$left" ] || fail "temporary files left behind: $left"
+echo "ok (relative path in a new folder, nothing left behind)"
