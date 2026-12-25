@@ -77,6 +77,20 @@ func shouldExport(discover bool) bool {
 	return discover
 }
 
+// appOptions configures the desktop application around svc.
+func appOptions(svc *gui.Service) application.Options {
+	return application.Options{
+		Name:  "Albion Lens",
+		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
+		Services: []application.Service{
+			application.NewService(svc),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+	}
+}
+
 func main() {
 	listFlag := flag.Bool("list", false, "list capture devices and exit")
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
@@ -108,16 +122,7 @@ func main() {
 		Emitter: emitter,
 	})
 
-	app := application.New(application.Options{
-		Name:  "Albion Lens",
-		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
-		Services: []application.Service{
-			application.NewService(svc),
-		},
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-		},
-	})
+	app := application.New(appOptions(svc))
 	emitter.wire(app)
 
 	if err := svc.Start(); err != nil {

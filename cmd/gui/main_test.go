@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -206,18 +207,22 @@ func backendField[T any](svc *backend.Service, name string) T {
 // icon under the id the window reports. Desktops pair a window with its
 // launcher by that id, so a mismatch shows a generic taskbar icon.
 func TestLinuxPackageMatchesAppID(t *testing.T) {
+	if got := appOptions(gui.NewService(gui.ServiceOptions{})).Linux.ApplicationID; got != linuxAppID {
+		t.Errorf("window id = %q, want %q", got, linuxAppID)
+	}
 	launcher := readTrimmedLines(t, "build/linux/"+linuxAppID+".desktop")
 	if !slices.Contains(launcher, "Icon="+linuxAppID) {
 		t.Errorf("launcher icon is not %q", linuxAppID)
 	}
 	nfpm := readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml")
-	for _, dst := range []string{
-		"/usr/share/applications/" + linuxAppID + ".desktop",
-		"/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
-		"/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
+	for src, dst := range map[string]string{
+		"linux/" + linuxAppID + ".desktop": "/usr/share/applications/" + linuxAppID + ".desktop",
+		"appicon.svg":                      "/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
+		"linux/appicon-256.png":            "/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
 	} {
-		if !slices.Contains(nfpm, "dst: "+dst) {
-			t.Errorf("package does not install %s", dst)
+		i := slices.Index(nfpm, "- src: ./cmd/gui/build/"+src)
+		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != "dst: "+dst {
+			t.Errorf("package does not install %s as %s", src, dst)
 		}
 	}
 }
