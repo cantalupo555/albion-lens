@@ -17,6 +17,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// linuxAppID identifies the window to Linux desktops. It must equal the base
+// name of the installed .desktop file, or the taskbar shows a generic icon.
+const linuxAppID = "io.github.cantalupo555.albionlens"
+
 //go:embed all:frontend/dist
 var assets embed.FS
 
@@ -105,7 +109,8 @@ func main() {
 	})
 
 	app := application.New(application.Options{
-		Name: "Albion Lens",
+		Name:  "Albion Lens",
+		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
 		Services: []application.Service{
 			application.NewService(svc),
 		},

@@ -3,7 +3,9 @@
 package main
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -197,4 +199,30 @@ func TestBackendOptionsDeviceItemsApplied(t *testing.T) {
 func backendField[T any](svc *backend.Service, name string) T {
 	v := reflect.ValueOf(svc).Elem().FieldByName(name)
 	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().Interface().(T)
+}
+
+// TestLinuxPackageMatchesAppID verifies the package installs the launcher and
+// icon under the id the window reports. Desktops pair a window with its
+// launcher by that id, so a mismatch shows a generic taskbar icon.
+func TestLinuxPackageMatchesAppID(t *testing.T) {
+	desktop, err := os.ReadFile("build/linux/" + linuxAppID + ".desktop")
+	if err != nil {
+		t.Fatalf("read launcher named after the application id: %v", err)
+	}
+	if !strings.Contains(string(desktop), "\nIcon="+linuxAppID+"\n") {
+		t.Errorf("launcher icon is not %q", linuxAppID)
+	}
+	nfpm, err := os.ReadFile("build/linux/nfpm/nfpm.yaml")
+	if err != nil {
+		t.Fatalf("read package config: %v", err)
+	}
+	for _, dst := range []string{
+		"/usr/share/applications/" + linuxAppID + ".desktop",
+		"/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
+		"/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
+	} {
+		if !strings.Contains(string(nfpm), `dst: "`+dst+`"`) {
+			t.Errorf("package does not install %s", dst)
+		}
+	}
 }

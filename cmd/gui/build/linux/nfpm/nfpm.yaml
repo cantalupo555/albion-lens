@@ -21,10 +21,14 @@ contents:
     dst: "/usr/bin/albion-lens-gui"
     file_info:
       mode: 0755
-  - src: "./build/appicon.png"
-    dst: "/usr/share/icons/hicolor/128x128/apps/albion-lens-gui.png"
-  - src: "./build/linux/albion-lens-gui.desktop"
-    dst: "/usr/share/applications/albion-lens-gui.desktop"
+  - src: "./build/appicon.svg"
+    dst: "/usr/share/icons/hicolor/scalable/apps/io.github.cantalupo555.albionlens.svg"
+  - src: "./build/linux/appicon-256.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/io.github.cantalupo555.albionlens.png"
+  # The file name must equal linuxAppID in cmd/gui/main.go: desktops match a
+  # window to its launcher, and so to its icon, by that id.
+  - src: "./build/linux/io.github.cantalupo555.albionlens.desktop"
+    dst: "/usr/share/applications/io.github.cantalupo555.albionlens.desktop"
 
 # Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
 depends:
