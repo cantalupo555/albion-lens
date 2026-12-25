@@ -68,7 +68,8 @@ Mirrors the TUI flags: `-list` (devices, exits before the GUI),
 `output/` on exit), `-items` (item database directory).
 
 On Windows the program has no console window. Started from a terminal, it
-prints there; otherwise a startup error appears in a dialog.
+prints there. Started with no output at all, as from the Explorer, it
+shows errors in a dialog.
 
 ## Development checks
 

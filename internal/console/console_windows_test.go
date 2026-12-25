@@ -313,7 +313,7 @@ func TestAttachKeepsRedirectedOutput(t *testing.T) {
 func TestAttachWithoutTerminal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "report.txt")
 	terminal := exec.Command(os.Args[0]) // without a console either
-	terminal.Env = append(os.Environ(), roleVar+"=terminal", "REPORT="+path)
+	terminal.Env = append(os.Environ(), roleVar+"=terminal", "REPORT="+path, "NO_OUTPUT=1")
 	terminal.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}
 	if out, err := terminal.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -322,7 +322,7 @@ func TestAttachWithoutTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(report), "attached=false") {
-		t.Errorf("attached to a console that does not exist:\n%s", report)
+	if !strings.Contains(string(report), "attached=false log=false") {
+		t.Errorf("used a console that does not exist:\n%s", report)
 	}
 }

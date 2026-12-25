@@ -57,11 +57,12 @@ for programs in "missing gui" "tui missing"; do
 done
 echo "ok (a missing program stops it and keeps the previous zip)"
 
-printf '#!/bin/sh\necho partial > "$4"\nexit 1\n' > "$TMP/fakebin/7z" # $4 is the archive
+printf '#!/bin/sh\npwd > "$STAGE_LOG"\necho partial > "$4"\nexit 1\n' > "$TMP/fakebin/7z" # $4 is the archive
 chmod +x "$TMP/fakebin/7z"
-if PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" "$TMP/tui" "$TMP/gui" "$TMP/kept/kept.zip" >/dev/null 2>&1; then
+if STAGE_LOG="$TMP/stage.txt" PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" "$TMP/tui" "$TMP/gui" "$TMP/kept/kept.zip" >/dev/null 2>&1; then
   fail "succeeded when 7z failed"
 fi
 [ "$(cat "$TMP/kept/kept.zip")" = previous ] || fail "a failed 7z changed the previous zip"
 [ "$(ls -A "$TMP/kept")" = kept.zip ] || fail "a failed 7z left files behind"
+[ "$(dirname "$(cat "$TMP/stage.txt")")" -ef "$TMP/kept" ] || fail "the zip was made in $(cat "$TMP/stage.txt"), not beside the output"
 echo "ok (a failed 7z keeps the previous zip)"
