@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -209,7 +210,9 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read launcher named after the application id: %v", err)
 	}
-	if !strings.Contains(string(desktop), "\nIcon="+linuxAppID+"\n") {
+	// A Windows checkout may end lines with CRLF.
+	lines := strings.Split(strings.ReplaceAll(string(desktop), "\r\n", "\n"), "\n")
+	if !slices.Contains(lines, "Icon="+linuxAppID) {
 		t.Errorf("launcher icon is not %q", linuxAppID)
 	}
 	nfpm, err := os.ReadFile("build/linux/nfpm/nfpm.yaml")
