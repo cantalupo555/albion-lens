@@ -125,6 +125,15 @@ describe("Dashboard rendering", () => {
   it("renders active dungeon, distinct totals/today/parser and every event type class", () => {
     store.applySnapshot(
       snap({
+        session: {
+          fame: 1201,
+          silver: 1302,
+          respec: 1403,
+          respec_silver: 1504,
+          kills: 21,
+          deaths: 22,
+          loot: 23,
+        },
         totals: {
           fame: 1111,
           silver: 2222,
@@ -136,7 +145,7 @@ describe("Dashboard rendering", () => {
         },
         today: {
           fame: 37,
-          silver: 58,
+          silver: 1058,
           respec: 33,
           respec_silver: 92,
           kills: 5,
@@ -176,15 +185,27 @@ describe("Dashboard rendering", () => {
       expect(i, label).toBeGreaterThan(-1);
       return html.slice(i, i + 240);
     };
-    expect(seg("Fame")).toContain("1,111");
-    expect(seg("Fame")).toContain("Today 37");
-    expect(seg("Silver")).toContain("2,222");
-    expect(seg("Silver")).toContain("Today 58");
-    expect(seg("Kills")).toContain("55");
-    expect(seg("Deaths")).toContain("66");
-    expect(seg("Loot")).toContain("77");
-    expect(seg("Respec Silver")).toContain("444");
-    expect(seg("Respec Silver")).toContain("Today 92");
+    const heading = html.match(/<h2[^>]*\bid="([^"]+)"[^>]*>\s*This session\s*<\/h2>/);
+    expect(heading, "session heading").not.toBeNull();
+    const section = html.indexOf(`<section aria-labelledby="${heading?.[1]}"`);
+    expect(section, "section named by its heading").toBeGreaterThan(-1);
+    const cards = ["Fame", "Silver", "Kills", "Deaths", "Loot", "Respec Silver"].map((label) =>
+      html.indexOf(`>${label}<`, section),
+    );
+    expect(cards).not.toContain(-1);
+    expect(cards).toEqual([...cards].sort((a, b) => a - b));
+    for (const [label, session, today, total] of [
+      ["Fame", "1,201", "37", "1,111"],
+      ["Silver", "1,302", "1,058", "2,222"],
+      ["Kills", "21", "5", "55"],
+      ["Deaths", "22", "6", "66"],
+      ["Loot", "23", "7", "77"],
+      ["Respec Silver", "1,504", "92", "444"],
+    ] as const) {
+      expect(seg(`>${label}<`), label).toContain(`>${session}<`);
+      expect(seg(`>${label}<`), label).toContain(`Today ${today}<`);
+      expect(seg(`>${label}<`), label).toContain(`Total ${total}<`);
+    }
     expect(seg("Uptime")).toContain("1h 01m");
     expect(seg("Packets/sec")).toContain(">13<");
     expect(seg("Received")).toContain("12,345");

@@ -23,6 +23,7 @@ export function emptySnapshot(): Snapshot {
       island_name: "",
       has_dungeon_info: false,
     },
+    session: zeroStats(),
     totals: zeroStats(),
     today: zeroStats(),
     parser: {

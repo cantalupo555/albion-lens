@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1521,9 +1522,9 @@ func TestDebugNotifySuppressedWhenDebugOff(t *testing.T) {
 }
 
 // TestSessionCountersConcurrent verifies that session counters are safe for
-// concurrent access: one goroutine writes via OnEvent while another reads via the
-// GetSession* getters. Under `go test -race` this would flag a data race if the
-// counters were still plain int/int64 fields.
+// concurrent access: one goroutine writes via OnEvent while another reads via
+// CurrentStats and the GetTotal* getters. Under `go test -race` this would flag
+// a data race if the counters were still plain int/int64 fields.
 func TestSessionCountersConcurrent(t *testing.T) {
 	handler := NewAlbionHandler()
 	handler.SetLocalPlayer("Hero")
@@ -1548,6 +1549,7 @@ func TestSessionCountersConcurrent(t *testing.T) {
 				_ = handler.GetTotalSilver()
 				_ = handler.GetTotalRespec()
 				_ = handler.GetTotalRespecSilver()
+				_ = handler.CurrentStats(time.Now())
 			}
 		}
 	}()
@@ -3115,9 +3117,9 @@ func TestDebugNotifyOnUnknownCodeWhenDebugOn(t *testing.T) {
 	}
 }
 
-// TestTotalsTodayReturnsTotalsAndToday verifies the narrow accessor reads
+// TestCurrentStatsReturnsTotalsAndToday verifies the narrow accessor reads
 // today's bucket (and only today's) under the fixed totals,today order.
-func TestTotalsTodayReturnsTotalsAndToday(t *testing.T) {
+func TestCurrentStatsReturnsTotalsAndToday(t *testing.T) {
 	h := NewAlbionHandler()
 	h.applyTotalStats(TotalStats{
 		Fame: 9999, Silver: 8888, Respec: 777, RespecSilver: 666, Kills: 55, Deaths: 44, Loot: 33,
@@ -3128,24 +3130,28 @@ func TestTotalsTodayReturnsTotalsAndToday(t *testing.T) {
 	})
 
 	day := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	totals, today := h.TotalsToday(day)
+	current := h.CurrentStats(day)
+	totals, today := current.Total, current.Today
 	if totals.Fame != 9999 || totals.Silver != 8888 || totals.Respec != 777 || totals.RespecSilver != 666 || totals.Kills != 55 || totals.Deaths != 44 || totals.Loot != 33 {
 		t.Errorf("totals = %+v, want the seeded cumulative counters", totals)
 	}
 	if today.Fame != 1111 || today.Silver != 2222 || today.Respec != 333 || today.RespecSilver != 444 || today.Kills != 5 || today.Deaths != 4 || today.Loot != 3 {
 		t.Errorf("today = %+v, want the 2026-12-06 bucket (totals/today swap must fail)", today)
 	}
+	if current.Session != (StatValues{}) {
+		t.Errorf("session = %+v, want zero: loaded values are not gains", current.Session)
+	}
 
-	_, nextDay := h.TotalsToday(day.AddDate(0, 0, 1))
+	nextDay := h.CurrentStats(day.AddDate(0, 0, 1)).Today
 	if nextDay != (StatValues{}) {
 		t.Errorf("next day bucket = %+v, want zero for a day without a bucket", nextDay)
 	}
 }
 
-// TestTotalsTodayConcurrentConsistent drives TotalsToday against
+// TestCurrentStatsConcurrentConsistent drives CurrentStats against
 // concurrent applyTotalStats writes: the single-RLock read must never
 // expose a torn totals/today pair (and must be race-free under -race).
-func TestTotalsTodayConcurrentConsistent(t *testing.T) {
+func TestCurrentStatsConcurrentConsistent(t *testing.T) {
 	h := NewAlbionHandler()
 	day := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	state := func(v int64) TotalStats {
@@ -3180,7 +3186,8 @@ func TestTotalsTodayConcurrentConsistent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < 200; i++ {
-				totals, today := h.TotalsToday(day)
+				current := h.CurrentStats(day)
+				totals, today := current.Total, current.Today
 				if totals.Fame != today.Fame || totals.Silver != today.Silver {
 					torn.Add(1)
 				}
@@ -3193,9 +3200,40 @@ func TestTotalsTodayConcurrentConsistent(t *testing.T) {
 	}
 }
 
-// TestTotalsTodayUsesCallerZone verifies the today bucket keys off the
+// TestCurrentStatsNeverSplitsAGain verifies the session, today and the total
+// come from one locked read: every gain reaches all three, so they stay equal.
+func TestCurrentStatsNeverSplitsAGain(t *testing.T) {
+	h := NewAlbionHandler()
+	day := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	stop := make(chan struct{})
+	var writers sync.WaitGroup
+	for range 2 {
+		writers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					h.stats.addFame(1, day)
+				}
+			}
+		})
+	}
+	defer writers.Wait()
+	defer close(stop)
+	for h.CurrentStats(day).Total.Fame == 0 {
+		runtime.Gosched() // read only while gains are arriving
+	}
+	for range 20000 {
+		if got := h.CurrentStats(day); got.Session != got.Total || got.Today != got.Total {
+			t.Fatalf("stats = %+v, want the same gains in all three", got)
+		}
+	}
+}
+
+// TestCurrentStatsUsesCallerZone verifies the today bucket keys off the
 // caller-supplied timezone's calendar day, not UTC.
-func TestTotalsTodayUsesCallerZone(t *testing.T) {
+func TestCurrentStatsUsesCallerZone(t *testing.T) {
 	h := NewAlbionHandler()
 	h.applyTotalStats(TotalStats{
 		Fame: 9999,
@@ -3206,8 +3244,69 @@ func TestTotalsTodayUsesCallerZone(t *testing.T) {
 	})
 	zone := time.FixedZone("UTC-3", -3*60*60)
 	day := time.Date(2026, 12, 6, 23, 0, 0, 0, zone)
-	_, today := h.TotalsToday(day)
+	today := h.CurrentStats(day).Today
 	if today.Fame != 111 {
 		t.Errorf("today.Fame = %d, want the 2026-12-06 bucket of the caller zone (UTC conversion must fail)", today.Fame)
+	}
+}
+
+// TestSessionStatsCountOnlyGainsSinceLaunch verifies session values start at
+// zero whatever was persisted, count every stat, and survive a region switch.
+func TestSessionStatsCountOnlyGainsSinceLaunch(t *testing.T) {
+	h := NewAlbionHandler()
+	now := time.Date(2026, 12, 25, 3, 25, 0, 0, time.UTC)
+	h.applyTotalStats(TotalStats{Fame: 6659, Silver: 1160, Kills: 9, Deaths: 8, Loot: 7})
+	if got := h.CurrentStats(time.Now()).Session; got != (StatValues{}) {
+		t.Fatalf("session after loading persisted totals = %+v, want zero", got)
+	}
+
+	h.stats.addFame(105, now)
+	h.stats.addSilver(20, now)
+	h.stats.addRespec(30, now)
+	h.stats.addRespecSilver(40, now)
+	h.stats.addKill(now)
+	h.stats.addDeath(now)
+	h.stats.addDeath(now)
+	h.stats.addLoot(now)
+	h.stats.addLoot(now)
+	h.stats.addLoot(now)
+	want := StatValues{Fame: 105, Silver: 20, Respec: 30, RespecSilver: 40, Kills: 1, Deaths: 2, Loot: 3}
+	if got := h.CurrentStats(time.Now()).Session; got != want {
+		t.Errorf("session = %+v, want %+v", got, want)
+	}
+	if got := h.GetTotalFame(); got != 6764 {
+		t.Errorf("total fame = %d, want 6764", got)
+	}
+
+	h.ResetPersistedState()
+	h.applyTotalStats(TotalStats{Fame: 50})
+	if got := h.CurrentStats(time.Now()).Session; got != want {
+		t.Errorf("session after a region switch = %+v, want %+v", got, want)
+	}
+}
+
+// TestCurrentStatsWaitsForTheWholeGain verifies a reader cannot see a gain in
+// some of the values only: while a writer holds the lock, a read must wait.
+func TestCurrentStatsWaitsForTheWholeGain(t *testing.T) {
+	day := time.Now()
+	h := NewAlbionHandler()
+	h.stats.mu.Lock()
+	h.stats.session.Fame = 105 // the gain is only half applied
+
+	got := make(chan CurrentStats, 1)
+	go func() { got <- h.CurrentStats(day) }()
+	select {
+	case partial := <-got:
+		h.stats.mu.Unlock()
+		t.Fatalf("read %+v during a write", partial)
+	case <-time.After(50 * time.Millisecond):
+	}
+	h.stats.fame = 105
+	h.stats.daily[day.Format("2006-01-02")] = StatValues{Fame: 105}
+	h.stats.mu.Unlock()
+
+	want := StatValues{Fame: 105}
+	if stats := <-got; stats != (CurrentStats{Session: want, Today: want, Total: want}) {
+		t.Errorf("stats = %+v, want the gain in all three", stats)
 	}
 }

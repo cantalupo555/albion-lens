@@ -66,6 +66,10 @@ type totalCounters struct {
 	hourly        map[string]StatValues // key: "2006-01-02T15" (local calendar hour)
 	pruneAge      time.Duration
 	lastPruneDate string // last day a prune ran (avoids re-pruning every increment)
+
+	// session counts what was gained since launch. It is never persisted, and
+	// apply leaves it alone so loading a region's totals cannot change it.
+	session StatValues
 }
 
 // StatValues holds the bucketable stat types for a single time bucket (a day
@@ -99,19 +103,20 @@ func (c *totalCounters) snapshot() TotalStats {
 	}
 }
 
-// totalsAndToday returns the seven cumulative scalars plus today's bucket
-// under one read lock, without copying the Daily/Hourly maps. today is the
-// zero StatValues when now's day has no bucket.
-func (c *totalCounters) totalsAndToday(now time.Time) (totals, today StatValues) {
+// current returns the session, today's bucket and the totals under one read
+// lock, without copying the Daily/Hourly maps.
+func (c *totalCounters) current(now time.Time) CurrentStats {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	totals = StatValues{
-		Fame: c.fame, Silver: c.silver, Respec: c.respec,
-		RespecSilver: c.respecSilver, Kills: c.kills,
-		Deaths: c.deaths, Loot: c.loot,
+	return CurrentStats{
+		Session: c.session,
+		Today:   c.daily[now.Format("2006-01-02")],
+		Total: StatValues{
+			Fame: c.fame, Silver: c.silver, Respec: c.respec,
+			RespecSilver: c.respecSilver, Kills: c.kills,
+			Deaths: c.deaths, Loot: c.loot,
+		},
 	}
-	today = c.daily[now.Format("2006-01-02")]
-	return totals, today
 }
 
 // apply overwrites all seven counters and replaces both bucket maps. Used when
@@ -155,9 +160,11 @@ func (v *StatValues) addDelta(field string, n int64) {
 	}
 }
 
-// bucket records a delta into both the daily and hourly buckets for time t.
+// bucket records a delta into the session and the daily and hourly buckets for
+// time t.
 // Caller must hold c.mu (write).
 func (c *totalCounters) bucket(t time.Time, field string, n int64) {
+	c.session.addDelta(field, n)
 	c.maybePruneLocked(t)
 	dk := t.Format("2006-01-02")
 	d := c.daily[dk]
@@ -201,7 +208,7 @@ func (c *totalCounters) addRespecSilver(n int64, t time.Time) {
 }
 
 // bucketCount attributes a +1 count to a discrete field (kills/deaths/loot) in
-// both buckets. Caller must hold c.mu (write).
+// the session and both buckets. Caller must hold c.mu (write).
 func (c *totalCounters) bucketCount(t time.Time, field string) {
 	c.maybePruneLocked(t)
 	dk := t.Format("2006-01-02")
@@ -209,10 +216,13 @@ func (c *totalCounters) bucketCount(t time.Time, field string) {
 	switch field {
 	case "kills":
 		d.Kills++
+		c.session.Kills++
 	case "deaths":
 		d.Deaths++
+		c.session.Deaths++
 	case "loot":
 		d.Loot++
+		c.session.Loot++
 	}
 	c.daily[dk] = d
 
@@ -1188,15 +1198,24 @@ func (h *AlbionHandler) TotalSnapshot() TotalStats {
 	return h.readTotalStats()
 }
 
-// TotalsToday returns the cumulative totals and today's bucket under one
-// read lock, without copying the Daily/Hourly maps (TotalSnapshot remains
-// the full-copy API for persistence/hydration). Return order is FIXED:
-// totals first, today second — both are StatValues, so a swap compiles;
-// callers must not swap. today is zero when now's day has no bucket. now
-// should use the same location convention as bucket writes (production:
-// local on both sides).
-func (h *AlbionHandler) TotalsToday(now time.Time) (totals, today StatValues) {
-	return h.stats.totalsAndToday(now)
+// CurrentStats is what a frontend shows, taken at a single moment: a gain is
+// in all three values or in none.
+type CurrentStats struct {
+	// Session is what was gained since launch, across every server region
+	// visited. It is never persisted, and restoring or resetting persisted
+	// state does not change it.
+	Session StatValues
+	// Today is the current day's bucket, zero when the day has none.
+	Today StatValues
+	// Total is the cumulative long-term total.
+	Total StatValues
+}
+
+// CurrentStats returns the stats to display. TotalSnapshot remains the
+// full-copy API for persistence. now should use the same location convention
+// as bucket writes (production: local on both sides).
+func (h *AlbionHandler) CurrentStats(now time.Time) CurrentStats {
+	return h.stats.current(now)
 }
 
 // readTotalStats is the single source of truth for reading the seven

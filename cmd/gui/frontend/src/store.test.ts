@@ -41,6 +41,7 @@ describe("store", () => {
         island_name: "",
         has_dungeon_info: false,
       },
+      session: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
       totals: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
       today: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
       parser: {

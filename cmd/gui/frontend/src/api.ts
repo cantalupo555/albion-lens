@@ -67,6 +67,7 @@ export interface Snapshot {
   discovery: boolean;
   server: ServerDTO;
   zone: ZoneDTO;
+  session: StatValues;
   totals: StatValues;
   today: StatValues;
   parser: ParserDTO;
