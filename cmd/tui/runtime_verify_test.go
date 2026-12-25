@@ -16,11 +16,23 @@ import (
 // TestEventToBucketToPanel is an integration check that the full runtime
 // path works end to end: a game event populates today's daily bucket, and the
 // stats panel (filled as the TUI does) renders it as a gain of this session,
-// of today, and in the saved total. The per-package unit tests cover each
+// of today, and in the saved total, each with its own value. The per-package unit tests cover each
 // layer in isolation; this guards the wiring between them.
 func TestEventToBucketToPanel(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	h.SetLocalPlayer("Hero")
+
+	// Saved before this launch, so the three sections differ.
+	now := time.Now()
+	day := now.Format("2006-01-02")
+	path := filepath.Join(t.TempDir(), "session-stats.json")
+	saved := `{"version":2,"fame":5000,"daily":{"` + day + `":{"fame":300}}}`
+	if err := os.WriteFile(path, []byte(saved), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := h.LoadTotalStats(path); err != nil {
+		t.Fatalf("LoadTotalStats: %v", err)
+	}
 
 	// Feed a fame event (EventUpdateFame, FixPoint): gained 1000.
 	h.OnEvent(0, photon.MapParams{
@@ -30,25 +42,21 @@ func TestEventToBucketToPanel(t *testing.T) {
 	})
 
 	// The fame must land in today's daily bucket.
-	now := time.Now()
-	snap := h.TotalSnapshot()
-	today := snap.Daily[now.Format("2006-01-02")]
-	if today.Fame != 1000 {
-		t.Fatalf("today bucket fame = %d, want 1000", today.Fame)
+	if today := h.TotalSnapshot().Daily[day]; today.Fame != 1300 {
+		t.Fatalf("today bucket fame = %d, want 1300", today.Fame)
 	}
 
 	// Fill the panel as the TUI does, then render.
-	out := components.NewStatsPanel().
+	rest := components.NewStatsPanel().
 		SetStats(h.CurrentStats(now)).
 		SetSize(40, 30).
 		View()
-	for _, want := range []string{"This Session", "today", "total"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("panel view missing %q\n%s", want, out)
+	for _, want := range []string{"This Session", "+1000", "─ today ─", "+1300", "─ total ─", "+6000"} {
+		_, after, found := strings.Cut(rest, want)
+		if !found {
+			t.Fatalf("panel is missing %q, or it is out of order, in\n%s", want, rest)
 		}
-	}
-	if n := strings.Count(out, "+1000"); n != 3 {
-		t.Errorf("panel shows the gain %d times, want it in all three sections\n%s", n, out)
+		rest = after
 	}
 }
 

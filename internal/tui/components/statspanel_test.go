@@ -162,13 +162,13 @@ func TestStatsPanelResetRestartsOnlyTheSession(t *testing.T) {
 
 // TestStatsPanelFitsItsSize verifies the panel has the requested width, that
 // rows give way on small terminals instead of pushing the rest of the screen
-// out, that every row with room is shown, and that no section is left as a bare
-// divider.
+// out, that every row with room is shown and none after the first without it,
+// and that no section is left as a bare divider.
 func TestStatsPanelFitsItsSize(t *testing.T) {
 	big := stats{Fame: 1234567, Silver: 1234567, Respec: 1234567, Kills: 12, Deaths: 12, Loot: 1234}
 	all := current{Session: big, Today: big, Total: big}
-	// The widest row, "Loot     1234 items", just fits in 23 and wraps in 20.
-	for _, width := range []int{20, 23, 30, 40} {
+	all.Session.RespecSilver = 1234567 // the only row that wraps at 23 and 30
+	for _, width := range []int{20, 21, 22, 23, 30, 40} {
 		full := panelRows(NewStatsPanel().SetSize(width, 60).SetStats(all))
 		for height := 5; height < 45; height++ { // 5 is the least the layout gives
 			s := NewStatsPanel().SetSize(width, height).SetStats(all)
@@ -178,22 +178,36 @@ func TestStatsPanelFitsItsSize(t *testing.T) {
 			if got := lipgloss.Width(s.View()); got != width {
 				t.Errorf("%dx%d panel is %d columns wide:\n%s", width, height, got, s.View())
 			}
-			if got := panelRows(s); len(got) < 2 || got[0] != "This Session" || !strings.HasPrefix(got[1], "Fame") {
-				t.Errorf("%dx%d panel rows = %q, want at least the fame", width, height, got)
-			}
-			if width < 23 {
-				continue // a wrapped row is kept or dropped whole
-			}
-			// Two rows of border, and a blank one under the title.
-			want := full[:min(height-3, len(full))]
-			if strings.HasPrefix(want[len(want)-1], "─") {
-				want = want[:len(want)-1]
-			}
-			if got := panelRows(s); !slices.Equal(got, want) {
+			if got, want := panelRows(s), rowsThatFit(full, height); !slices.Equal(got, want) {
 				t.Errorf("%dx%d panel rows = %q, want %q", width, height, got, want)
 			}
 		}
 	}
+}
+
+// rowsThatFit returns the first lines of full that a panel of this height has
+// room for. A wrapped row stays whole, and a divider goes with the row under it.
+func rowsThatFit(full []string, height int) []string {
+	room := height - 2 // the border
+	// A row starts with its name, and what wraps from it never does.
+	startsRow := func(line string) bool {
+		return strings.HasPrefix(line, "─") || line[0] >= 'A' && line[0] <= 'Z'
+	}
+	kept := 1 // the title
+	for end := 2; end <= len(full); end++ {
+		if end < len(full) && !startsRow(full[end]) || strings.HasPrefix(full[end-1], "─") {
+			continue
+		}
+		lines := end + 1 // with the blank line under the title
+		if kept == 1 && lines > room {
+			lines = end // which gives way to the first row
+		}
+		if lines > room {
+			break
+		}
+		kept = end
+	}
+	return full[:kept]
 }
 
 func TestFormatAbbreviatedPreservesSign(t *testing.T) {
