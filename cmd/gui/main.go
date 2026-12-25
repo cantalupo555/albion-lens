@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/cantalupo555/albion-lens/internal/console"
@@ -82,8 +83,11 @@ func shouldExport(discover bool) bool {
 // appOptions configures the desktop application around svc.
 func appOptions(svc *gui.Service) application.Options {
 	return application.Options{
-		Name:  "Albion Lens",
-		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
+		Name: title,
+		// The default starts too late: a request during startup would end the
+		// program without saving. runApp handles them all.
+		DisableDefaultSignalHandler: true,
+		Linux:                       application.LinuxOptions{ApplicationID: linuxAppID},
 		Services: []application.Service{
 			application.NewService(svc),
 		},
@@ -93,18 +97,39 @@ func appOptions(svc *gui.Service) application.Options {
 	}
 }
 
-// terminal is what the program needs from package console, so that tests can
-// see it being used.
+// title names the app in its window and dialogs.
+const title = "Albion Lens"
+
+// terminal is what the program needs from package console.
 type terminal struct {
 	attach    func()
 	onClose   func(quit func())
 	showError func(title, message string)
 }
 
-// parseFlags joins the terminal first, since a wrong flag is reported there.
+// term is replaced in tests, to see main using it.
+var term = terminal{attach: console.Attach, onClose: console.OnClose, showError: console.ShowError}
+
+// parseFlags joins the terminal first, since a wrong flag is reported there, or
+// in a dialog without one.
 func parseFlags(term terminal, flags *flag.FlagSet, args []string) error {
 	term.attach()
-	return flags.Parse(args)
+	var message strings.Builder
+	flags.Init(flags.Name(), flag.ContinueOnError) // exiting would skip the dialog
+	flags.SetOutput(&message)
+	defer flags.SetOutput(nil)
+	err := flags.Parse(args)
+	if err != nil {
+		fmt.Fprint(os.Stderr, message.String())
+		term.showError(title, message.String())
+	}
+	return err
+}
+
+// quitWhenRunning returns a function that closes app. Quit does nothing before
+// Run, so a request made earlier is queued until then.
+func quitWhenRunning(app *application.App) func() {
+	return func() { application.InvokeAsync(app.Quit) }
 }
 
 // appSteps are the parts of a run, in the order they happen.
@@ -114,39 +139,43 @@ type appSteps struct {
 	finish func() error // saves the data, also when run failed
 }
 
-// runApp goes through steps with Ctrl+C handled from the start. Quitting does
-// nothing before the app runs, so queue holds a request made earlier. Errors
-// are shown last: a dialog waits for a click, and data must be saved by then.
-func runApp(term terminal, queue func(func()), quit func(), steps appSteps) error {
-	term.onClose(func() { queue(quit) })
+// runApp goes through steps with Ctrl+C handled from the start. Errors are shown
+// last: a dialog waits for a click, and data must be saved by then.
+func runApp(term terminal, quit func(), steps appSteps) error {
+	term.onClose(quit)
 	if err := steps.start(); err != nil {
-		term.showError("Albion Lens", "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
+		term.showError(title, "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
 		return fmt.Errorf("start capture session: %w", err)
 	}
 	runErr, finishErr := steps.run(), steps.finish()
 	if runErr != nil {
-		term.showError("Albion Lens", "The window could not open.\n\n"+runErr.Error())
+		term.showError(title, "The window could not open.\n\n"+runErr.Error())
 		runErr = fmt.Errorf("run gui: %w", runErr)
 	}
 	if finishErr != nil {
-		term.showError("Albion Lens", "Could not save the discovered events.\n\n"+finishErr.Error())
+		term.showError(title, "Could not save the discovered events.\n\n"+finishErr.Error())
 		finishErr = fmt.Errorf("save discovered events: %w", finishErr)
 	}
 	return errors.Join(runErr, finishErr)
 }
 
 func main() {
-	term := terminal{attach: console.Attach, onClose: console.OnClose, showError: console.ShowError}
 	listFlag := flag.Bool("list", false, "list capture devices and exit")
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
 	debugFlag := flag.Bool("debug", false, "enable handler debug output")
 	discoverFlag := flag.Bool("discover", false, "dump discovered events to output/ on exit")
 	itemsFlag := flag.String("items", "", "path to item database directory")
-	_ = parseFlags(term, flag.CommandLine, os.Args[1:]) // exits on an error
+	switch err := parseFlags(term, flag.CommandLine, os.Args[1:]); {
+	case errors.Is(err, flag.ErrHelp):
+		return
+	case err != nil:
+		os.Exit(2)
+	}
 
 	if *listFlag {
 		if err := capture.PrintDevices(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			term.showError(title, "Could not list the capture devices. Check that Npcap is installed.\n\n"+err.Error())
 			os.Exit(1)
 		}
 		return
@@ -170,7 +199,7 @@ func main() {
 	app := application.New(appOptions(svc))
 	emitter.wire(app)
 
-	err := runApp(term, application.InvokeAsync, app.Quit, appSteps{
+	err := runApp(term, quitWhenRunning(app), appSteps{
 		start: func() error {
 			err := svc.Start()
 			if err != nil {
@@ -183,7 +212,7 @@ func main() {
 		},
 		run: func() error {
 			app.Window.NewWithOptions(application.WebviewWindowOptions{
-				Title:  "Albion Lens",
+				Title:  title,
 				Width:  1280,
 				Height: 800,
 			})

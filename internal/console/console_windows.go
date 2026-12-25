@@ -23,7 +23,7 @@ var (
 // messageBox is replaced in tests, where a dialog would wait for a click.
 var messageBox = windows.MessageBox
 
-// attached is false when nobody can see what the program prints.
+// attached is true when the program prints on the console of its parent.
 var attached bool
 
 // Attach joins the console of the parent process, if it has one, and sends
@@ -61,6 +61,7 @@ func output(f *os.File) *os.File {
 // runtime, so os/signal no longer reports these and the program would just end.
 func OnClose(quit func()) {
 	if !attached {
+		quitOnSignal(quit) // a console of its own, as in a local build
 		return
 	}
 	if ok, _, err := setConsoleCtrlHandler.Call(closeHandler(quit), 1); ok == 0 {
@@ -82,9 +83,11 @@ func closeHandler(quit func()) uintptr {
 	})
 }
 
-// ShowError shows message in a dialog when there is no console to print it on.
+// ShowError shows message in a dialog when nobody could read it in the output.
+// A script that reads the output must not wait for a click.
 func ShowError(title, message string) {
-	if attached {
+	kind, _ := windows.GetFileType(windows.Handle(os.Stderr.Fd()))
+	if attached || kind == windows.FILE_TYPE_DISK || kind == windows.FILE_TYPE_PIPE {
 		return
 	}
 	text, err := windows.UTF16PtrFromString(message)

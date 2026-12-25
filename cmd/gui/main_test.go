@@ -3,11 +3,14 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -215,6 +218,9 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	if len(opts.Services) != 1 || opts.Services[0].Instance() != any(svc) {
 		t.Errorf("services = %v, want only the GUI service", opts.Services)
 	}
+	if !opts.DisableDefaultSignalHandler {
+		t.Error("two signal handlers would quit the app twice")
+	}
 	if opts.Assets.Handler == nil {
 		t.Fatal("no handler serves the frontend files")
 	}
@@ -379,11 +385,18 @@ func TestParseFlagsJoinsTheTerminalFirst(t *testing.T) {
 	}
 	defer attached.Close()
 	flags := flag.NewFlagSet("test", flag.ContinueOnError)
-	if err := parseFlags(terminal{attach: func() { os.Stderr = attached }}, flags, []string{"-wrong"}); err == nil {
+	dialog := ""
+	term := terminal{
+		attach:    func() { os.Stderr = attached },
+		showError: func(_, message string) { dialog = message },
+	}
+	if err := parseFlags(term, flags, []string{"-wrong"}); err == nil {
 		t.Error("a wrong flag was accepted")
 	}
 	if got, err := os.ReadFile(attached.Name()); err != nil || !strings.Contains(string(got), "-wrong") {
 		t.Errorf("the terminal shows %q, %v", got, err)
+	} else if dialog != string(got) {
+		t.Errorf("the dialog shows %q, want %q", dialog, got)
 	}
 }
 
@@ -417,7 +430,7 @@ func TestRunApp(t *testing.T) {
 					step("show: " + summary)
 				},
 			}
-			err := runApp(term, nil, nil, appSteps{
+			err := runApp(term, nil, appSteps{
 				start:  func() error { step("start"); return tc.startErr },
 				run:    func() error { step("run"); return tc.runErr },
 				finish: func() error { step("finish"); return tc.finishErr },
@@ -437,33 +450,63 @@ func TestRunApp(t *testing.T) {
 	}
 }
 
-// TestRunAppQueuesAnEarlyQuit verifies Ctrl+C while the capture starts is kept
-// for when the app runs, instead of quitting too early to have an effect.
-func TestRunAppQueuesAnEarlyQuit(t *testing.T) {
-	var pressCtrlC func()
-	var queued []func()
-	quits := 0
-	err := runApp(
-		terminal{onClose: func(quit func()) { pressCtrlC = quit }},
-		func(fn func()) { queued = append(queued, fn) },
-		func() { quits++ },
-		appSteps{
-			start: func() error {
-				pressCtrlC()
-				if quits != 0 {
-					t.Error("quit before the app ran")
+// mainArgs makes TestMainAsProgram run main with these arguments.
+const mainArgs = "ALBION_GUI_TEST_ARGS"
+
+// TestMainAsProgram is not a test: TestMainUsesTheTerminal runs it on its own.
+func TestMainAsProgram(t *testing.T) {
+	args, ok := os.LookupEnv(mainArgs)
+	if !ok {
+		t.Skip("run by TestMainUsesTheTerminal")
+	}
+	term = terminal{
+		attach: func() { fmt.Println("attach") },
+		onClose: func(quit func()) {
+			quit()
+			// Wails keeps here what waits for Run.
+			waiting := reflect.ValueOf(application.Get()).Elem().FieldByName("earlyDispatch")
+			fmt.Println("quit requests waiting:", waiting.Len())
+		},
+		showError: func(_, message string) {
+			summary, _, _ := strings.Cut(message, "\n")
+			fmt.Println("dialog:", summary)
+		},
+	}
+	os.Args = append(os.Args[:1], strings.Fields(args)...)
+	main()
+}
+
+// TestMainUsesTheTerminal verifies main joins the terminal, reports errors in a
+// dialog too, and keeps a quit request made while the capture starts.
+func TestMainUsesTheTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		args string
+		exit int
+		want []string
+	}{
+		{"-wrong", 2, []string{"attach", "dialog: flag provided but not defined: -wrong"}},
+		{"-help", 0, []string{"attach", "dialog: Usage of "}},
+		{"-device albion-lens-no-such-device", 1, []string{
+			"attach", "quit requests waiting: 1", "dialog: Could not start the capture.",
+		}},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainAsProgram$")
+			cmd.Env = append(os.Environ(), mainArgs+"="+tc.args)
+			out, _ := cmd.CombinedOutput()
+			if got := cmd.ProcessState.ExitCode(); got != tc.exit {
+				t.Errorf("exit = %d, want %d", got, tc.exit)
+			}
+			rest := string(out)
+			for _, want := range tc.want {
+				_, after, found := strings.Cut(rest, want)
+				if !found {
+					t.Fatalf("missing %q, in this order, in:\n%s", want, out)
 				}
-				return nil
-			},
-			run: func() error {
-				for _, fn := range queued {
-					fn()
-				}
-				return nil
-			},
-			finish: func() error { return nil },
+				rest = after
+			}
 		})
-	if err != nil || quits != 1 {
-		t.Errorf("quits = %d, err = %v, want one quit", quits, err)
 	}
 }

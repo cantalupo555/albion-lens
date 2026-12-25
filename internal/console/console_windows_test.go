@@ -153,6 +153,29 @@ func TestShowErrorOnlyWithoutTerminal(t *testing.T) {
 		shown = append(shown, windows.UTF16PtrToString(caption)+": "+windows.UTF16PtrToString(text))
 		return 1, nil
 	}
+	stderr := os.Stderr
+	defer func() { os.Stderr = stderr }()
+	setAttached(t, false)
+	for _, name := range []string{"file", "pipe"} {
+		reader, out, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reader.Close()
+		defer out.Close()
+		if name == "file" {
+			if out, err = os.Create(filepath.Join(t.TempDir(), "err.txt")); err != nil {
+				t.Fatal(err)
+			}
+			defer out.Close()
+		}
+		os.Stderr = out
+		ShowError("Albion Lens", "to a "+name)
+	}
+	if len(shown) != 0 {
+		t.Errorf("a dialog blocked the reader of the output: %q", shown)
+	}
+	os.Stderr = nil // as from the Explorer
 	setAttached(t, true)
 	ShowError("Albion Lens", "in a terminal")
 	if len(shown) != 0 {

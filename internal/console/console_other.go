@@ -5,8 +5,8 @@ package console
 // Attach does nothing: only Windows separates desktop and terminal programs.
 func Attach() {}
 
-// OnClose does nothing: os/signal reports these requests here.
-func OnClose(quit func()) {}
+// OnClose calls quit when Ctrl+C is pressed or the program is asked to end.
+func OnClose(quit func()) { quitOnSignal(quit) }
 
 // ShowError does nothing: the caller also prints the message.
 func ShowError(title, message string) {}
