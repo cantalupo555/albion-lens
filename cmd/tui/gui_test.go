@@ -26,6 +26,38 @@ func TestGUIPathIsNextToExecutable(t *testing.T) {
 	}
 }
 
+// TestInstalledGUIFollowsLinks verifies a link to the program leads to the GUI
+// beside the real file, named as this system names executables.
+func TestInstalledGUIFollowsLinks(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "albion-lens")
+	if err := os.WriteFile(program, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "albion-lens-gui")
+	if runtime.GOOS == "windows" {
+		want += ".exe"
+	}
+	paths := []string{program}
+	link := filepath.Join(t.TempDir(), "lens")
+	if err := os.Symlink(program, link); err == nil {
+		paths = append(paths, link)
+	} else if runtime.GOOS != "windows" { // there it needs a privilege
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if got, err := installedGUI(path); err != nil || got != want {
+			t.Errorf("installedGUI(%q) = %q, %v, want %q", path, got, err, want)
+		}
+	}
+	if got, err := installedGUI(filepath.Join(dir, "missing")); err == nil {
+		t.Errorf("installedGUI of a missing program = %q, want an error", got)
+	}
+}
+
 func TestGUIArgsForwardsOnlySetFlags(t *testing.T) {
 	fs := flag.NewFlagSet("albion-lens", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -183,6 +215,14 @@ echo ready; while :; do sleep 0.05; done`)
 // -gui must start the GUI next to the real file with the other flags and
 // report its status, and any other run must not start it.
 func TestGUIFlagLaunchesInstalledGUI(t *testing.T) {
+	// The program is built outside the test binary, so go test would reuse an
+	// old result after a change to main; opening the folder makes it look.
+	src, err := os.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Close()
+
 	gui := writeFakeGUI(t, `echo "out $*"; echo "err" >&2; exit 3`)
 	program := filepath.Join(filepath.Dir(gui), "albion-lens")
 	if out, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {

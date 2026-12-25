@@ -48,18 +48,31 @@ func guiArgs(fs *flag.FlagSet) []string {
 // them here would stop the TUI from starting on machines without them.
 func launchGUI(args []string, stdout, stderr io.Writer) int {
 	self, err := os.Executable()
+	var path string
 	if err == nil {
-		self, err = filepath.EvalSymlinks(self)
+		path, err = installedGUI(self)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "Error locating the GUI: %v\n", err)
 		return 1
 	}
-	return runGUI(guiPath(self, runtime.GOOS), args, stdout, stderr)
+	return runGUI(path, args, stdout, stderr)
+}
+
+// installedGUI returns the GUI path for the executable at self. A link to the
+// program, such as one in a personal bin folder, has no GUI beside it, so the
+// real file decides. Only some systems resolve the link in os.Executable.
+func installedGUI(self string) (string, error) {
+	real, err := filepath.EvalSymlinks(self)
+	if err != nil {
+		return "", err
+	}
+	return guiPath(real, runtime.GOOS), nil
 }
 
 // runGUI runs the GUI executable at path. On an interrupt or a termination
-// request it stays alive until the GUI has saved its data and exited.
+// request it stays alive until the GUI has saved its data and exited. Windows
+// has no termination request to pass on.
 func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
