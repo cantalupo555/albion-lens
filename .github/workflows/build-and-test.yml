@@ -189,6 +189,19 @@ jobs:
           done
           rpm -qp --scripts "$rpm" | grep -Fq 'setcap cap_net_raw+ep "$bin"' || { echo "rpm missing setcap grant" >&2; exit 1; }
 
+      # The libraries the GUI needs have a different name on each distribution,
+      # and an upgrade from the old GUI package depends on the replacement.
+      - name: Verify package relations
+        env:
+          APP_VERSION: ${{ env.SMOKE_VERSION }}
+          GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
+        run: |
+          nfpm package -p archlinux -f packaging/nfpm/albion-lens.yaml -t smoke.pkg.tar.zst
+          bash packaging/nfpm/check-relations.sh \
+            albion-lens_${{ env.SMOKE_VERSION }}-1_${{ matrix.arch }}.deb \
+            albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm \
+            smoke.pkg.tar.zst
+
       - name: Test packaging scripts
         run: |
           bash packaging/nfpm/scripts/postinstall.test.sh

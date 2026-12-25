@@ -64,8 +64,13 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	intercepted := []os.Signal{os.Interrupt}
+	if runtime.GOOS != "windows" {
+		// Windows cannot pass this one on, so there it keeps its default.
+		intercepted = append(intercepted, syscall.SIGTERM)
+	}
+	signals := make(chan os.Signal, len(intercepted))
+	signal.Notify(signals, intercepted...)
 	defer signal.Stop(signals)
 
 	if err := cmd.Start(); err != nil {
@@ -91,14 +96,15 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 				_ = cmd.Process.Signal(sig)
 			}
 		case err := <-done:
-			return guiExitStatus(err, stderr)
+			return guiExitStatus(err, runtime.GOOS, stderr)
 		}
 	}
 }
 
 // guiExitStatus maps the result of the GUI process to an exit status,
-// explaining a missing library, which the loader reports only by file name.
-func guiExitStatus(err error, stderr io.Writer) int {
+// explaining a missing library, which the Linux loader reports only by file
+// name.
+func guiExitStatus(err error, goos string, stderr io.Writer) int {
 	if err == nil {
 		return 0
 	}
@@ -107,7 +113,7 @@ func guiExitStatus(err error, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "The GUI stopped unexpectedly: %v\n", err)
 		return 1
 	}
-	if exit.ExitCode() == loaderFailure {
+	if goos == "linux" && exit.ExitCode() == loaderFailure {
 		fmt.Fprintln(stderr, "The GUI needs GTK 4 and WebKitGTK 6.0. Install them with:")
 		fmt.Fprintln(stderr, "  Debian/Ubuntu: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4")
 		fmt.Fprintln(stderr, "  Fedora:        sudo dnf install gtk4 webkitgtk6.0")

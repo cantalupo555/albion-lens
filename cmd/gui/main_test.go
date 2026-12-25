@@ -203,6 +203,19 @@ func backendField[T any](svc *backend.Service, name string) T {
 	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().Interface().(T)
 }
 
+// TestAppOptionsServeTheFrontend verifies the application gets the service the
+// frontend calls and the handler that serves its files.
+func TestAppOptionsServeTheFrontend(t *testing.T) {
+	svc := gui.NewService(gui.ServiceOptions{})
+	opts := appOptions(svc)
+	if len(opts.Services) != 1 || opts.Services[0].Instance() != any(svc) {
+		t.Errorf("services = %v, want only the GUI service", opts.Services)
+	}
+	if opts.Assets.Handler == nil {
+		t.Error("no handler serves the frontend files")
+	}
+}
+
 // TestLinuxPackageMatchesAppID verifies the package installs the launcher and
 // icon under the id the window reports. Desktops pair a window with its
 // launcher by that id, so a mismatch shows a generic taskbar icon.

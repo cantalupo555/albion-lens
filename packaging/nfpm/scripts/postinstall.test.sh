@@ -41,6 +41,14 @@ run() {
     [ "$(cat "$DIR/setcap.calls")" = "$GRANTS" ] || fail "grants were: $(cat "$DIR/setcap.calls")"
     grep -q setcap-marker "$DIR/stderr" || fail "setcap stderr was hidden"
   fi
+  if [ "$2" != absent ]; then
+    ! grep -q "setcap not found" "$DIR/stderr" || fail "setcap reported missing but it was there"
+  fi
+  if [ "$2" != 1 ]; then
+    ! grep -q "failed to grant" "$DIR/stderr" || fail "grant reported as failed but it did not run or worked"
+  fi
+  # Only the tools themselves know the stub path; the checks must not print it.
+  ! grep -Fq "$DIR" "$DIR/stderr" || fail "a tool path leaked into the messages"
   if [ "$2" = 1 ]; then
     for bin in $BINARIES; do
       grep -Fq "Warning: failed to grant cap_net_raw+ep on $bin; capture will require sudo (fix: sudo setcap cap_net_raw+ep $bin)." "$DIR/stderr" || fail "no grant-failure warning for $bin"

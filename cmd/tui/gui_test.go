@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -65,34 +67,74 @@ func writeFakeGUI(t *testing.T, body string) string {
 	return path
 }
 
-func TestRunGUIForwardsArgsAndExitStatus(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	path := writeFakeGUI(t, `printf '%s|' "$@"; exit 3`)
-	if code := runGUI(path, []string{"-debug=true", "-items=my dir"}, &stdout, &stderr); code != 3 {
-		t.Errorf("exit status = %d, want 3", code)
+// TestRunGUIReportsOtherStartErrors verifies a GUI that is there but cannot
+// start is not reported as missing.
+func TestRunGUIReportsOtherStartErrors(t *testing.T) {
+	path := writeFakeGUI(t, "exit 0")
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if got := stdout.String(); got != "-debug=true|-items=my dir|" {
-		t.Errorf("GUI received %q", got)
-	}
-	if stderr.Len() != 0 {
-		t.Errorf("stderr = %q, want nothing added", stderr.String())
-	}
-}
-
-func TestRunGUIExplainsMissingLibraries(t *testing.T) {
 	var stderr bytes.Buffer
-	if code := runGUI(writeFakeGUI(t, "exit 127"), nil, io.Discard, &stderr); code != 127 {
-		t.Errorf("exit status = %d, want 127", code)
+	if code := runGUI(path, nil, io.Discard, &stderr); code != 1 {
+		t.Errorf("exit status = %d, want 1", code)
 	}
-	if !strings.Contains(stderr.String(), "libwebkitgtk-6.0-4") {
-		t.Errorf("stderr = %q, want the packages to install", stderr.String())
+	if got := stderr.String(); !strings.HasPrefix(got, "Error starting the GUI: ") || strings.Contains(got, "not installed") {
+		t.Errorf("stderr = %q, want a start error", got)
 	}
 }
 
-// TestRunGUIWaitsForGUIOnTermination verifies a termination request reaches
-// the GUI and that its own shutdown decides the exit status.
-func TestRunGUIWaitsForGUIOnTermination(t *testing.T) {
-	path := writeFakeGUI(t, `trap 'echo saved; exit 5' TERM; echo ready; while :; do sleep 0.05; done`)
+func TestRunGUIExitStatus(t *testing.T) {
+	for _, tt := range []struct {
+		name, script, stderr string
+		code                 int
+	}{
+		{"clean exit", "exit 0", "", 0},
+		{"own failure", "exit 3", "", 3},
+		{"killed", "kill -9 $$", "The GUI stopped unexpectedly: signal: killed\n", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			if code := runGUI(writeFakeGUI(t, tt.script), nil, io.Discard, &stderr); code != tt.code {
+				t.Errorf("exit status = %d, want %d", code, tt.code)
+			}
+			if stderr.String() != tt.stderr {
+				t.Errorf("stderr = %q, want %q", stderr.String(), tt.stderr)
+			}
+		})
+	}
+}
+
+func TestGUIExitStatusReportsWaitErrors(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := guiExitStatus(errors.New("broken pipe"), "linux", &stderr); code != 1 {
+		t.Errorf("exit status = %d, want 1", code)
+	}
+	if got := stderr.String(); got != "The GUI stopped unexpectedly: broken pipe\n" {
+		t.Errorf("stderr = %q", got)
+	}
+}
+
+// TestGUIExitStatusExplainsMissingLibraries verifies the packages to install
+// are named only on Linux, where status 127 comes from the loader.
+func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
+	err := exec.Command(writeFakeGUI(t, "exit 127")).Run()
+	for goos, explained := range map[string]bool{"linux": true, "darwin": false, "windows": false} {
+		var stderr bytes.Buffer
+		if code := guiExitStatus(err, goos, &stderr); code != 127 {
+			t.Errorf("%s: exit status = %d, want 127", goos, code)
+		}
+		if got := strings.Contains(stderr.String(), "libwebkitgtk-6.0-4"); got != explained {
+			t.Errorf("%s: stderr = %q, explained = %v, want %v", goos, stderr.String(), got, explained)
+		}
+	}
+}
+
+// TestRunGUIWaitsForGUIOnSignals verifies that Ctrl+C neither ends the wait nor
+// reaches the GUI a second time (the terminal sends it to both), and that a
+// termination request does reach it and lets it finish.
+func TestRunGUIWaitsForGUIOnSignals(t *testing.T) {
+	path := writeFakeGUI(t, `trap 'echo interrupted' INT; trap 'echo saved; exit 5' TERM
+echo ready; while :; do sleep 0.05; done`)
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +155,14 @@ func TestRunGUIWaitsForGUIOnTermination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := self.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-code:
+		t.Fatalf("an interrupt ended the wait with status %d", got)
+	case <-time.After(300 * time.Millisecond): // several turns of the script's loop
+	}
 	if err := self.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +175,48 @@ func TestRunGUIWaitsForGUIOnTermination(t *testing.T) {
 		t.Fatal("GUI did not receive the termination request")
 	}
 	if rest, _ := io.ReadAll(r); string(rest) != "saved\n" {
-		t.Errorf("output after the signal = %q, want the GUI to finish saving", rest)
+		t.Errorf("output after the signals = %q, want only the GUI saving", rest)
+	}
+}
+
+// TestGUIFlagLaunchesInstalledGUI runs the built program through a symlink:
+// -gui must start the GUI next to the real file with the other flags and
+// report its status, and any other run must not start it.
+func TestGUIFlagLaunchesInstalledGUI(t *testing.T) {
+	gui := writeFakeGUI(t, `echo "out $*"; echo "err" >&2; exit 3`)
+	program := filepath.Join(filepath.Dir(gui), "albion-lens")
+	if out, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	link := filepath.Join(t.TempDir(), "lens")
+	if err := os.Symlink(program, link); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (stdout, stderr string, code int) {
+		var out, errOut bytes.Buffer
+		cmd := exec.Command(link, args...)
+		cmd.Stdout, cmd.Stderr = &out, &errOut
+		// The exit status is checked instead of the error.
+		_ = cmd.Run()
+		return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
+	}
+
+	stdout, stderr, code := run("-gui", "-debug", "-device", "eth0")
+	if stdout != "out -debug=true -device=eth0\n" || stderr != "err\n" || code != 3 {
+		t.Errorf("-gui: stdout %q, stderr %q, status %d", stdout, stderr, code)
+	}
+	if stdout, _, _ := run("-list"); strings.Contains(stdout, "out ") {
+		t.Errorf("-list started the GUI: %q", stdout)
+	}
+}
+
+func TestRunGUIForwardsArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	path := writeFakeGUI(t, `printf '%s|' "$@"`)
+	if code := runGUI(path, []string{"-debug=true", "-items=my dir"}, &stdout, &stderr); code != 0 {
+		t.Errorf("exit status = %d, want 0", code)
+	}
+	if got := stdout.String(); got != "-debug=true|-items=my dir|" {
+		t.Errorf("GUI received %q", got)
 	}
 }
