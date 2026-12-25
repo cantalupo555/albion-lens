@@ -33,7 +33,7 @@ contents:
     dst: /usr/share/doc/albion-lens/README.md
     file_info:
       mode: 0644
-# Development builds shipped the GUI as a separate package.
+# Version 0.8.0 shipped the GUI as a separate package.
 replaces:
   - albion-lens-gui
 conflicts:
@@ -42,6 +42,8 @@ depends:
   - libcap2-bin
 # Only the GUI needs these. apt and dnf install them by default, and the
 # terminal UI still installs and runs where they are unavailable or declined.
+# WebKitGTK 6.0 is libwebkitgtk-6.0-4 on every supported Debian and Ubuntu, 24.04
+# included, and webkitgtk6.0 on Fedora. Only 4.1 and older are "webkit2gtk".
 recommends:
   - libgtk-4-1
   - libwebkitgtk-6.0-4

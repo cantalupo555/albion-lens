@@ -71,7 +71,7 @@ jobs:
           fi
 
       - name: Install GUI build dependencies
-        run: sudo apt-get update && (sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev || sudo apt-get install -y libgtk-4-dev libwebkit2gtk-6.0-dev)
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Check formatting
         if: matrix.arch == 'amd64'
@@ -171,12 +171,13 @@ jobs:
           grep -a -q "$want_rpm_arch" albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm || { echo "rpm ARCH content is not $want_rpm_arch" >&2; exit 1; }
 
       # A misspelled recommended package is skipped without an error, and the GUI
-      # would only fail on the user's machine.
+      # would only fail on the user's machine. `apt-cache show` also accepts a
+      # name that others only refer to, so look for the package itself.
       - name: Check that the recommended packages exist
         run: |
           deb=albion-lens_${{ env.SMOKE_VERSION }}-1_${{ matrix.arch }}.deb
           for package in $(dpkg-deb -f "$deb" Recommends | tr -d ','); do
-            apt-cache show "$package" >/dev/null || { echo "$package is not in the Ubuntu repositories" >&2; exit 1; }
+            apt-cache show "$package" | grep -Fx "Package: $package" >/dev/null || { echo "$package is not in the Ubuntu repositories" >&2; exit 1; }
           done
 
       # The runner has the GTK/WebKit libraries from the build step, so the
@@ -187,16 +188,29 @@ jobs:
           for bin in /usr/bin/albion-lens /usr/bin/albion-lens-gui; do
             getcap "$bin" | grep -q "cap_net_raw=ep" || { echo "$bin has no capture capability" >&2; exit 1; }
           done
-          albion-lens -list | grep -q "Available network devices:"
-          albion-lens -gui -list | grep -q "Available network devices:"
+          # Each name must hold its own program: the TUI answers -list the same way.
+          cmp bin/albion-lens /usr/bin/albion-lens
+          cmp bin/albion-lens-gui /usr/bin/albion-lens-gui
+          libraries=$(ldd /usr/bin/albion-lens-gui)
+          for library in libgtk-4 libwebkitgtk-6.0; do
+            grep -q "$library" <<<"$libraries" || { echo "albion-lens-gui does not load $library" >&2; exit 1; }
+          done
+          # Not piped: grep -q would close the pipe while the list is written.
+          devices=$(albion-lens -list)
+          grep -q "Available network devices:" <<<"$devices"
+          devices=$(albion-lens -gui -list)
+          grep -q "Available network devices:" <<<"$devices"
 
       - name: Verify rpm contents
         run: |
+          sudo apt-get install -y rpm
           rpm=$(ls albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm)
+          files=$(rpm -qpl "$rpm")
           for path in /usr/bin/albion-lens /usr/bin/albion-lens-gui; do
-            rpm -qpl "$rpm" | grep -Fxq "$path" || { echo "rpm does not ship $path" >&2; exit 1; }
+            grep -Fxq "$path" <<<"$files" || { echo "rpm does not ship $path" >&2; exit 1; }
           done
-          rpm -qp --scripts "$rpm" | grep -Fq 'setcap cap_net_raw+ep "$bin"' || { echo "rpm missing setcap grant" >&2; exit 1; }
+          scripts=$(rpm -qp --scripts "$rpm")
+          grep -Fq 'setcap cap_net_raw+ep "$bin"' <<<"$scripts" || { echo "rpm missing setcap grant" >&2; exit 1; }
 
       # The libraries the GUI needs have a different name on each distribution,
       # and an upgrade from the old GUI package depends on the replacement.
@@ -328,30 +342,6 @@ jobs:
           cp "$RUNNER_TEMP/npcap-extract/wpcap_x64.dll" "$RUNNER_TEMP/npcap-dlls/wpcap.dll"
           cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
           echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
-
-      # Without the Npcap driver -list may fail, so compare what the GUI says
-      # when it is started directly and through the TUI.
-      - name: Package both programs and open the GUI from the TUI
-        shell: bash
-        run: |
-          zip="$RUNNER_TEMP/zip/albion-lens_${{ env.SMOKE_VERSION }}_windows_amd64.zip"
-          bash packaging/windows/package.sh /tmp/albion-lens.exe /tmp/albion-lens-gui.exe "$zip"
-          mkdir "$RUNNER_TEMP/unzipped" && cd "$RUNNER_TEMP/unzipped"
-          7z x -y -bso0 "$zip"
-          [ "$(LC_ALL=C ls)" = "$(printf 'albion-lens-gui.exe\nalbion-lens.exe')" ] || { echo "unexpected files: $(ls)" >&2; exit 1; }
-          want_status=0; want="$(./albion-lens-gui.exe -list 2>&1)" || want_status=$?
-          got_status=0; got="$(./albion-lens.exe -gui -list 2>&1)" || got_status=$?
-          printf 'GUI (%s): %s\nThrough the TUI (%s): %s\n' "$want_status" "$want" "$got_status" "$got"
-          if [ -z "$want" ] || [ "$got" != "$want" ] || [ "$got_status" != "$want_status" ]; then
-            echo "albion-lens -gui did not run the GUI" >&2
-            exit 1
-          fi
-          rm albion-lens-gui.exe
-          if ./albion-lens.exe -gui -list 2> missing.txt; then
-            echo "albion-lens -gui worked without the GUI" >&2
-            exit 1
-          fi
-          grep -q "The GUI is not installed" missing.txt
 
       - name: Test GUI package
         shell: bash

@@ -119,7 +119,7 @@ Run the one-time `access_bpf` setup shipped in `packaging/macos/` (or grant it m
 
 ## GUI (desktop)
 
-The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev` (or `libwebkit2gtk-6.0-dev` on Ubuntu 24.04, which CI falls back to)), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
+The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
 
 ```bash
 pnpm --dir cmd/gui/frontend install --frozen-lockfile
@@ -157,8 +157,6 @@ goversioninfo -manifest=$manifestPath -o cmd/gui/resource.syso $jsonPath
 New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w" -o bin/albion-lens-gui.exe ./cmd/gui
 ```
-
-`packaging/windows/package.sh <tui-exe> <gui-exe> <output-zip>` puts both programs in the release zip. Run it from Git Bash with 7-Zip on the PATH.
 
 On macOS, assemble the unsigned app bundle and run the one-time `access_bpf` setup shipped in `packaging/macos/` (log out/in or reboot afterwards if capture still fails):
 

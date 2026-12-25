@@ -20,6 +20,9 @@ const guiFlagName = "gui"
 // library is missing.
 const loaderFailure = 127
 
+// startGUI starts the GUI process; tests replace it to act during the start.
+var startGUI = (*exec.Cmd).Start
+
 // guiPaths returns where the GUI may be for the program at self, in order of
 // preference. The first one is where a download puts it.
 func guiPaths(self, goos string) []string {
@@ -97,12 +100,14 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 
+	// Intercepted before the start, so a signal that arrives during it does not
+	// end this program. The channel keeps one of each until they are read.
 	intercepted := interceptedSignals(runtime.GOOS)
 	signals := make(chan os.Signal, len(intercepted))
 	signal.Notify(signals, intercepted...)
 	defer signal.Stop(signals)
 
-	if err := cmd.Start(); err != nil {
+	if err := startGUI(cmd); err != nil {
 		// Windows looks the path up first and reports ErrNotFound instead.
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
 			fmt.Fprintf(stderr, "The GUI is not installed: %s not found.\n", path)
@@ -118,12 +123,12 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	for {
 		select {
 		case sig := <-signals:
-			// Ctrl+C reaches the whole terminal group, so the GUI already
-			// has it; a second one could cut its shutdown short.
-			if sig != os.Interrupt {
-				// Fails only when the GUI has already exited.
-				_ = cmd.Process.Signal(sig)
-			}
+			// Ctrl+C also reaches the GUI through the terminal, but an
+			// interrupt sent only to this program does not. The GUI starts
+			// closing on the first request and ignores a repeated one.
+			// Fails when the GUI has already exited, and for an interrupt
+			// on Windows, where Ctrl+C always comes from the console.
+			_ = cmd.Process.Signal(sig)
 		case err := <-done:
 			return guiExitStatus(err, runtime.GOOS, stderr)
 		}

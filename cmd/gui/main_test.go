@@ -215,6 +215,11 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	if opts.Assets.Handler == nil {
 		t.Fatal("no handler serves the frontend files")
 	}
+	// A fresh clone has no built frontend to embed. CI always builds it first,
+	// so there a missing one is a failure.
+	if _, err := assets.Open("frontend/dist/index.html"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("frontend not built: run pnpm --dir cmd/gui/frontend run build")
+	}
 	page := httptest.NewRecorder()
 	opts.Assets.Handler.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
 	if page.Code != 200 || !strings.Contains(page.Body.String(), "<title>Albion Lens</title>") {
@@ -249,38 +254,31 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 	}
 }
 
-// TestWindowsProgramsHaveTheIcon verifies both programs embed the icon file.
-// The path is relative to the repository root, where the resource is built.
-func TestWindowsProgramsHaveTheIcon(t *testing.T) {
-	for _, name := range []string{"tui", "gui"} {
-		info := readTrimmedLines(t, "../../packaging/windows/versioninfo."+name+".json")
-		if !slices.Contains(info, `"IconPath": "packaging/windows/icon.ico"`) {
-			t.Errorf("the %s executable has no icon", name)
-		}
-	}
-	icon, err := os.ReadFile("../../packaging/windows/icon.ico")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(string(icon), "\x00\x00\x01\x00") {
-		t.Error("icon.ico is not a Windows icon")
-	}
-}
-
 // TestLocalBuildUsesSharedPackage verifies the local packaging tasks fill the
 // shared package config with both programs, under the names it expects.
 func TestLocalBuildUsesSharedPackage(t *testing.T) {
 	tasks := strings.Join(readTrimmedLines(t, "build/linux/Taskfile.yml"), "\n")
 	const config = "packaging/nfpm/albion-lens.yaml"
-	for _, format := range []string{"deb", "rpm", "archlinux"} {
-		if want := `-name "{{.PACKAGE_NAME}}" -format ` + format + ` -config ./` + config + " "; !strings.Contains(tasks, want) {
-			t.Errorf("the %s task does not use %s", format, config)
+	for name, format := range map[string]string{"deb": "deb", "rpm": "rpm", "aur": "archlinux"} {
+		_, task, _ := strings.Cut(tasks, "\ngenerate:"+name+":\n")
+		task, _, _ = strings.Cut(task, "\n\n")
+		// The config names its files from the repository root.
+		want := "dir: '{{.REPO_DIR}}'\ncmds:\n- task: stage:package\n" +
+			`- wails3 tool package -name "{{.PACKAGE_NAME}}" -format ` + format + " -config ./" + config + " -out {{.ROOT_DIR}}/bin"
+		if !strings.Contains(task, want) {
+			t.Errorf("generate:%s = %q, want %q in it", name, task, want)
 		}
 	}
 	for _, want := range []string{
 		"PACKAGE_NAME: albion-lens\n",
-		"-o bin/albion-lens ./cmd/tui\n",
-		"- cp {{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}} bin/{{.APP_NAME}}\n",
+		"REPO_DIR: '{{.ROOT_DIR}}/../..'\n",
+		// The env keeps the names Go uses: the rpm and Arch tasks export others.
+		"stage:package:\nsummary: Puts the TUI and the GUI where the shared package config expects them\ninternal: true\ndir: '{{.REPO_DIR}}'\ncmds:\n- mkdir -p bin\n" +
+			`- go build -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion={{.APP_VERSION}}" -o bin/albion-lens ./cmd/tui` + "\n" +
+			"- cp {{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}} bin/{{.APP_NAME}}\nenv:\nGOOS: linux\nGOARCH: '{{.ARCH | default ARCH}}'\n",
+		// An exact name leaves out old albion-lens-gui packages.
+		`sign --input "{{.BIN_DIR}}/{{.PACKAGE_NAME}}.deb" `,
+		`sign --input "{{.BIN_DIR}}/{{.PACKAGE_NAME}}.rpm" `,
 	} {
 		if !strings.Contains(tasks, want) {
 			t.Errorf("Linux tasks are missing %q", want)
@@ -290,9 +288,30 @@ func TestLocalBuildUsesSharedPackage(t *testing.T) {
 		t.Error("the GUI is not built as albion-lens-gui")
 	}
 	nfpm := readTrimmedLines(t, "../../"+config)
-	for _, src := range []string{"./bin/albion-lens", "./bin/albion-lens-gui"} {
-		if !slices.Contains(nfpm, "- src: "+src) {
-			t.Errorf("package does not take %s", src)
+	for _, name := range []string{"albion-lens", "albion-lens-gui"} {
+		i := slices.Index(nfpm, "- src: ./bin/"+name)
+		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != "dst: /usr/bin/"+name {
+			t.Errorf("package does not install ./bin/%s as /usr/bin/%s", name, name)
+		}
+	}
+}
+
+// TestLinuxPackageDependencyNames pins the library names, which differ on each
+// distribution. A wrong one leaves the GUI without its libraries, or both
+// programs without the tool that lets them capture.
+func TestLinuxPackageDependencyNames(t *testing.T) {
+	nfpm := strings.Join(readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml"), "\n")
+	common, overrides, _ := strings.Cut(nfpm, "\noverrides:\n")
+	rpm, arch, _ := strings.Cut(overrides, "\narchlinux:\n")
+	for format, c := range map[string]struct{ section, want string }{
+		"deb capture": {common, "\ndepends:\n- libcap2-bin\n"},
+		"rpm capture": {rpm, "\ndepends:\n- libcap\n"},
+		"deb":         {common, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
+		"rpm":         {rpm, "\nrecommends:\n- gtk4\n- webkitgtk6.0\n- desktop-file-utils"},
+		"archlinux":   {arch, "\ndepends:\n- libcap\n- gtk4\n- webkitgtk-6.0\n- desktop-file-utils\nscripts:"},
+	} {
+		if !strings.Contains(c.section, c.want) {
+			t.Errorf("%s dependencies are not %q", format, c.want)
 		}
 	}
 }

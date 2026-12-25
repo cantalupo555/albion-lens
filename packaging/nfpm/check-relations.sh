@@ -2,6 +2,10 @@
 # Checks the dependencies and replacements declared by the built packages.
 # Usage: check-relations.sh <deb> <rpm> <archlinux package>
 set -euo pipefail
+if [ "$#" -ne 3 ]; then
+  echo "usage: $0 <deb> <rpm> <archlinux package>" >&2
+  exit 2
+fi
 deb=$1 rpm=$2 arch=$3
 status=0
 

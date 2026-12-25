@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -116,8 +117,10 @@ func TestRunGUIExplainsMissingExecutable(t *testing.T) {
 	if code := runGUI(path, nil, io.Discard, &stderr); code != 1 {
 		t.Errorf("exit status = %d, want 1", code)
 	}
-	if !strings.Contains(stderr.String(), "The GUI is not installed: "+path) {
-		t.Errorf("stderr = %q, want it to say the GUI is not installed", stderr.String())
+	want := "The GUI is not installed: " + path + " not found.\n" +
+		"Get it from https://github.com/cantalupo555/albion-lens/releases\n"
+	if got := stderr.String(); got != want {
+		t.Errorf("stderr = %q, want %q", got, want)
 	}
 }
 
@@ -185,13 +188,16 @@ func TestGUIExitStatusReportsWaitErrors(t *testing.T) {
 // are named only on Linux, where status 127 comes from the loader.
 func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 	err := exec.Command(writeFakeGUI(t, "exit 127")).Run()
-	for goos, explained := range map[string]bool{"linux": true, "darwin": false, "windows": false} {
+	const linux = "The GUI needs GTK 4 and WebKitGTK 6.0. Install them with:\n" +
+		"  Debian/Ubuntu: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4\n" +
+		"  Fedora:        sudo dnf install gtk4 webkitgtk6.0\n"
+	for goos, want := range map[string]string{"linux": linux, "darwin": "", "windows": ""} {
 		var stderr bytes.Buffer
 		if code := guiExitStatus(err, goos, &stderr); code != 127 {
 			t.Errorf("%s: exit status = %d, want 127", goos, code)
 		}
-		if got := strings.Contains(stderr.String(), "libwebkitgtk-6.0-4"); got != explained {
-			t.Errorf("%s: stderr = %q, explained = %v, want %v", goos, stderr.String(), got, explained)
+		if got := stderr.String(); got != want {
+			t.Errorf("%s: stderr = %q, want %q", goos, got, want)
 		}
 	}
 
@@ -202,9 +208,62 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 	}
 }
 
-// TestRunGUIWaitsForGUIOnSignals verifies that Ctrl+C neither ends the wait nor
-// reaches the GUI a second time (the terminal sends it to both), and that a
-// termination request does reach it and lets it finish.
+// TestRunGUIForwardsEarlySignals verifies signals that arrive while the GUI is
+// still starting do not end this program and reach the GUI afterwards.
+func TestRunGUIForwardsEarlySignals(t *testing.T) {
+	path := writeFakeGUI(t, `trap 'echo interrupted' INT; trap 'echo saved; exit 5' TERM
+echo ready; while :; do sleep 0.05; done`)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	// Keeps a signal that runGUI misses from ending the test run.
+	intercepted := interceptedSignals(runtime.GOOS)
+	arrived := make(chan os.Signal, len(intercepted))
+	signal.Notify(arrived, intercepted...)
+	defer signal.Stop(arrived)
+
+	started := startGUI
+	defer func() { startGUI = started }()
+	startGUI = func(cmd *exec.Cmd) error {
+		if err := started(cmd); err != nil {
+			return err
+		}
+		// Ends the wait if the signals are lost.
+		timer := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+		t.Cleanup(func() { timer.Stop() })
+		if _, err := io.ReadFull(r, make([]byte, len("ready\n"))); err != nil {
+			t.Error(err)
+		}
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		for _, sig := range intercepted {
+			if err := self.Signal(sig); err != nil {
+				t.Error(err)
+			}
+			select {
+			case <-arrived:
+			case <-time.After(5 * time.Second):
+				t.Errorf("%v never arrived", sig)
+			}
+		}
+		return nil
+	}
+	if code := runGUI(path, nil, w, io.Discard); code != 5 {
+		t.Errorf("exit status = %d, want the GUI's own 5", code)
+	}
+	w.Close()
+	if rest, _ := io.ReadAll(r); string(rest) != "interrupted\nsaved\n" {
+		t.Errorf("GUI output = %q, want it to get both signals", rest)
+	}
+}
+
+// TestRunGUIWaitsForGUIOnSignals verifies that an interrupt and a termination
+// request both reach the GUI, and that only the GUI ends the wait.
 func TestRunGUIWaitsForGUIOnSignals(t *testing.T) {
 	path := writeFakeGUI(t, `trap 'echo interrupted' INT; trap 'echo saved; exit 5' TERM
 echo ready; while :; do sleep 0.05; done`)
@@ -247,8 +306,8 @@ echo ready; while :; do sleep 0.05; done`)
 	case <-time.After(10 * time.Second):
 		t.Fatal("GUI did not receive the termination request")
 	}
-	if rest, _ := io.ReadAll(r); string(rest) != "saved\n" {
-		t.Errorf("output after the signals = %q, want only the GUI saving", rest)
+	if rest, _ := io.ReadAll(r); string(rest) != "interrupted\nsaved\n" {
+		t.Errorf("output after the signals = %q, want the GUI to get both", rest)
 	}
 }
 
@@ -309,14 +368,15 @@ func TestGUIFlagLaunchesInstalledGUI(t *testing.T) {
 func TestLaunchGUIReportsUnknownLocation(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	for name, executable := range map[string]func() (string, error){
-		"no path":      func() (string, error) { return "", errors.New("no path") },
-		"missing file": func() (string, error) { return missing, nil },
+		"no path": func() (string, error) { return "", errors.New("no path") },
+		missing:   func() (string, error) { return missing, nil },
 	} {
 		var stderr bytes.Buffer
 		if code := launchGUI(executable, nil, io.Discard, &stderr); code != 1 {
 			t.Errorf("%s: exit status = %d, want 1", name, code)
 		}
-		if got := stderr.String(); !strings.HasPrefix(got, "Error locating the GUI: ") {
+		// Each name is part of its own cause, which the message must keep.
+		if got := stderr.String(); !strings.HasPrefix(got, "Error locating the GUI: ") || !strings.Contains(got, name) {
 			t.Errorf("%s: stderr = %q", name, got)
 		}
 	}
