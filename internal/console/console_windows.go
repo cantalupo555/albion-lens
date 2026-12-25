@@ -6,7 +6,6 @@ package console
 import (
 	"log"
 	"os"
-	"sync"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -73,9 +72,9 @@ func OnClose(quit func()) {
 // closeHandler returns the function Windows calls for a console event: it runs
 // quit, on the first event only, and reports each one as handled.
 func closeHandler(quit func()) uintptr {
-	var once sync.Once
+	quit = once(quit)
 	return syscall.NewCallback(func(event uintptr) uintptr {
-		go once.Do(quit) // Windows does not wait long for this handler
+		go quit() // Windows does not wait long for this handler
 		if event != windows.CTRL_C_EVENT && event != windows.CTRL_BREAK_EVENT {
 			// The console is closing: Windows ends the program when this returns,
 			// or after a few seconds, so leave it that time to finish.

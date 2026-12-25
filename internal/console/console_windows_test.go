@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -51,6 +53,11 @@ func runTerminal() {
 			panic(err)
 		}
 		cmd.Stdout, cmd.Stderr = out, out
+		if to := os.Getenv("REDIRECT_ERRORS"); to != "" {
+			if cmd.Stderr, err = os.Create(to); err != nil {
+				panic(err)
+			}
+		}
 	}
 	if err := cmd.Start(); err != nil {
 		panic(err)
@@ -79,7 +86,7 @@ func runDesktop() {
 	OnClose(func() { interrupted <- struct{}{} })
 	var mode uint32
 	for name, f := range map[string]*os.File{"stdout": os.Stdout, "stderr": os.Stderr} {
-		_, err := fmt.Fprintln(f, "hello")
+		_, err := fmt.Fprintln(f, name)
 		fmt.Fprintf(report, "%s written=%t console=%t\n", name, err == nil,
 			windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil)
 	}
@@ -296,37 +303,55 @@ func keptOutput(report string) bool {
 		strings.Contains(report, "stderr written=true console=false")
 }
 
-// TestCloseHandlerQuitsOnce verifies pressing Ctrl+C again is handled, but
-// does not interrupt a program that is already closing.
+// TestCloseHandlerQuitsOnce verifies repeated events, which Windows may deliver
+// at the same time, are all handled but quit only once.
 func TestCloseHandlerQuitsOnce(t *testing.T) {
-	quits := make(chan struct{}, 2)
-	handler := closeHandler(func() { quits <- struct{}{} })
-	for range 2 {
-		if handled, _, _ := syscall.SyscallN(handler, windows.CTRL_C_EVENT); handled != 1 {
-			t.Errorf("returned %d, want 1", handled)
+	var quits [50]atomic.Int32
+	for i := range quits {
+		handler := closeHandler(func() { quits[i].Add(1) })
+		start := make(chan struct{})
+		var events sync.WaitGroup
+		for range 8 {
+			events.Go(func() {
+				<-start
+				if handled, _, _ := syscall.SyscallN(handler, windows.CTRL_C_EVENT); handled != 1 {
+					t.Errorf("returned %d, want 1", handled)
+				}
+			})
+		}
+		close(start)
+		events.Wait()
+	}
+	for i := range quits {
+		for deadline := time.Now().Add(5 * time.Second); quits[i].Load() == 0 && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
 		}
 	}
-	time.Sleep(200 * time.Millisecond)
-	if len(quits) != 1 {
-		t.Errorf("quit %d times, want 1", len(quits))
+	time.Sleep(200 * time.Millisecond) // for a second quit that should not come
+	for i := range quits {
+		if got := quits[i].Load(); got != 1 {
+			t.Errorf("round %d: quit %d times, want 1", i, got)
+		}
 	}
 }
 
-// TestAttachKeepsRedirectedOutput verifies output sent to a file, a pipe or
-// NUL still goes there. NUL is a character device, like a console.
+// TestAttachKeepsRedirectedOutput verifies output sent to files, a pipe or NUL
+// still goes there. NUL is a character device, like a console.
 func TestAttachKeepsRedirectedOutput(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "out.txt")
-	report := runFromTerminal(t, "REDIRECT="+out)
-	if !keptOutput(report) {
-		t.Errorf("redirected output went to the console:\n%s", report)
-	}
 	for _, to := range []string{"pipe", "NUL"} {
 		if report := runFromTerminal(t, "REDIRECT="+to); !keptOutput(report) {
 			t.Errorf("output to %s went to the console:\n%s", to, report)
 		}
 	}
-	if got, err := os.ReadFile(out); err != nil || string(got) != "hello\nhello\n" {
-		t.Errorf("redirected output = %q, %v", got, err)
+	dir := t.TempDir()
+	out, errs := filepath.Join(dir, "out.txt"), filepath.Join(dir, "errors.txt")
+	if report := runFromTerminal(t, "REDIRECT="+out, "REDIRECT_ERRORS="+errs); !keptOutput(report) {
+		t.Errorf("redirected output went to the console:\n%s", report)
+	}
+	for path, want := range map[string]string{out: "stdout\n", errs: "stderr\n"} {
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", filepath.Base(path), got, err, want)
+		}
 	}
 }
 
