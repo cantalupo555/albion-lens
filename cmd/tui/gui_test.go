@@ -17,6 +17,35 @@ import (
 	"time"
 )
 
+// fakeGUIEnv makes this test program act as a GUI that waits for signals.
+const fakeGUIEnv = "ALBION_LENS_TEST_FAKE_GUI"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeGUIEnv) != "" {
+		waitForEverySignal()
+	}
+	os.Exit(m.Run())
+}
+
+// waitForEverySignal exits with status 5 once each intercepted signal arrived,
+// in any order. A shell script cannot stand in for the GUI here: bash, which
+// is sh on macOS, can lose one of two signals that arrive together.
+func waitForEverySignal() {
+	intercepted := interceptedSignals(runtime.GOOS)
+	signals := make(chan os.Signal, len(intercepted))
+	signal.Notify(signals, intercepted...)
+	os.Stdout.WriteString("ready\n")
+	missing := map[os.Signal]bool{}
+	for _, sig := range intercepted {
+		missing[sig] = true
+	}
+	for len(missing) > 0 {
+		delete(missing, <-signals)
+	}
+	os.Stdout.WriteString("got every signal\n")
+	os.Exit(5)
+}
+
 func TestGUIPaths(t *testing.T) {
 	dir := filepath.Join("opt", "albion")
 	app := filepath.Join("AlbionLens.app", "Contents", "MacOS", "albion-lens-gui")
@@ -219,8 +248,14 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 // TestRunGUIForwardsEarlySignals verifies signals that arrive while the GUI is
 // still starting do not end this program and reach the GUI afterwards.
 func TestRunGUIForwardsEarlySignals(t *testing.T) {
-	path := writeFakeGUI(t, `trap 'echo interrupted' INT; trap 'echo saved; exit 5' TERM
-echo ready; while :; do sleep 0.05; done`)
+	if runtime.GOOS == "windows" {
+		t.Skip("a program cannot send itself an interrupt")
+	}
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeGUIEnv, "1")
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +300,7 @@ echo ready; while :; do sleep 0.05; done`)
 		t.Errorf("exit status = %d, want the GUI's own 5", code)
 	}
 	w.Close()
-	if rest, _ := io.ReadAll(r); string(rest) != "interrupted\nsaved\n" {
+	if rest, _ := io.ReadAll(r); string(rest) != "got every signal\n" {
 		t.Errorf("GUI output = %q, want it to get both signals", rest)
 	}
 }
