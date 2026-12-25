@@ -1,303 +1,198 @@
 package components
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/charmbracelet/x/ansi"
 )
 
-func TestStatsPanelSetRespec(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetRespec(5000)
+type (
+	stats   = handlers.StatValues
+	current = handlers.CurrentStats
+)
 
-	if s.respec != 5000 {
-		t.Errorf("expected respec 5000, got %d", s.respec)
+// requireInOrder fails unless every text is in the panel, in this order.
+func requireInOrder(t *testing.T, s StatsPanel, texts ...string) {
+	t.Helper()
+	rest := strings.Join(panelRows(s), " ")
+	for _, text := range texts {
+		_, after, found := strings.Cut(rest, text)
+		if !found {
+			t.Fatalf("%q is missing or out of order:\n%s", text, s.View())
+		}
+		rest = after
 	}
 }
 
-func TestStatsPanelSetRespecSilver(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetRespecSilver(2500)
-
-	if s.respecSilver != 2500 {
-		t.Errorf("expected respecSilver 2500, got %d", s.respecSilver)
+// panelRows returns the text lines inside the border, without the blank ones
+// that fill the panel.
+func panelRows(s StatsPanel) []string {
+	var rows []string
+	lines := strings.Split(ansi.Strip(s.View()), "\n")
+	for _, line := range lines[1 : len(lines)-1] {
+		if text := strings.Join(strings.Fields(strings.Trim(line, "│")), " "); text != "" {
+			rows = append(rows, text)
+		}
 	}
+	return rows
 }
 
-func TestStatsPanelResetClearsRespec(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetRespec(5000)
-	s = s.SetRespecSilver(2500)
-	s = s.Reset()
-
-	if s.respec != 0 {
-		t.Errorf("expected respec 0 after reset, got %d", s.respec)
-	}
-	if s.respecSilver != 0 {
-		t.Errorf("expected respecSilver 0 after reset, got %d", s.respecSilver)
-	}
+// panelText returns the panel without colors or repeated spaces.
+func panelText(s StatsPanel) string {
+	return strings.Join(strings.Fields(ansi.Strip(s.View())), " ")
 }
 
-func TestStatsPanelViewShowsRespec(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(true)
-	s = s.SetRespec(7500)
-	s = s.SetSize(30, 12)
-
-	output := s.View()
-
-	if !strings.Contains(output, "Respec") {
-		t.Error("View output should contain 'Respec' label")
-	}
-	if !strings.Contains(output, "7500") {
-		t.Error("View output should contain respec value 7500")
-	}
-	if strings.Contains(output, "silver") {
-		t.Error("View should not show silver when respecSilver is 0")
-	}
-}
-
-func TestStatsPanelViewShowsRespecSilverWhenNonZero(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(true)
-	s = s.SetRespec(7500)
-	s = s.SetRespecSilver(300)
-	s = s.SetSize(35, 12)
-
-	output := s.View()
-
-	if !strings.Contains(output, "silver") {
-		t.Error("View should show silver when respecSilver > 0")
-	}
-	if !strings.Contains(output, "300") {
-		t.Error("View should contain silver value 300")
-	}
-}
-
-// ============================================
-// Fame tests
-// ============================================
-
-func TestStatsPanelSetFame(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFame(5000)
-
-	if s.fame != 5000 {
-		t.Errorf("expected fame 5000, got %d", s.fame)
-	}
-}
-
-func TestStatsPanelAddFame(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.AddFame(100)
-	s = s.AddFame(200)
-
-	if s.fame != 300 {
-		t.Errorf("expected accumulated fame 300, got %d", s.fame)
-	}
-}
-
-// ============================================
-// Silver tests
-// ============================================
-
-func TestStatsPanelSetSilver(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetSilver(8000)
-
-	if s.silver != 8000 {
-		t.Errorf("expected silver 8000, got %d", s.silver)
-	}
-}
-
-func TestStatsPanelAddSilver(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.AddSilver(500)
-	s = s.AddSilver(250)
-
-	if s.silver != 750 {
-		t.Errorf("expected accumulated silver 750, got %d", s.silver)
-	}
-}
-
-// ============================================
-// Kill/Death/Loot counter tests
-// ============================================
-
-func TestStatsPanelIncrKills(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.IncrKills()
-	s = s.IncrKills()
-	s = s.IncrKills()
-
-	if s.kills != 3 {
-		t.Errorf("expected kills 3, got %d", s.kills)
-	}
-}
-
-func TestStatsPanelIncrDeaths(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.IncrDeaths()
-	s = s.IncrDeaths()
-
-	if s.deaths != 2 {
-		t.Errorf("expected deaths 2, got %d", s.deaths)
-	}
-}
-
-func TestStatsPanelIncrLoot(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.IncrLoot()
-	s = s.IncrLoot()
-	s = s.IncrLoot()
-	s = s.IncrLoot()
-
-	if s.lootCount != 4 {
-		t.Errorf("expected lootCount 4, got %d", s.lootCount)
-	}
-}
-
-func TestStatsPanelSetKills(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.IncrKills()
-	s = s.IncrKills()
-	s = s.SetKills(10)
-	if s.kills != 10 {
-		t.Errorf("SetKills: expected 10 (absolute), got %d", s.kills)
-	}
-	// Incr after Set adds on top of the absolute value.
-	s = s.IncrKills()
-	if s.kills != 11 {
-		t.Errorf("IncrKills after SetKills: expected 11, got %d", s.kills)
-	}
-}
-
-func TestStatsPanelSetDeaths(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.IncrDeaths()
-	s = s.SetDeaths(5)
-	if s.deaths != 5 {
-		t.Errorf("SetDeaths: expected 5 (absolute), got %d", s.deaths)
-	}
-	s = s.IncrDeaths()
-	if s.deaths != 6 {
-		t.Errorf("IncrDeaths after SetDeaths: expected 6, got %d", s.deaths)
-	}
-}
-
-func TestStatsPanelSetLoot(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.IncrLoot()
-	s = s.IncrLoot()
-	s = s.SetLoot(8)
-	if s.lootCount != 8 {
-		t.Errorf("SetLoot: expected 8 (absolute), got %d", s.lootCount)
-	}
-	s = s.IncrLoot()
-	if s.lootCount != 9 {
-		t.Errorf("IncrLoot after SetLoot: expected 9, got %d", s.lootCount)
-	}
-}
-
-// ============================================
-// Reset tests (full)
-// ============================================
-
-func TestStatsPanelResetClearsAll(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFame(5000)
-	s = s.SetSilver(3000)
-	s = s.SetRespec(1000)
-	s = s.SetRespecSilver(500)
-	s = s.IncrKills()
-	s = s.IncrDeaths()
-	s = s.IncrLoot()
-
-	s = s.Reset()
-
-	if s.fame != 0 {
-		t.Errorf("expected fame 0 after reset, got %d", s.fame)
-	}
-	if s.silver != 0 {
-		t.Errorf("expected silver 0 after reset, got %d", s.silver)
-	}
-	if s.respec != 0 {
-		t.Errorf("expected respec 0 after reset, got %d", s.respec)
-	}
-	if s.respecSilver != 0 {
-		t.Errorf("expected respecSilver 0 after reset, got %d", s.respecSilver)
-	}
-	if s.kills != 0 {
-		t.Errorf("expected kills 0 after reset, got %d", s.kills)
-	}
-	if s.deaths != 0 {
-		t.Errorf("expected deaths 0 after reset, got %d", s.deaths)
-	}
-	if s.lootCount != 0 {
-		t.Errorf("expected lootCount 0 after reset, got %d", s.lootCount)
-	}
-}
-
-// ============================================
-// View tests (all stats)
-// ============================================
-
-func TestStatsPanelViewShowsAllLabels(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(true)
-	s = s.SetFame(1000)
-	s = s.SetSilver(2000)
-	s = s.IncrKills()
-	s = s.IncrDeaths()
-	s = s.IncrLoot()
-	s = s.SetSize(40, 14)
-
-	output := s.View()
-
-	labels := []string{"Fame", "Silver", "Respec", "Kills", "Deaths", "Loot"}
-	for _, label := range labels {
-		if !strings.Contains(output, label) {
-			t.Errorf("expected '%s' label in view", label)
+func TestStatsPanelShowsEverySessionStat(t *testing.T) {
+	s := NewStatsPanel().SetSize(40, 40).SetStats(current{
+		Session: stats{Fame: 11, Silver: 22, Respec: 33, RespecSilver: 44, Kills: 55, Deaths: 66, Loot: 77},
+	})
+	requireInOrder(t, s, "This Session", "Fame +11", "Respec +33 (-44 silver)", "Silver +22", "Kills 55", "Deaths 66", "Loot 77 items")
+	got := panelText(s)
+	for _, absent := range []string{"today", "total"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("panel shows an empty %q section:\n%s", absent, s.View())
 		}
 	}
 }
 
-func TestStatsPanelViewAbbreviatedNumbers(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(false)
-	s = s.SetFame(1500000)
-	s = s.SetSize(40, 14)
-
-	output := s.View()
-
-	if !strings.Contains(output, "1.5M") {
-		t.Error("expected abbreviated '1.5M' in view with fullNumbers=false")
+func TestStatsPanelHidesRespecSilverWhenNoneWasSpent(t *testing.T) {
+	s := NewStatsPanel().SetSize(40, 40).SetStats(current{Session: stats{Respec: 7500}})
+	if got := panelText(s); !strings.Contains(got, "Respec +7500") || strings.Contains(got, "silver)") {
+		t.Errorf("want respec without a silver cost:\n%s", s.View())
 	}
 }
 
-func TestStatsPanelViewFullNumbers(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(true)
-	s = s.SetFame(1500000)
-	s = s.SetSize(40, 14)
+// TestStatsPanelShowsRespecSilverWithoutFame verifies the cost depends only on
+// the silver spent.
+func TestStatsPanelShowsRespecSilverWithoutFame(t *testing.T) {
+	s := NewStatsPanel().SetSize(40, 40).SetStats(current{Session: stats{RespecSilver: 44}})
+	requireInOrder(t, s, "Fame +0", "Respec +0 (-44 silver)")
+}
 
-	output := s.View()
-
-	if !strings.Contains(output, "1500000") {
-		t.Error("expected full '1500000' in view with fullNumbers=true")
+// TestStatsPanelShowsTodayAndTotal also covers a panel without a size yet,
+// which has no height to run out of.
+func TestStatsPanelShowsTodayAndTotal(t *testing.T) {
+	values := current{
+		Today: stats{Fame: 1, Silver: 2, Respec: 3},
+		Total: stats{Fame: 4, Silver: 5, Respec: 6, Kills: 7, Deaths: 8, Loot: 9},
+	}
+	sized := NewStatsPanel().SetSize(40, 40).SetStats(values)
+	requireInOrder(t, sized,
+		"─ today ─", "Fame +1", "Silver +2", "Respec +3",
+		"─ total ─", "Fame +4", "Silver +5", "Respec +6", "Kills 7", "Deaths 8", "Loot 9 items")
+	if !NewStatsPanel().SetStats(values).fits("title", make([]string, 100)) {
+		t.Error("a panel without a size limits its rows")
 	}
 }
 
-func TestStatsPanelViewNegativeSilverAbbreviated(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(false)
-	s = s.SetRespec(7500)
-	s = s.SetRespecSilver(2500)
-	s = s.SetSize(35, 12)
+// TestStatsPanelShowsSectionForAnyValue verifies one value is enough for its
+// section to appear.
+func TestStatsPanelShowsSectionForAnyValue(t *testing.T) {
+	for _, tt := range []struct {
+		values current
+		want   string
+	}{
+		{current{Today: stats{Fame: 5}}, "─ today ─ Fame +5"},
+		{current{Today: stats{Silver: 5}}, "─ today ─ Fame +0 Silver +5"},
+		{current{Today: stats{Respec: 5}}, "─ today ─ Fame +0 Silver +0 Respec +5"},
+		{current{Total: stats{Fame: 5}}, "─ total ─ Fame +5"},
+		{current{Total: stats{Silver: 5}}, "─ total ─ Fame +0 Silver +5"},
+		{current{Total: stats{Respec: 5}}, "─ total ─ Fame +0 Silver +0 Respec +5"},
+		{current{Total: stats{Kills: 5}}, "Respec +0 Kills 5"},
+		{current{Total: stats{Deaths: 5}}, "Kills 0 Deaths 5"},
+		{current{Total: stats{Loot: 5}}, "Deaths 0 Loot 5 items"},
+	} {
+		s := NewStatsPanel().SetSize(40, 40).SetStats(tt.values)
+		if got := strings.Join(panelRows(s), " "); !strings.Contains(got, tt.want) {
+			t.Errorf("%+v: panel is missing %q:\n%s", tt.values, tt.want, s.View())
+		}
+	}
+}
 
-	output := s.View()
+// TestStatsPanelHidesSectionWithoutItsRows verifies values a section does not
+// list never leave it showing only zeros.
+func TestStatsPanelHidesSectionWithoutItsRows(t *testing.T) {
+	for _, today := range []stats{{Kills: 5}, {Deaths: 5}, {Loot: 5}, {RespecSilver: 5}} {
+		s := NewStatsPanel().SetSize(40, 40).SetStats(current{Today: today})
+		if strings.Contains(panelText(s), "today") {
+			t.Errorf("%+v: panel shows an empty today section:\n%s", today, s.View())
+		}
+	}
+	s := NewStatsPanel().SetSize(40, 40).SetStats(current{Total: stats{RespecSilver: 5}})
+	if strings.Contains(panelText(s), "total") {
+		t.Errorf("panel shows an empty total section:\n%s", s.View())
+	}
+}
 
-	if !strings.Contains(output, "-2.5k") {
-		t.Errorf("View should show negative abbreviated silver (-2.5k), got: %s", output)
+func TestStatsPanelAbbreviatesNumbers(t *testing.T) {
+	s := NewStatsPanel().SetFullNumbers(false).SetSize(40, 40).SetStats(current{
+		Session: stats{Fame: 1500000, Respec: 7500, RespecSilver: 2500},
+		Today:   stats{Fame: 6764, Silver: 1200, Respec: 3400},
+		Total:   stats{Fame: 2600000, Silver: 5600, Respec: 7800},
+	})
+	requireInOrder(t, s, "Fame +1.5M", "Respec +7.5k (-2.5k silver)", "Silver +0",
+		"─ today ─ Fame +6.7k Silver +1.2k Respec +3.4k",
+		"─ total ─ Fame +2.6M Silver +5.6k Respec +7.8k")
+}
+
+// TestStatsPanelResetRestartsOnlyTheSession verifies the session counts only
+// what came after the reset, while today and the total keep everything.
+func TestStatsPanelResetRestartsOnlyTheSession(t *testing.T) {
+	s := NewStatsPanel().SetSize(40, 40).SetStats(current{
+		Session: stats{Fame: 100, Silver: 200, Respec: 300, RespecSilver: 400, Kills: 500, Deaths: 600, Loot: 700},
+		Today:   stats{Fame: 1000, Silver: 2000, Respec: 3000},
+		Total:   stats{Fame: 10000, Silver: 20000, Respec: 30000, Kills: 50000, Deaths: 60000, Loot: 70000},
+	}).Reset()
+	requireInOrder(t, s, "Fame +0 Respec +0 Silver +0 Kills 0 Deaths 0 Loot 0 items",
+		"─ today ─", "Fame +1000", "─ total ─", "Fame +10000")
+
+	s = s.SetStats(current{
+		Session: stats{Fame: 101, Silver: 202, Respec: 303, RespecSilver: 404, Kills: 505, Deaths: 606, Loot: 707},
+		Today:   stats{Fame: 1001, Silver: 2002, Respec: 3003},
+		Total:   stats{Fame: 10001, Silver: 20002, Respec: 30003, Kills: 50005, Deaths: 60006, Loot: 70007},
+	})
+	requireInOrder(t, s, "Fame +1 Respec +3 (-4 silver) Silver +2 Kills 5 Deaths 6 Loot 7 items",
+		"─ today ─", "Fame +1001", "Silver +2002", "Respec +3003",
+		"─ total ─", "Fame +10001", "Silver +20002", "Respec +30003", "Kills 50005", "Deaths 60006", "Loot 70007 items")
+}
+
+// TestStatsPanelFitsItsSize verifies the panel has the requested width, that
+// rows give way on small terminals instead of pushing the rest of the screen
+// out, that every row with room is shown, and that no section is left as a bare
+// divider.
+func TestStatsPanelFitsItsSize(t *testing.T) {
+	big := stats{Fame: 1234567, Silver: 1234567, Respec: 1234567, Kills: 12, Deaths: 12, Loot: 1234}
+	all := current{Session: big, Today: big, Total: big}
+	// The widest row, "Loot     1234 items", just fits in 23 and wraps in 20.
+	for _, width := range []int{20, 23, 30, 40} {
+		full := panelRows(NewStatsPanel().SetSize(width, 60).SetStats(all))
+		for height := 5; height < 45; height++ { // 5 is the least the layout gives
+			s := NewStatsPanel().SetSize(width, height).SetStats(all)
+			if got := lipgloss.Height(s.View()); got != height {
+				t.Errorf("%dx%d panel is %d rows tall:\n%s", width, height, got, s.View())
+			}
+			if got := lipgloss.Width(s.View()); got != width {
+				t.Errorf("%dx%d panel is %d columns wide:\n%s", width, height, got, s.View())
+			}
+			if got := panelRows(s); len(got) < 2 || got[0] != "This Session" || !strings.HasPrefix(got[1], "Fame") {
+				t.Errorf("%dx%d panel rows = %q, want at least the fame", width, height, got)
+			}
+			if width < 23 {
+				continue // a wrapped row is kept or dropped whole
+			}
+			// Two rows of border, and a blank one under the title.
+			want := full[:min(height-3, len(full))]
+			if strings.HasPrefix(want[len(want)-1], "─") {
+				want = want[:len(want)-1]
+			}
+			if got := panelRows(s); !slices.Equal(got, want) {
+				t.Errorf("%dx%d panel rows = %q, want %q", width, height, got, want)
+			}
+		}
 	}
 }
 
@@ -318,73 +213,5 @@ func TestFormatAbbreviatedPreservesSign(t *testing.T) {
 		if got != c.want {
 			t.Errorf("formatAbbreviated(%d) = %q, want %q", c.input, got, c.want)
 		}
-	}
-}
-
-// --- Today rows (issue #112 / Phase 3) ---
-
-func TestStatsPanelSetTodayFame(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetTodayFame(12000)
-	if s.todayFame != 12000 {
-		t.Errorf("expected todayFame 12000, got %d", s.todayFame)
-	}
-}
-
-func TestStatsPanelSetTodaySilver(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetTodaySilver(3400)
-	if s.todaySilver != 3400 {
-		t.Errorf("expected todaySilver 3400, got %d", s.todaySilver)
-	}
-}
-
-func TestStatsPanelSetTodayRespec(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetTodayRespec(800)
-	if s.todayRespec != 800 {
-		t.Errorf("expected todayRespec 800, got %d", s.todayRespec)
-	}
-}
-
-func TestStatsPanelResetClearsToday(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetTodayFame(12000).SetTodaySilver(3400).SetTodayRespec(800)
-	s = s.Reset()
-	if s.todayFame != 0 || s.todaySilver != 0 || s.todayRespec != 0 {
-		t.Errorf("reset should zero today values, got fame=%d silver=%d respec=%d",
-			s.todayFame, s.todaySilver, s.todayRespec)
-	}
-}
-
-func TestStatsPanelViewShowsTodaySectionWhenNonZero(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(true)
-	s = s.SetFame(1000000)
-	s = s.SetTodayFame(12000)
-	s = s.SetTodaySilver(3400)
-	s = s.SetSize(30, 24)
-
-	output := s.View()
-	if !strings.Contains(output, "today") {
-		t.Error("View should show a 'today' section when today values are non-zero")
-	}
-	if !strings.Contains(output, "12000") {
-		t.Error("View should contain today fame value 12000")
-	}
-	if !strings.Contains(output, "3400") {
-		t.Error("View should contain today silver value 3400")
-	}
-}
-
-func TestStatsPanelViewHidesTodaySectionWhenAllZero(t *testing.T) {
-	s := NewStatsPanel()
-	s = s.SetFullNumbers(true)
-	s = s.SetFame(1000000) // only cumulative, no today values
-	s = s.SetSize(30, 24)
-
-	output := s.View()
-	if strings.Contains(output, "today") {
-		t.Error("View should NOT show a 'today' section when all today values are zero")
 	}
 }

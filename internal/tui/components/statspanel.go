@@ -3,23 +3,18 @@ package components
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"charm.land/lipgloss/v2"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
-// StatsPanel displays session statistics
+// StatsPanel displays what was gained this session, with today's gains and the
+// totals saved across launches below it.
 type StatsPanel struct {
-	fame         int64
-	silver       int64
-	respec       int64
-	respecSilver int64
-	kills        int
-	deaths       int
-	lootCount    int
-	// Today's totals (current calendar day) for the headline numeric stats.
-	todayFame   int64
-	todaySilver int64
-	todayRespec int64
+	stats handlers.CurrentStats
+	// resetAt is the session at the last Reset; the panel shows gains after it.
+	resetAt     handlers.StatValues
 	width       int
 	height      int
 	fullNumbers bool
@@ -45,110 +40,30 @@ func (s StatsPanel) SetSize(width, height int) StatsPanel {
 	return s
 }
 
-// AddFame adds fame to the session total
-func (s StatsPanel) AddFame(amount int64) StatsPanel {
-	s.fame += amount
+// SetStats replaces every value the panel shows.
+func (s StatsPanel) SetStats(stats handlers.CurrentStats) StatsPanel {
+	s.stats = stats
 	return s
 }
 
-// SetFame sets the session fame total
-func (s StatsPanel) SetFame(amount int64) StatsPanel {
-	s.fame = amount
-	return s
-}
-
-// AddSilver adds silver to the session total
-func (s StatsPanel) AddSilver(amount int64) StatsPanel {
-	s.silver += amount
-	return s
-}
-
-// SetSilver sets the session silver total
-func (s StatsPanel) SetSilver(amount int64) StatsPanel {
-	s.silver = amount
-	return s
-}
-
-// SetRespec sets the session respec credits total
-func (s StatsPanel) SetRespec(amount int64) StatsPanel {
-	s.respec = amount
-	return s
-}
-
-// SetRespecSilver sets the session respec silver cost total
-func (s StatsPanel) SetRespecSilver(amount int64) StatsPanel {
-	s.respecSilver = amount
-	return s
-}
-
-// SetTodayFame sets today's fame total.
-func (s StatsPanel) SetTodayFame(amount int64) StatsPanel {
-	s.todayFame = amount
-	return s
-}
-
-// SetTodaySilver sets today's silver total.
-func (s StatsPanel) SetTodaySilver(amount int64) StatsPanel {
-	s.todaySilver = amount
-	return s
-}
-
-// SetTodayRespec sets today's respec credits total.
-func (s StatsPanel) SetTodayRespec(amount int64) StatsPanel {
-	s.todayRespec = amount
-	return s
-}
-
-// IncrKills increments the kill counter
-func (s StatsPanel) IncrKills() StatsPanel {
-	s.kills++
-	return s
-}
-
-// IncrDeaths increments the death counter
-func (s StatsPanel) IncrDeaths() StatsPanel {
-	s.deaths++
-	return s
-}
-
-// IncrLoot increments the loot counter
-func (s StatsPanel) IncrLoot() StatsPanel {
-	s.lootCount++
-	return s
-}
-
-// SetKills sets the kill counter to an absolute value (used to hydrate the
-// panel from persisted state on startup).
-func (s StatsPanel) SetKills(n int) StatsPanel {
-	s.kills = n
-	return s
-}
-
-// SetDeaths sets the death counter to an absolute value.
-func (s StatsPanel) SetDeaths(n int) StatsPanel {
-	s.deaths = n
-	return s
-}
-
-// SetLoot sets the loot counter to an absolute value.
-func (s StatsPanel) SetLoot(n int) StatsPanel {
-	s.lootCount = n
-	return s
-}
-
-// Reset clears all session stats
+// Reset restarts the session values from zero. Today and the saved totals
+// describe more than this session, so they stay.
 func (s StatsPanel) Reset() StatsPanel {
-	s.fame = 0
-	s.silver = 0
-	s.respec = 0
-	s.respecSilver = 0
-	s.kills = 0
-	s.deaths = 0
-	s.lootCount = 0
-	s.todayFame = 0
-	s.todaySilver = 0
-	s.todayRespec = 0
+	s.resetAt = s.stats.Session
 	return s
+}
+
+// sinceReset returns the session gains after the last Reset.
+func (s StatsPanel) sinceReset() handlers.StatValues {
+	return handlers.StatValues{
+		Fame:         s.stats.Session.Fame - s.resetAt.Fame,
+		Silver:       s.stats.Session.Silver - s.resetAt.Silver,
+		Respec:       s.stats.Session.Respec - s.resetAt.Respec,
+		RespecSilver: s.stats.Session.RespecSilver - s.resetAt.RespecSilver,
+		Kills:        s.stats.Session.Kills - s.resetAt.Kills,
+		Deaths:       s.stats.Session.Deaths - s.resetAt.Deaths,
+		Loot:         s.stats.Session.Loot - s.resetAt.Loot,
+	}
 }
 
 // View renders the stats panel
@@ -200,90 +115,103 @@ func (s StatsPanel) View() string {
 		return sign + formatAbbreviated(n)
 	}
 
-	respecRow := fmt.Sprintf("%s %s",
-		labelStyle.Render("Respec"),
-		respecValueStyle.Render(formatNum(s.respec)),
-	)
-	if s.respecSilver > 0 {
-		respecRow = fmt.Sprintf("%s %s %s",
-			labelStyle.Render("Respec"),
-			respecValueStyle.Render(formatNum(s.respec)),
-			respecSilverStyle.Render(fmt.Sprintf("(%s silver)", formatNum(-s.respecSilver))),
-		)
+	row := func(label lipgloss.Style, name string, value lipgloss.Style, text string) string {
+		return fmt.Sprintf("%s %s", label.Render(name), value.Render(text))
 	}
 
-	statRows := []string{
-		fmt.Sprintf("%s %s",
-			labelStyle.Render("Fame"),
-			fameValueStyle.Render(formatNum(s.fame)),
-		),
+	session := s.sinceReset()
+	respecRow := row(labelStyle, "Respec", respecValueStyle, formatNum(session.Respec))
+	if session.RespecSilver > 0 {
+		respecRow += " " + respecSilverStyle.Render(fmt.Sprintf("(%s silver)", formatNum(-session.RespecSilver)))
+	}
+	sessionRows := []string{
+		row(labelStyle, "Fame", fameValueStyle, formatNum(session.Fame)),
 		respecRow,
-		fmt.Sprintf("%s %s",
-			labelStyle.Render("Silver"),
-			silverValueStyle.Render(formatNum(s.silver)),
-		),
-		fmt.Sprintf("%s %s",
-			labelStyle.Render("Kills"),
-			killsValueStyle.Render(fmt.Sprintf("%d", s.kills)),
-		),
-		fmt.Sprintf("%s %s",
-			labelStyle.Render("Deaths"),
-			deathsValueStyle.Render(fmt.Sprintf("%d", s.deaths)),
-		),
-		fmt.Sprintf("%s %s",
-			labelStyle.Render("Loot"),
-			lootValueStyle.Render(fmt.Sprintf("%d items", s.lootCount)),
-		),
+		row(labelStyle, "Silver", silverValueStyle, formatNum(session.Silver)),
+		row(labelStyle, "Kills", killsValueStyle, fmt.Sprintf("%d", session.Kills)),
+		row(labelStyle, "Deaths", deathsValueStyle, fmt.Sprintf("%d", session.Deaths)),
+		row(labelStyle, "Loot", lootValueStyle, fmt.Sprintf("%d items", session.Loot)),
 	}
-
-	// "Today" breakdown for the headline numeric stats. Only rendered when at
-	// least one of today's values is non-zero, to avoid cluttering the panel on
-	// a fresh day or before any events arrive.
-	if s.todayFame != 0 || s.todaySilver != 0 || s.todayRespec != 0 {
-		todayLabelStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241")).
-			Width(8)
-		// The divider is not a data label; render it plain so it spans its
-		// natural width instead of being squeezed by the 8-cell label style
-		// (the separator "─ today ─" is 9 cells wide).
-		dividerStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("241"))
-		statRows = append(statRows,
-			dividerStyle.Render("─ today ─"),
-			fmt.Sprintf("%s %s",
-				todayLabelStyle.Render("Fame"),
-				fameValueStyle.Render(formatNum(s.todayFame)),
-			),
-			fmt.Sprintf("%s %s",
-				todayLabelStyle.Render("Silver"),
-				silverValueStyle.Render(formatNum(s.todaySilver)),
-			),
-			fmt.Sprintf("%s %s",
-				todayLabelStyle.Render("Respec"),
-				respecValueStyle.Render(formatNum(s.todayRespec)),
-			),
-		)
-	}
-
-	content := lipgloss.JoinVertical(lipgloss.Left, statRows...)
-
-	boxStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(lipgloss.Color("62")).
-		Width(s.width-2).
-		Height(s.height-2).
-		Padding(0, 1)
 
 	titleStyle := lipgloss.NewStyle().
 		Bold(true).
 		Foreground(lipgloss.Color("62")).
 		MarginBottom(1)
+	title := titleStyle.Render("This Session")
+	if !s.fits(title, sessionRows[:1]) {
+		// Too short for the blank line: a value is worth more.
+		title = titleStyle.UnsetMarginBottom().Render("This Session")
+	}
 
-	title := titleStyle.Render("Total Stats")
+	// Rows go in from most to least useful until one would push the panel past
+	// its height on a small terminal.
+	var rows []string
+	full := false
+	add := func(pending ...string) {
+		if next := append(slices.Clone(rows), pending...); !full && s.fits(title, next) {
+			rows = next
+		} else {
+			full = true
+		}
+	}
+	for _, r := range sessionRows {
+		add(r)
+	}
+
+	// Today and the saved totals follow. An empty section is left out.
+	mutedLabelStyle := labelStyle.Foreground(lipgloss.Color("241"))
+	dividerStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	addSection := func(name string, values ...string) {
+		// The divider is not a data label: render it plain so it is not
+		// squeezed into the label width. It needs a value under it.
+		add(dividerStyle.Render("─ "+name+" ─"), values[0])
+		for _, r := range values[1:] {
+			add(r)
+		}
+	}
+	headline := func(v handlers.StatValues) []string {
+		return []string{
+			row(mutedLabelStyle, "Fame", fameValueStyle, formatNum(v.Fame)),
+			row(mutedLabelStyle, "Silver", silverValueStyle, formatNum(v.Silver)),
+			row(mutedLabelStyle, "Respec", respecValueStyle, formatNum(v.Respec)),
+		}
+	}
+	if t := s.stats.Today; t.Fame != 0 || t.Silver != 0 || t.Respec != 0 {
+		addSection("today", headline(t)...)
+	}
+	t := s.stats.Total
+	t.RespecSilver = 0 // has no row in this section
+	if t != (handlers.StatValues{}) {
+		addSection("total", append(headline(t),
+			row(mutedLabelStyle, "Kills", killsValueStyle, fmt.Sprintf("%d", t.Kills)),
+			row(mutedLabelStyle, "Deaths", deathsValueStyle, fmt.Sprintf("%d", t.Deaths)),
+			row(mutedLabelStyle, "Loot", lootValueStyle, fmt.Sprintf("%d items", t.Loot)),
+		)...)
+	}
+
+	boxStyle := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("62")).
+		Width(s.width).
+		Height(s.height).
+		Padding(0, 1)
 
 	return boxStyle.Render(
-		lipgloss.JoinVertical(lipgloss.Left, title, content),
+		lipgloss.JoinVertical(lipgloss.Left, append([]string{title}, rows...)...),
 	)
+}
+
+// fits reports whether title and rows fit the panel once long rows wrap.
+// Before the first SetSize there is no limit.
+func (s StatsPanel) fits(title string, rows []string) bool {
+	if s.width == 0 || s.height == 0 {
+		return true
+	}
+	// Outside the text: two cells of border on each axis, plus two of
+	// horizontal padding.
+	text := lipgloss.NewStyle().Width(max(s.width-4, 1)).
+		Render(lipgloss.JoinVertical(lipgloss.Left, append([]string{title}, rows...)...))
+	return lipgloss.Height(text) <= s.height-2
 }
 
 // formatAbbreviated formats a number in abbreviated form (e.g., 4.9k, 1.3M)

@@ -15,8 +15,8 @@ import (
 
 // TestEventToBucketToPanel is an integration check that the full runtime
 // path works end to end: a game event populates today's daily bucket, and the
-// stats panel (hydrated as the TUI does on startup) renders the "today"
-// section with the accumulated value. The per-package unit tests cover each
+// stats panel (filled as the TUI does) renders it as a gain of this session,
+// of today, and in the saved total. The per-package unit tests cover each
 // layer in isolation; this guards the wiring between them.
 func TestEventToBucketToPanel(t *testing.T) {
 	h := handlers.NewAlbionHandler()
@@ -37,27 +37,18 @@ func TestEventToBucketToPanel(t *testing.T) {
 		t.Fatalf("today bucket fame = %d, want 1000", today.Fame)
 	}
 
-	// Hydrate the panel as the TUI does, then render.
-	panel := components.NewStatsPanel().
-		SetFullNumbers(true).
-		SetFame(snap.Fame).
-		SetKills(int(snap.Kills)).
-		SetTodayFame(today.Fame).
-		SetSize(40, 30)
-	out := panel.View()
-	for _, want := range []string{"Total Stats", "today", "1000"} {
+	// Fill the panel as the TUI does, then render.
+	out := components.NewStatsPanel().
+		SetStats(h.CurrentStats(now)).
+		SetSize(40, 30).
+		View()
+	for _, want := range []string{"This Session", "today", "total"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("panel view missing %q\n%s", want, out)
 		}
 	}
-
-	// Negative control: a panel with no today values must hide the section.
-	empty := components.NewStatsPanel().
-		SetFullNumbers(true).
-		SetFame(5000).
-		SetSize(40, 30)
-	if strings.Contains(empty.View(), "today") {
-		t.Errorf("panel with zero today values should not render 'today' section")
+	if n := strings.Count(out, "+1000"); n != 3 {
+		t.Errorf("panel shows the gain %d times, want it in all three sections\n%s", n, out)
 	}
 }
 
