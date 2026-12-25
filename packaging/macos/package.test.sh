@@ -2,7 +2,8 @@
 # Exercises package.sh: argument guard, the files in the zip, a TUI without
 # the executable bit, an output zip that already exists, and a relative output
 # path in a new folder, which is how the release calls it. A missing program
-# must not produce a zip.
+# or a failing zip command must not touch the output. One case runs the script
+# directly, as BUILD.md does.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/package.sh"
@@ -39,7 +40,7 @@ echo "ok (an existing zip is replaced)"
 echo "ok (programs are executable)"
 
 mkdir "$TMP/work" "$TMP/tmpdir"
-(cd "$TMP/work" && TMPDIR="$TMP/tmpdir" bash "$SCRIPT" ../tui ../gui 1.2.3 bin/lens.zip >/dev/null) || fail "relative output path"
+(cd "$TMP/work" && TMPDIR="$TMP/tmpdir" "$SCRIPT" ../tui ../gui 1.2.3 bin/lens.zip >/dev/null) || fail "relative output path"
 [ -f "$TMP/work/bin/lens.zip" ] || fail "no zip at the relative path"
 left="$(ls -A "$TMP/tmpdir")"
 [ -z "$left" ] || fail "temporary files left behind: $left"
@@ -58,3 +59,12 @@ for programs in "missing gui" "tui missing"; do
   [ -z "$(ls -A "$TMP/tmpdir")" ] || fail "($programs): temporary files left behind"
 done
 echo "ok (a missing program stops it and keeps the previous zip)"
+
+mkdir "$TMP/fakebin"
+printf '#!/bin/sh\necho partial > "$2"\nexit 1\n' > "$TMP/fakebin/zip"
+chmod +x "$TMP/fakebin/zip"
+if PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 "$TMP/kept.zip" >/dev/null 2>&1; then
+  fail "succeeded when zip failed"
+fi
+[ "$(cat "$TMP/kept.zip")" = previous ] || fail "a failed zip changed the previous one"
+echo "ok (a failed zip keeps the previous one)"

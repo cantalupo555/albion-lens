@@ -17,7 +17,7 @@ bash "$here/bundle-app.sh" "$2" "$3" "$stage"
 cp "$here/install-access-bpf.sh" "$stage/"
 
 mkdir -p "$(dirname "$4")"
-out="$(cd "$(dirname "$4")" && pwd)/$(basename "$4")"
-rm -f "$out" # zip would add to an existing archive
-(cd "$stage" && zip -qr "$out" albion-lens AlbionLens.app install-access-bpf.sh)
-echo "Created $out"
+# Finished before it replaces the output, so a failure keeps the previous zip.
+(cd "$stage" && zip -qr new.zip albion-lens AlbionLens.app install-access-bpf.sh)
+mv -f "$stage/new.zip" "$4"
+echo "Created $4"
