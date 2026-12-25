@@ -63,23 +63,23 @@ func OnClose(quit func()) {
 	if !attached {
 		return
 	}
-	handler := syscall.NewCallback(func(event uintptr) uintptr {
-		return handleEvent(uint32(event), quit)
-	})
-	if ok, _, err := setConsoleCtrlHandler.Call(handler, 1); ok == 0 {
+	if ok, _, err := setConsoleCtrlHandler.Call(closeHandler(quit), 1); ok == 0 {
 		log.Printf("Ctrl+C will not save before closing: %v", err)
 	}
 }
 
-// handleEvent runs quit for a console event and reports it as handled.
-func handleEvent(event uint32, quit func()) uintptr {
-	go quit() // Windows does not wait long for this handler
-	if event != windows.CTRL_C_EVENT && event != windows.CTRL_BREAK_EVENT {
-		// The console is closing: Windows ends the program when this returns,
-		// or after a few seconds, so leave it that time to finish.
-		select {}
-	}
-	return 1
+// closeHandler returns the function Windows calls for a console event: it runs
+// quit and reports the event as handled.
+func closeHandler(quit func()) uintptr {
+	return syscall.NewCallback(func(event uintptr) uintptr {
+		go quit() // Windows does not wait long for this handler
+		if event != windows.CTRL_C_EVENT && event != windows.CTRL_BREAK_EVENT {
+			// The console is closing: Windows ends the program when this returns,
+			// or after a few seconds, so leave it that time to finish.
+			select {}
+		}
+		return 1
+	})
 }
 
 // ShowError shows message in a dialog when there is no console to print it on.

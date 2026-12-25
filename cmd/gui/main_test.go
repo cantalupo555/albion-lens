@@ -4,6 +4,8 @@ package main
 
 import (
 	"encoding/binary"
+	"errors"
+	"flag"
 	"net/http/httptest"
 	"os"
 	"reflect"
@@ -364,4 +366,100 @@ func readTrimmedLines(t *testing.T, path string) []string {
 		lines[i] = strings.TrimSpace(lines[i])
 	}
 	return lines
+}
+
+// TestParseFlagsJoinsTheTerminalFirst verifies a wrong flag is reported on the
+// stderr that attaching puts in place.
+func TestParseFlagsJoinsTheTerminalFirst(t *testing.T) {
+	original := os.Stderr
+	defer func() { os.Stderr = original }()
+	attached, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer attached.Close()
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	if err := parseFlags(terminal{attach: func() { os.Stderr = attached }}, flags, []string{"-wrong"}); err == nil {
+		t.Error("a wrong flag was accepted")
+	}
+	if got, err := os.ReadFile(attached.Name()); err != nil || !strings.Contains(string(got), "-wrong") {
+		t.Errorf("the terminal shows %q, %v", got, err)
+	}
+}
+
+// TestRunApp verifies the order of a run: Ctrl+C is handled before the capture
+// starts, and an error is shown only after the data was saved.
+func TestRunApp(t *testing.T) {
+	failed := errors.New("failed")
+	for _, tc := range []struct {
+		name             string
+		startErr, runErr error
+		want             []string
+	}{
+		{"closes normally", nil, nil, []string{"handle Ctrl+C", "start", "run", "finish"}},
+		{"no capture", failed, nil, []string{"handle Ctrl+C", "start", "show: Could not start the capture"}},
+		{"no window", nil, failed, []string{"handle Ctrl+C", "start", "run", "finish", "show: The window could not open"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			step := func(name string) { got = append(got, name) }
+			term := terminal{
+				onClose: func(func()) { step("handle Ctrl+C") },
+				showError: func(_, message string) {
+					if !strings.HasSuffix(message, "\n\nfailed") {
+						t.Errorf("message %q lacks the cause", message)
+					}
+					summary, _, _ := strings.Cut(message, ".")
+					step("show: " + summary)
+				},
+			}
+			err := runApp(term, nil, nil, appSteps{
+				start: func() error { step("start"); return tc.startErr },
+				run:   func() error { step("run"); return tc.runErr },
+				finish: func(runErr error) {
+					step("finish")
+					if runErr != tc.runErr {
+						t.Errorf("finish got %v, want %v", runErr, tc.runErr)
+					}
+				},
+			})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("steps = %q, want %q", got, tc.want)
+			}
+			if wantErr := errors.Join(tc.startErr, tc.runErr) != nil; errors.Is(err, failed) != wantErr {
+				t.Errorf("err = %v, want failure %t", err, wantErr)
+			}
+		})
+	}
+}
+
+// TestRunAppQueuesAnEarlyQuit verifies Ctrl+C while the capture starts is kept
+// for when the app runs, instead of quitting too early to have an effect.
+func TestRunAppQueuesAnEarlyQuit(t *testing.T) {
+	var pressCtrlC func()
+	var queued []func()
+	quits := 0
+	err := runApp(
+		terminal{onClose: func(quit func()) { pressCtrlC = quit }},
+		func(fn func()) { queued = append(queued, fn) },
+		func() { quits++ },
+		appSteps{
+			start: func() error {
+				pressCtrlC()
+				if quits != 0 {
+					t.Error("quit before the app ran")
+				}
+				return nil
+			},
+			run: func() error {
+				for _, fn := range queued {
+					fn()
+				}
+				return nil
+			},
+			finish: func(error) {},
+		})
+	if err != nil || quits != 1 {
+		t.Errorf("quits = %d, err = %v, want one quit", quits, err)
+	}
 }

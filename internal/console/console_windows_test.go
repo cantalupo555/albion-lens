@@ -39,8 +39,12 @@ func runTerminal() {
 	if screen, err := os.OpenFile("CONOUT$", os.O_RDWR, 0); err == nil {
 		cmd.Stdout, cmd.Stderr = screen, screen
 	}
-	if os.Getenv("REDIRECT") != "" {
-		out, err := os.Create(os.Getenv("REDIRECT"))
+	switch to := os.Getenv("REDIRECT"); to {
+	case "":
+	case "pipe":
+		cmd.Stdout = os.Stdout // the test reads it through a pipe
+	default:
+		out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE, 0o600)
 		if err != nil {
 			panic(err)
 		}
@@ -178,20 +182,21 @@ func TestOnCloseReportsFailure(t *testing.T) {
 	}
 }
 
-// TestHandleEventWaitsWhenTheConsoleCloses verifies Ctrl+C is reported as
+// TestCloseHandlerWaitsWhenTheConsoleCloses verifies Ctrl+C is reported as
 // handled without waiting for the program to quit, and that a closing console
 // waits, since returning ends the program.
-func TestHandleEventWaitsWhenTheConsoleCloses(t *testing.T) {
-	for event, waits := range map[uint32]bool{
+func TestCloseHandlerWaitsWhenTheConsoleCloses(t *testing.T) {
+	for event, waits := range map[uintptr]bool{
 		windows.CTRL_C_EVENT: false, windows.CTRL_BREAK_EVENT: false,
 		windows.CTRL_CLOSE_EVENT: true, windows.CTRL_LOGOFF_EVENT: true, windows.CTRL_SHUTDOWN_EVENT: true,
 	} {
 		quit, release, returned := make(chan struct{}), make(chan struct{}), make(chan uintptr, 1)
 		go func() {
-			returned <- handleEvent(event, func() {
+			handled, _, _ := syscall.SyscallN(closeHandler(func() {
 				close(quit)
 				<-release // still closing
-			})
+			}), event)
+			returned <- handled
 		}()
 		select {
 		case <-quit:
@@ -216,13 +221,18 @@ func TestHandleEventWaitsWhenTheConsoleCloses(t *testing.T) {
 	}
 }
 
-// TestAttachKeepsRedirectedOutput verifies output sent to a file still goes
-// there.
+// TestAttachKeepsRedirectedOutput verifies output sent to a file, a pipe or
+// NUL still goes there. NUL is a character device, like a console.
 func TestAttachKeepsRedirectedOutput(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.txt")
 	report := runFromTerminal(t, "REDIRECT="+out)
 	if !strings.Contains(report, "stdout written=true console=false") {
 		t.Errorf("redirected output went to the console:\n%s", report)
+	}
+	for _, to := range []string{"pipe", "NUL"} {
+		if report := runFromTerminal(t, "REDIRECT="+to); !strings.Contains(report, "stdout written=true console=false") {
+			t.Errorf("output to %s went to the console:\n%s", to, report)
+		}
 	}
 	if got, err := os.ReadFile(out); err != nil || string(got) != "hello\n" {
 		t.Errorf("redirected output = %q, %v", got, err)

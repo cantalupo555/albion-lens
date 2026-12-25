@@ -92,15 +92,53 @@ func appOptions(svc *gui.Service) application.Options {
 	}
 }
 
+// terminal is what the program needs from package console, so that tests can
+// see it being used.
+type terminal struct {
+	attach    func()
+	onClose   func(quit func())
+	showError func(title, message string)
+}
+
+// parseFlags joins the terminal first, since a wrong flag is reported there.
+func parseFlags(term terminal, flags *flag.FlagSet, args []string) error {
+	term.attach()
+	return flags.Parse(args)
+}
+
+// appSteps are the parts of a run, in the order they happen.
+type appSteps struct {
+	start  func() error // begins the capture
+	run    func() error // shows the window until it closes
+	finish func(runErr error)
+}
+
+// runApp goes through steps with Ctrl+C handled from the start. Quitting does
+// nothing before the app runs, so queue holds a request made earlier. An error
+// is shown last: its dialog waits for a click, and data must be saved by then.
+func runApp(term terminal, queue func(func()), quit func(), steps appSteps) error {
+	term.onClose(func() { queue(quit) })
+	if err := steps.start(); err != nil {
+		term.showError("Albion Lens", "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
+		return fmt.Errorf("start capture session: %w", err)
+	}
+	err := steps.run()
+	steps.finish(err)
+	if err != nil {
+		term.showError("Albion Lens", "The window could not open.\n\n"+err.Error())
+		return fmt.Errorf("run gui: %w", err)
+	}
+	return nil
+}
+
 func main() {
+	term := terminal{attach: console.Attach, onClose: console.OnClose, showError: console.ShowError}
 	listFlag := flag.Bool("list", false, "list capture devices and exit")
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
 	debugFlag := flag.Bool("debug", false, "enable handler debug output")
 	discoverFlag := flag.Bool("discover", false, "dump discovered events to output/ on exit")
 	itemsFlag := flag.String("items", "", "path to item database directory")
-	console.Attach() // before anything prints, the flag errors included
-	flag.CommandLine.SetOutput(os.Stderr)
-	flag.Parse()
+	_ = parseFlags(term, flag.CommandLine, os.Args[1:]) // exits on an error
 
 	if *listFlag {
 		if err := capture.PrintDevices(); err != nil {
@@ -127,43 +165,45 @@ func main() {
 
 	app := application.New(appOptions(svc))
 	emitter.wire(app)
-	// Quit does nothing before Run, so a request made while starting is queued.
-	console.OnClose(func() { application.InvokeAsync(app.Quit) })
 
-	if err := svc.Start(); err != nil {
-		for _, entry := range svc.GetSnapshot().Logs {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", entry.Level, entry.Message)
-		}
-		fmt.Fprintln(os.Stderr, "Check capture permissions: run with sudo/admin, or grant the binary (see cmd/gui/README.md).")
-		console.ShowError("Albion Lens", "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
-		log.Fatalf("start capture session: %v", err)
-	}
-
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Albion Lens",
-		Width:  1280,
-		Height: 800,
-	})
-
-	runErr := app.Run()
-	emitter.close()
-	svc.SetLogFallback(os.Stderr)
-	svc.Stop()
-
-	if shouldExport(*discoverFlag) {
-		if path, err := svc.ExportDiscoveredEvents(); err != nil {
-			if runErr != nil {
-				fmt.Fprintf(os.Stderr, "run gui: %v\n", runErr)
+	err := runApp(term, application.InvokeAsync, app.Quit, appSteps{
+		start: func() error {
+			err := svc.Start()
+			if err != nil {
+				for _, entry := range svc.GetSnapshot().Logs {
+					fmt.Fprintf(os.Stderr, "%s: %s\n", entry.Level, entry.Message)
+				}
+				fmt.Fprintln(os.Stderr, "Check capture permissions: run with sudo/admin, or grant the binary (see cmd/gui/README.md).")
 			}
-			fmt.Fprintf(os.Stderr, "Error saving discovered events: %v\n", err)
-			os.Exit(1)
-		} else {
+			return err
+		},
+		run: func() error {
+			app.Window.NewWithOptions(application.WebviewWindowOptions{
+				Title:  "Albion Lens",
+				Width:  1280,
+				Height: 800,
+			})
+			return app.Run()
+		},
+		finish: func(runErr error) {
+			emitter.close()
+			svc.SetLogFallback(os.Stderr)
+			svc.Stop()
+			if !shouldExport(*discoverFlag) {
+				return
+			}
+			path, err := svc.ExportDiscoveredEvents()
+			if err != nil {
+				if runErr != nil {
+					fmt.Fprintf(os.Stderr, "run gui: %v\n", runErr)
+				}
+				fmt.Fprintf(os.Stderr, "Error saving discovered events: %v\n", err)
+				os.Exit(1)
+			}
 			fmt.Printf("Discovered events saved to %s\n", path)
-		}
-	}
-
-	if runErr != nil {
-		console.ShowError("Albion Lens", "The window could not open.\n\n"+runErr.Error())
-		log.Fatalf("run gui: %v", runErr)
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
 	}
 }
