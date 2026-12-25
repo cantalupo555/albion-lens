@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -202,30 +203,57 @@ func backendField[T any](svc *backend.Service, name string) T {
 	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().Interface().(T)
 }
 
+// TestAppOptionsServeTheFrontend verifies the application gets the service the
+// frontend calls and the handler that serves its files.
+func TestAppOptionsServeTheFrontend(t *testing.T) {
+	svc := gui.NewService(gui.ServiceOptions{})
+	opts := appOptions(svc)
+	if len(opts.Services) != 1 || opts.Services[0].Instance() != any(svc) {
+		t.Errorf("services = %v, want only the GUI service", opts.Services)
+	}
+	if opts.Assets.Handler == nil {
+		t.Error("no handler serves the frontend files")
+	}
+}
+
 // TestLinuxPackageMatchesAppID verifies the package installs the launcher and
 // icon under the id the window reports. Desktops pair a window with its
 // launcher by that id, so a mismatch shows a generic taskbar icon.
 func TestLinuxPackageMatchesAppID(t *testing.T) {
-	desktop, err := os.ReadFile("build/linux/" + linuxAppID + ".desktop")
-	if err != nil {
-		t.Fatalf("read launcher named after the application id: %v", err)
+	if got := appOptions(gui.NewService(gui.ServiceOptions{})).Linux.ApplicationID; got != linuxAppID {
+		t.Errorf("window id = %q, want %q", got, linuxAppID)
 	}
-	// A Windows checkout may end lines with CRLF.
-	lines := strings.Split(strings.ReplaceAll(string(desktop), "\r\n", "\n"), "\n")
-	if !slices.Contains(lines, "Icon="+linuxAppID) {
+	launcher := readTrimmedLines(t, "build/linux/"+linuxAppID+".desktop")
+	if !slices.Contains(launcher, "Icon="+linuxAppID) {
 		t.Errorf("launcher icon is not %q", linuxAppID)
 	}
-	nfpm, err := os.ReadFile("build/linux/nfpm/nfpm.yaml")
-	if err != nil {
-		t.Fatalf("read package config: %v", err)
-	}
-	for _, dst := range []string{
-		"/usr/share/applications/" + linuxAppID + ".desktop",
-		"/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
-		"/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
+	nfpm := readTrimmedLines(t, "build/linux/nfpm/nfpm.yaml")
+	for src, dst := range map[string]string{
+		"linux/" + linuxAppID + ".desktop": "/usr/share/applications/" + linuxAppID + ".desktop",
+		"appicon.svg":                      "/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
+		"linux/appicon-256.png":            "/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
 	} {
-		if !strings.Contains(string(nfpm), `dst: "`+dst+`"`) {
-			t.Errorf("package does not install %s", dst)
+		i := slices.Index(nfpm, `- src: "./build/`+src+`"`)
+		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != `dst: "`+dst+`"` {
+			t.Errorf("package does not install %s as %s", src, dst)
+		}
+		if _, err := os.Stat("build/" + src); err != nil {
+			t.Errorf("packaged file: %v", err)
 		}
 	}
+}
+
+// readTrimmedLines returns the lines of path without surrounding space, which
+// also drops the CR of a Windows checkout.
+func readTrimmedLines(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	return lines
 }
