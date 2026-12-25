@@ -17,6 +17,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// linuxAppID identifies the window to Linux desktops. It must equal the base
+// name of the installed .desktop file, or the taskbar shows a generic icon.
+const linuxAppID = "io.github.cantalupo555.albionlens"
+
 //go:embed all:frontend/dist
 var assets embed.FS
 
@@ -73,6 +77,20 @@ func shouldExport(discover bool) bool {
 	return discover
 }
 
+// appOptions configures the desktop application around svc.
+func appOptions(svc *gui.Service) application.Options {
+	return application.Options{
+		Name:  "Albion Lens",
+		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
+		Services: []application.Service{
+			application.NewService(svc),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+	}
+}
+
 func main() {
 	listFlag := flag.Bool("list", false, "list capture devices and exit")
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
@@ -104,15 +122,7 @@ func main() {
 		Emitter: emitter,
 	})
 
-	app := application.New(application.Options{
-		Name: "Albion Lens",
-		Services: []application.Service{
-			application.NewService(svc),
-		},
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-		},
-	})
+	app := application.New(appOptions(svc))
 	emitter.wire(app)
 
 	if err := svc.Start(); err != nil {
