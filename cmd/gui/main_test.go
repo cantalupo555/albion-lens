@@ -215,6 +215,11 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	if opts.Assets.Handler == nil {
 		t.Fatal("no handler serves the frontend files")
 	}
+	// A fresh clone has no built frontend to embed. CI always builds it first,
+	// so there a missing one is a failure.
+	if _, err := assets.Open("frontend/dist/index.html"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("frontend not built: run pnpm --dir cmd/gui/frontend run build")
+	}
 	page := httptest.NewRecorder()
 	opts.Assets.Handler.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
 	if page.Code != 200 || !strings.Contains(page.Body.String(), "<title>Albion Lens</title>") {
