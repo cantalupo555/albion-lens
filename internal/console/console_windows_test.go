@@ -1,7 +1,10 @@
 package console
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -64,6 +67,9 @@ func runDesktop() {
 		panic(err)
 	}
 	interrupted := make(chan struct{}, 1)
+	if os.Getenv("NO_OUTPUT") != "" { // what a shell gives a desktop program
+		os.Stdout, os.Stderr = nil, nil
+	}
 	Attach()
 	OnClose(func() { interrupted <- struct{}{} })
 	var mode uint32
@@ -72,10 +78,7 @@ func runDesktop() {
 		fmt.Fprintf(report, "%s written=%t console=%t\n", name, err == nil,
 			windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil)
 	}
-	// A shell gives a desktop program no output at all.
-	none := output(nil)
-	fmt.Fprintf(report, "no output console=%t\n", none != nil && windows.GetConsoleMode(windows.Handle(none.Fd()), &mode) == nil)
-	fmt.Fprintf(report, "attached=%t\nready\n", attached)
+	fmt.Fprintf(report, "attached=%t log=%t\nready\n", attached, log.Writer() == os.Stderr)
 	select {
 	case <-interrupted:
 		fmt.Fprintln(report, "interrupted")
@@ -109,28 +112,91 @@ func runFromTerminal(t *testing.T, env ...string) string {
 }
 
 // TestAttachUsesTheTerminal verifies output and Ctrl+C work in the terminal
-// that started the program.
+// that started the program, whether or not it handed its output over.
 func TestAttachUsesTheTerminal(t *testing.T) {
-	report := runFromTerminal(t)
-	for _, want := range []string{
-		"attached=true", "stdout written=true console=true", "stderr written=true console=true",
-		"no output console=true", "interrupted",
-	} {
-		if !strings.Contains(report, want) {
-			t.Errorf("missing %q in:\n%s", want, report)
+	for _, env := range []string{"NO_OUTPUT=", "NO_OUTPUT=1"} {
+		report := runFromTerminal(t, env)
+		for _, want := range []string{
+			"attached=true log=true", "stdout written=true console=true", "stderr written=true console=true", "interrupted",
+		} {
+			if !strings.Contains(report, want) {
+				t.Errorf("%s: missing %q in:\n%s", env, want, report)
+			}
 		}
 	}
 }
 
+// setAttached makes the program look started with or without a console.
+func setAttached(t *testing.T, value bool) {
+	t.Helper()
+	before := attached
+	t.Cleanup(func() { attached = before })
+	attached = value
+}
+
+// TestShowErrorOnlyWithoutTerminal verifies the dialog appears only when the
+// message could not be read anywhere else.
+func TestShowErrorOnlyWithoutTerminal(t *testing.T) {
+	original := messageBox
+	defer func() { messageBox = original }()
+	var shown []string
+	messageBox = func(_ windows.HWND, text, caption *uint16, _ uint32) (int32, error) {
+		shown = append(shown, windows.UTF16PtrToString(caption)+": "+windows.UTF16PtrToString(text))
+		return 1, nil
+	}
+	setAttached(t, true)
+	ShowError("Albion Lens", "in a terminal")
+	if len(shown) != 0 {
+		t.Errorf("a dialog blocked the terminal: %q", shown)
+	}
+	setAttached(t, false)
+	ShowError("Albion Lens", "no capture")
+	if len(shown) != 1 || shown[0] != "Albion Lens: no capture" {
+		t.Errorf("dialogs = %q, want the error", shown)
+	}
+}
+
+// TestOnCloseReportsFailure verifies a handler that cannot be registered is
+// reported, and that none is without a console.
+func TestOnCloseReportsFailure(t *testing.T) {
+	original := registerHandler
+	defer func() { registerHandler = original }()
+	calls := 0
+	registerHandler = func(uintptr) error {
+		calls++
+		return errors.New("refused")
+	}
+	var out bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&out)
+
+	setAttached(t, false)
+	OnClose(func() {})
+	if calls != 0 || out.Len() != 0 {
+		t.Errorf("without a console: %d handlers, log %q", calls, out.String())
+	}
+	setAttached(t, true)
+	OnClose(func() {})
+	if calls != 1 || !strings.Contains(out.String(), "Ctrl+C will not save before closing: refused") {
+		t.Errorf("%d handlers, log %q, want the failure", calls, out.String())
+	}
+}
+
 // TestHandleEventWaitsWhenTheConsoleCloses verifies Ctrl+C is reported as
-// handled, and that a closing console waits, since returning ends the program.
+// handled without waiting for the program to quit, and that a closing console
+// waits, since returning ends the program.
 func TestHandleEventWaitsWhenTheConsoleCloses(t *testing.T) {
 	for event, waits := range map[uint32]bool{
 		windows.CTRL_C_EVENT: false, windows.CTRL_BREAK_EVENT: false,
 		windows.CTRL_CLOSE_EVENT: true, windows.CTRL_LOGOFF_EVENT: true, windows.CTRL_SHUTDOWN_EVENT: true,
 	} {
-		quit, returned := make(chan struct{}), make(chan uintptr, 1)
-		go func() { returned <- handleEvent(event, func() { close(quit) }) }()
+		quit, release, returned := make(chan struct{}), make(chan struct{}), make(chan uintptr, 1)
+		go func() {
+			returned <- handleEvent(event, func() {
+				close(quit)
+				<-release // still closing
+			})
+		}()
 		select {
 		case <-quit:
 		case <-time.After(5 * time.Second):
@@ -147,9 +213,10 @@ func TestHandleEventWaitsWhenTheConsoleCloses(t *testing.T) {
 			}
 		case <-time.After(limit):
 			if !waits {
-				t.Errorf("event %d never returned", event)
+				t.Errorf("event %d waited for the program to quit", event)
 			}
 		}
+		close(release)
 	}
 }
 

@@ -20,6 +20,18 @@ var (
 	setConsoleCtrlHandler = kernel32.NewProc("SetConsoleCtrlHandler")
 )
 
+// Replaced in tests: a dialog would wait for a click, and registering a handler
+// does not fail on demand.
+var (
+	messageBox      = windows.MessageBox
+	registerHandler = func(handler uintptr) error {
+		if ok, _, err := setConsoleCtrlHandler.Call(handler, 1); ok == 0 {
+			return err
+		}
+		return nil
+	}
+)
+
 // attached is false when nobody can see what the program prints.
 var attached bool
 
@@ -63,14 +75,14 @@ func OnClose(quit func()) {
 	handler := syscall.NewCallback(func(event uint32) uintptr {
 		return handleEvent(event, quit)
 	})
-	if ok, _, err := setConsoleCtrlHandler.Call(handler, 1); ok == 0 {
+	if err := registerHandler(handler); err != nil {
 		log.Printf("Ctrl+C will not save before closing: %v", err)
 	}
 }
 
 // handleEvent runs quit for a console event and reports it as handled.
 func handleEvent(event uint32, quit func()) uintptr {
-	go quit()
+	go quit() // Windows does not wait long for this handler
 	if event != windows.CTRL_C_EVENT && event != windows.CTRL_BREAK_EVENT {
 		// The console is closing: Windows ends the program when this returns,
 		// or after a few seconds, so leave it that time to finish.
@@ -92,5 +104,5 @@ func ShowError(title, message string) {
 	if err != nil {
 		return
 	}
-	_, _ = windows.MessageBox(0, text, caption, windows.MB_OK|windows.MB_ICONERROR)
+	_, _ = messageBox(0, text, caption, windows.MB_OK|windows.MB_ICONERROR)
 }

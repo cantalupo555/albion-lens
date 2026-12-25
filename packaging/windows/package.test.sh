@@ -51,7 +51,7 @@ for programs in "missing gui" "tui missing"; do
 done
 echo "ok (a missing program stops it and keeps the previous zip)"
 
-printf '#!/bin/sh\nexit 1\n' > "$TMP/fakebin/7z"
+printf '#!/bin/sh\necho partial > "$4"\nexit 1\n' > "$TMP/fakebin/7z" # $4 is the archive
 chmod +x "$TMP/fakebin/7z"
 if PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" "$TMP/tui" "$TMP/gui" "$TMP/kept.zip" >/dev/null 2>&1; then
   fail "succeeded when 7z failed"
