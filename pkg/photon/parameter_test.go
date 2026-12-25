@@ -1155,54 +1155,51 @@ func TestParametersGetAnyLastDuplicate(t *testing.T) {
 	}
 }
 
+// poolReuseAttempts bounds retries in tests that observe sync.Pool reuse.
+// The pool may drop any Put (at random for 1 in 4 under -race), so one miss
+// proves nothing, while a lost release misses on every attempt.
+const poolReuseAttempts = 100
+
 // TestParameterBufferReuseClearsBlobsAfterMalformed pins the error-path
 // release in decodeParameters: a malformed scan must return its pooled
 // buffer, so the next valid packet reuses the same pooled storage.
 func TestParameterBufferReuseClearsBlobsAfterMalformed(t *testing.T) {
-	// Lock the goroutine to one OS thread so the pooled buffer Put/Get
-	// pair cannot miss the previous P's private slot and false-red.
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	handler := &captureParamsHandler{}
-	parser := NewParser(handler)
-	defer parser.Close()
-
-	oldGC := debug.SetGCPercent(-1)
-	defer debug.SetGCPercent(oldGC)
-
 	validBody := []byte{0xF3, MessageTypeEventData, 1}
 	validBody = appendVarint(validBody, 1)
 	validBody = append(validBody, 1, P18String, 2, 'o', 'k')
 	valid := buildCommandPacket(CommandTypeSendReliable, nil, validBody)
-
-	if err := parser.ParsePacket(valid); err != nil {
-		t.Fatalf("valid ParsePacket: %v", err)
-	}
-	first, ok := handler.params.(*Parameters)
-	if !ok {
-		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
-	}
 
 	// Malformed: string parameter claims 5 bytes but carries only 1, so
 	// the scan fails partway through the entry.
 	badBody := []byte{0xF3, MessageTypeEventData, 1}
 	badBody = appendVarint(badBody, 1)
 	badBody = append(badBody, 1, P18String, 0x05, 'a')
-	if err := parser.ParsePacket(buildCommandPacket(CommandTypeSendReliable, nil, badBody)); err != nil {
-		t.Fatalf("malformed ParsePacket: %v", err)
+	malformed := buildCommandPacket(CommandTypeSendReliable, nil, badBody)
+
+	handler := &captureParamsHandler{}
+	parser := NewParser(handler)
+	defer parser.Close()
+
+	parse := func(name string, packet []byte) *Parameters {
+		t.Helper()
+		if err := parser.ParsePacket(packet); err != nil {
+			t.Fatalf("%s ParsePacket: %v", name, err)
+		}
+		params, ok := handler.params.(*Parameters)
+		if !ok {
+			t.Fatalf("handler params type = %T, want *Parameters", handler.params)
+		}
+		return params
 	}
 
-	if err := parser.ParsePacket(valid); err != nil {
-		t.Fatalf("valid-after-malformed ParsePacket: %v", err)
+	for range poolReuseAttempts {
+		first := parse("valid", valid)
+		parse("malformed", malformed)
+		if parse("valid-after-malformed", valid) == first {
+			return
+		}
 	}
-	second, ok := handler.params.(*Parameters)
-	if !ok {
-		t.Fatalf("handler params type = %T, want *Parameters", handler.params)
-	}
-	if second != first {
-		t.Fatal("pooled buffer not reused after malformed scan: error-path release missing")
-	}
+	t.Fatalf("pooled buffer never reused after malformed scan in %d attempts: error-path release missing", poolReuseAttempts)
 }
 
 // TestParametersRange pins single-pass iteration: entries are yielded in
