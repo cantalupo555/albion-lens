@@ -3,6 +3,7 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
@@ -212,7 +213,17 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 		t.Errorf("services = %v, want only the GUI service", opts.Services)
 	}
 	if opts.Assets.Handler == nil {
-		t.Error("no handler serves the frontend files")
+		t.Fatal("no handler serves the frontend files")
+	}
+	// A fresh clone has no built frontend to embed. CI always builds it first,
+	// so there a missing one is a failure.
+	if _, err := assets.Open("frontend/dist/index.html"); err != nil && os.Getenv("CI") == "" {
+		t.Skip("frontend not built: run pnpm --dir cmd/gui/frontend run build")
+	}
+	page := httptest.NewRecorder()
+	opts.Assets.Handler.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "<title>Albion Lens</title>") {
+		t.Errorf("frontend page: status %d, body %q", page.Code, page.Body)
 	}
 }
 
@@ -227,14 +238,14 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 	if !slices.Contains(launcher, "Icon="+linuxAppID) {
 		t.Errorf("launcher icon is not %q", linuxAppID)
 	}
-	nfpm := readTrimmedLines(t, "build/linux/nfpm/nfpm.yaml")
+	nfpm := readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml")
 	for src, dst := range map[string]string{
 		"linux/" + linuxAppID + ".desktop": "/usr/share/applications/" + linuxAppID + ".desktop",
 		"appicon.svg":                      "/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
 		"linux/appicon-256.png":            "/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
 	} {
-		i := slices.Index(nfpm, `- src: "./build/`+src+`"`)
-		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != `dst: "`+dst+`"` {
+		i := slices.Index(nfpm, "- src: ./cmd/gui/build/"+src)
+		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != "dst: "+dst {
 			t.Errorf("package does not install %s as %s", src, dst)
 		}
 		if _, err := os.Stat("build/" + src); err != nil {
@@ -243,17 +254,64 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 	}
 }
 
-// TestLinuxPackageDependencyNames pins the library names, which differ on each
-// distribution. A wrong one makes the package impossible to install.
-func TestLinuxPackageDependencyNames(t *testing.T) {
-	nfpm := strings.Join(readTrimmedLines(t, "build/linux/nfpm/nfpm.yaml"), "\n")
-	for format, want := range map[string]string{
-		"deb":       "\ndepends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4 | libwebkit2gtk-6.0-4\n- libcap2-bin\n- desktop-file-utils\n\n",
-		"rpm":       "\nrpm:\ndepends:\n- gtk4\n- webkitgtk6.0\n- libcap\n- desktop-file-utils\n\n",
-		"archlinux": "\narchlinux:\ndepends:\n- gtk4\n- webkitgtk-6.0\n- libcap\n- desktop-file-utils\n\n",
+// TestLocalBuildUsesSharedPackage verifies the local packaging tasks fill the
+// shared package config with both programs, under the names it expects.
+func TestLocalBuildUsesSharedPackage(t *testing.T) {
+	tasks := strings.Join(readTrimmedLines(t, "build/linux/Taskfile.yml"), "\n")
+	const config = "packaging/nfpm/albion-lens.yaml"
+	for name, format := range map[string]string{"deb": "deb", "rpm": "rpm", "aur": "archlinux"} {
+		_, task, _ := strings.Cut(tasks, "\ngenerate:"+name+":\n")
+		task, _, _ = strings.Cut(task, "\n\n")
+		// The config names its files from the repository root.
+		want := "dir: '{{.REPO_DIR}}'\ncmds:\n- task: stage:package\n" +
+			`- wails3 tool package -name "{{.PACKAGE_NAME}}" -format ` + format + " -config ./" + config + " -out {{.ROOT_DIR}}/bin"
+		if !strings.Contains(task, want) {
+			t.Errorf("generate:%s = %q, want %q in it", name, task, want)
+		}
+	}
+	for _, want := range []string{
+		"PACKAGE_NAME: albion-lens\n",
+		"REPO_DIR: '{{.ROOT_DIR}}/../..'\n",
+		// The env keeps the names Go uses: the rpm and Arch tasks export others.
+		"stage:package:\nsummary: Puts the TUI and the GUI where the shared package config expects them\ninternal: true\ndir: '{{.REPO_DIR}}'\ncmds:\n- mkdir -p bin\n" +
+			`- go build -trimpath -buildvcs=false -ldflags="-w -s -X main.appVersion={{.APP_VERSION}}" -o bin/albion-lens ./cmd/tui` + "\n" +
+			"- cp {{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}} bin/{{.APP_NAME}}\nenv:\nGOOS: linux\nGOARCH: '{{.ARCH | default ARCH}}'\n",
+		// An exact name leaves out old albion-lens-gui packages.
+		`sign --input "{{.BIN_DIR}}/{{.PACKAGE_NAME}}.deb" `,
+		`sign --input "{{.BIN_DIR}}/{{.PACKAGE_NAME}}.rpm" `,
 	} {
-		if !strings.Contains(nfpm, want) {
-			t.Errorf("%s dependencies are not %q", format, want)
+		if !strings.Contains(tasks, want) {
+			t.Errorf("Linux tasks are missing %q", want)
+		}
+	}
+	if !slices.Contains(readTrimmedLines(t, "Taskfile.yml"), `APP_NAME: "albion-lens-gui"`) {
+		t.Error("the GUI is not built as albion-lens-gui")
+	}
+	nfpm := readTrimmedLines(t, "../../"+config)
+	for _, name := range []string{"albion-lens", "albion-lens-gui"} {
+		i := slices.Index(nfpm, "- src: ./bin/"+name)
+		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != "dst: /usr/bin/"+name {
+			t.Errorf("package does not install ./bin/%s as /usr/bin/%s", name, name)
+		}
+	}
+}
+
+// TestLinuxPackageDependencyNames pins the library names, which differ on each
+// distribution. A wrong one leaves the GUI without its libraries, or both
+// programs without the tool that lets them capture.
+func TestLinuxPackageDependencyNames(t *testing.T) {
+	nfpm := strings.Join(readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml"), "\n")
+	common, overrides, _ := strings.Cut(nfpm, "\noverrides:\n")
+	rpm, arch, _ := strings.Cut(overrides, "\narchlinux:\n")
+	for format, c := range map[string]struct{ section, want string }{
+		"deb capture": {common, "\ndepends:\n- libcap2-bin\n"},
+		"rpm capture": {rpm, "\ndepends:\n- libcap\n"},
+		"deb":         {common, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
+		"rpm":         {rpm, "\nrecommends:\n- gtk4\n- webkitgtk6.0\n- desktop-file-utils"},
+		"archlinux":   {arch, "\ndepends:\n- libcap\n- gtk4\n- webkitgtk-6.0\n- desktop-file-utils\nscripts:"},
+	} {
+		if !strings.Contains(c.section, c.want) {
+			t.Errorf("%s dependencies are not %q", format, c.want)
 		}
 	}
 }
