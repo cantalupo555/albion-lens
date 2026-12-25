@@ -7,6 +7,7 @@ maintainer: cantalupo555 <cantalupo@protonmail.com>
 description: |
   Real-time network traffic analyzer for Albion Online.
   Captures and decodes game packets to provide insights into game events.
+  Includes a terminal UI (albion-lens) and a desktop GUI (albion-lens -gui).
 vendor: cantalupo555
 homepage: https://github.com/cantalupo555/albion-lens
 license: GPL-3.0
@@ -15,15 +16,58 @@ contents:
     dst: /usr/bin/albion-lens
     file_info:
       mode: 0755
+  # albion-lens -gui runs the executable installed next to it.
+  - src: ./bin/albion-lens-gui
+    dst: /usr/bin/albion-lens-gui
+    file_info:
+      mode: 0755
+  - src: ./cmd/gui/build/appicon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.cantalupo555.albionlens.svg
+  - src: ./cmd/gui/build/linux/appicon-256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/io.github.cantalupo555.albionlens.png
+  # The file name must equal linuxAppID in cmd/gui/main.go: desktops match a
+  # window to its launcher, and so to its icon, by that id.
+  - src: ./cmd/gui/build/linux/io.github.cantalupo555.albionlens.desktop
+    dst: /usr/share/applications/io.github.cantalupo555.albionlens.desktop
   - src: ./README.md
     dst: /usr/share/doc/albion-lens/README.md
     file_info:
       mode: 0644
+# Development builds shipped the GUI as a separate package.
+replaces:
+  - albion-lens-gui
+conflicts:
+  - albion-lens-gui
 depends:
   - libcap2-bin
+# Only the GUI needs these. apt and dnf install them by default, and the
+# terminal UI still installs and runs where they are unavailable or declined.
+recommends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
+  - desktop-file-utils
 overrides:
   rpm:
+    replaces:
+      - albion-lens-gui
+    conflicts:
+      - albion-lens-gui
     depends:
       - libcap
+    recommends:
+      - gtk4
+      - webkitgtk6.0
+      - desktop-file-utils
+  archlinux:
+    replaces:
+      - albion-lens-gui
+    conflicts:
+      - albion-lens-gui
+    # Arch packages have no "recommends".
+    depends:
+      - libcap
+      - gtk4
+      - webkitgtk-6.0
+      - desktop-file-utils
 scripts:
   postinstall: ./packaging/nfpm/scripts/postinstall.sh

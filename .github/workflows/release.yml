@@ -209,101 +209,10 @@ jobs:
           } >> $GITHUB_OUTPUT
 
   # ===========================================================================
-  # Linux Builds (native builds with .deb and .rpm packages)
+  # Linux Builds (native builds; one .deb/.rpm carries the TUI and the GUI)
   # NOTE: Linux capture is pure Go (AF_PACKET); builds run natively per-arch
   # ===========================================================================
   build-linux:
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            arch: amd64
-          - os: ubuntu-24.04-arm
-            arch: arm64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
-      - name: Verify runner architecture
-        run: |
-          actual="$(go env GOARCH)"
-          if [ "$actual" != "${{ matrix.arch }}" ]; then
-            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
-            exit 1
-          fi
-
-      - name: Get version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Build binary
-        run: |
-          mkdir -p bin
-          go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
-            -o bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} \
-            ./cmd/tui
-
-      - name: Verify stamped app version
-        run: |
-          ./bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} -list 2>version-banner.txt >/dev/null || true
-          grep -Fxq "albion-lens ${{ steps.version.outputs.VERSION }}" version-banner.txt
-
-      - name: Verify nfpm version floor
-        run: |
-          v="${{ env.NFPM_VERSION }}"
-          lowest="v2.49.0"
-          first="$(printf '%s\n%s\n' "$lowest" "$v" | sort -V | head -n1)"
-          if [ "$v" = "latest" ] || { [ "$first" = "$v" ] && [ "$v" != "$lowest" ]; }; then
-            echo "NFPM_VERSION '$v' unacceptable: must be pinned >= $lowest (GHSA-cfgx-mprf-xh64, GHSA-839m-5qhj-w4rm patched in 2.49.0)" >&2
-            exit 1
-          fi
-
-      - name: Install nfpm (pinned)
-        # Pinned via NFPM_VERSION: v2.49.1 requires Go >= 1.27.4, satisfied by the
-        # pinned 1.27 toolchain above. (v2.48.0 is affected by GHSA-cfgx-mprf-xh64
-        # and GHSA-839m-5qhj-w4rm, patched in 2.49.0 — do not downgrade the pin.)
-        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
-
-      - name: Stage binary for nfpm
-        run: cp bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} bin/albion-lens
-
-      - name: Build .deb package
-        env:
-          APP_VERSION: ${{ steps.version.outputs.VERSION }}
-          GOARCH: ${{ matrix.arch }}
-        run: |
-          nfpm package -p deb -f packaging/nfpm/albion-lens.yaml
-          mv *.deb bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
-
-      - name: Build .rpm package
-        env:
-          APP_VERSION: ${{ steps.version.outputs.VERSION }}
-          GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
-        run: |
-          nfpm package -p rpm -f packaging/nfpm/albion-lens.yaml
-          mv *.rpm bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: binaries-linux-${{ matrix.arch }}
-          path: |
-            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}
-            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
-            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
-
-  # ===========================================================================
-  # GUI Linux Builds (native builds - GTK/WebKit stack)
-  # ===========================================================================
-  build-gui-linux:
     strategy:
       matrix:
         include:
@@ -351,6 +260,18 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
 
+      - name: Build binary
+        run: |
+          mkdir -p bin
+          go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
+            -o bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} \
+            ./cmd/tui
+
+      - name: Verify stamped app version
+        run: |
+          ./bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} -list 2>version-banner.txt >/dev/null || true
+          grep -Fxq "albion-lens ${{ steps.version.outputs.VERSION }}" version-banner.txt
+
       - name: Build frontend
         working-directory: cmd/gui/frontend
         run: |
@@ -359,9 +280,9 @@ jobs:
 
       - name: Build GUI binary
         run: |
-          mkdir -p cmd/gui/bin bin
+          mkdir -p bin
           CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
-            -o cmd/gui/bin/albion-lens-gui ./cmd/gui
+            -o bin/albion-lens-gui ./cmd/gui
 
       - name: Verify nfpm version floor
         run: |
@@ -374,31 +295,38 @@ jobs:
           fi
 
       - name: Install nfpm (pinned)
+        # Pinned via NFPM_VERSION: v2.49.1 requires Go >= 1.27.4, satisfied by the
+        # pinned 1.27 toolchain above. (v2.48.0 is affected by GHSA-cfgx-mprf-xh64
+        # and GHSA-839m-5qhj-w4rm, patched in 2.49.0 — do not downgrade the pin.)
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@${{ env.NFPM_VERSION }}
 
+      - name: Stage binary for nfpm
+        run: cp bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }} bin/albion-lens
+
       - name: Build .deb package
-        working-directory: cmd/gui
         env:
           APP_VERSION: ${{ steps.version.outputs.VERSION }}
           GOARCH: ${{ matrix.arch }}
         run: |
-          nfpm package -p deb -f build/linux/nfpm/nfpm.yaml
-          mv albion-lens-gui_*.deb ${{ github.workspace }}/bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
+          nfpm package -p deb -f packaging/nfpm/albion-lens.yaml
+          mv *.deb bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
 
       - name: Build .rpm package
-        working-directory: cmd/gui
         env:
           APP_VERSION: ${{ steps.version.outputs.VERSION }}
           GOARCH: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
         run: |
-          nfpm package -p rpm -f build/linux/nfpm/nfpm.yaml
-          mv albion-lens-gui-*.rpm ${{ github.workspace }}/bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
+          nfpm package -p rpm -f packaging/nfpm/albion-lens.yaml
+          mv *.rpm bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
 
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: binaries-gui-linux-${{ matrix.arch }}
-          path: bin/*
+          name: binaries-linux-${{ matrix.arch }}
+          path: |
+            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}
+            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.deb
+            bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
 
   # ===========================================================================
   # Windows Builds (native builds - CGO required for WinPcap)
@@ -704,7 +632,7 @@ jobs:
   release:
     permissions:
       contents: write
-    needs: [changelog, build-linux, build-gui-linux, build-windows, build-gui-windows, build-macos, build-gui-macos]
+    needs: [changelog, build-linux, build-windows, build-gui-windows, build-macos, build-gui-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts

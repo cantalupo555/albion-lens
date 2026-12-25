@@ -170,7 +170,7 @@ bash packaging/macos/bundle-app.sh bin/albion-lens-gui 1.2.3 dist-macos   # <ver
 open dist-macos/AlbionLens.app
 ```
 
-Linux packages are built with nfpm from `packaging/nfpm/albion-lens.yaml` (TUI) and `cmd/gui/build/linux/nfpm/nfpm.yaml` (GUI); both postinstall scripts grant `cap_net_raw+ep` on their binary.
+The Linux package is built with nfpm from `packaging/nfpm/albion-lens.yaml` and carries both programs. It expects them in `bin/albion-lens` and `bin/albion-lens-gui`, and its postinstall script grants `cap_net_raw+ep` on each. `albion-lens -gui` starts the `albion-lens-gui` in its own folder, so it also works from `bin/`.
 
 ## Troubleshooting
 

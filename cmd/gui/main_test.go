@@ -206,26 +206,33 @@ func backendField[T any](svc *backend.Service, name string) T {
 // icon under the id the window reports. Desktops pair a window with its
 // launcher by that id, so a mismatch shows a generic taskbar icon.
 func TestLinuxPackageMatchesAppID(t *testing.T) {
-	desktop, err := os.ReadFile("build/linux/" + linuxAppID + ".desktop")
-	if err != nil {
-		t.Fatalf("read launcher named after the application id: %v", err)
-	}
-	// A Windows checkout may end lines with CRLF.
-	lines := strings.Split(strings.ReplaceAll(string(desktop), "\r\n", "\n"), "\n")
-	if !slices.Contains(lines, "Icon="+linuxAppID) {
+	launcher := readTrimmedLines(t, "build/linux/"+linuxAppID+".desktop")
+	if !slices.Contains(launcher, "Icon="+linuxAppID) {
 		t.Errorf("launcher icon is not %q", linuxAppID)
 	}
-	nfpm, err := os.ReadFile("build/linux/nfpm/nfpm.yaml")
-	if err != nil {
-		t.Fatalf("read package config: %v", err)
-	}
+	nfpm := readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml")
 	for _, dst := range []string{
 		"/usr/share/applications/" + linuxAppID + ".desktop",
 		"/usr/share/icons/hicolor/scalable/apps/" + linuxAppID + ".svg",
 		"/usr/share/icons/hicolor/256x256/apps/" + linuxAppID + ".png",
 	} {
-		if !strings.Contains(string(nfpm), `dst: "`+dst+`"`) {
+		if !slices.Contains(nfpm, "dst: "+dst) {
 			t.Errorf("package does not install %s", dst)
 		}
 	}
+}
+
+// readTrimmedLines returns the lines of path without surrounding space, which
+// also drops the CR of a Windows checkout.
+func readTrimmedLines(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSpace(lines[i])
+	}
+	return lines
 }

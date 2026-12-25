@@ -56,9 +56,9 @@ Without it, capture fails to open any device and the app exits with
 a fatal log naming each failed device before the window opens;
 grant the capability (or run with sudo) and retry. Packaged installs
 apply this grant at install time (see the nfpm postinstall script under
-`cmd/gui/build/linux/nfpm/scripts/`), and it is reapplied on every package
+`packaging/nfpm/scripts/`), and it is reapplied on every package
 upgrade. Release builds publish the GUI alongside the TUI from one tag:
-Linux `.deb`/`.rpm` (this directory's nfpm config), a Windows executable
+Linux `.deb`/`.rpm` that carry both programs (`packaging/nfpm/`), a Windows executable
 with a `requireAdministrator` manifest (see `packaging/windows/` in the
 repository root), and an unsigned macOS `AlbionLens.app` bundle plus the
 one-time `install-access-bpf.sh` setup — log out/in or reboot afterwards
@@ -66,6 +66,7 @@ if capture still fails (see `packaging/macos/`).
 
 ## Flags
 
+`albion-lens -gui` opens this program and passes the other flags on.
 Mirrors the TUI flags: `-list` (devices, exits before the GUI),
 `-device`, `-debug`, `-discover` (dumps discovered events to
 `output/` on exit), `-items` (item database directory).

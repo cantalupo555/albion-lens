@@ -1,0 +1,115 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+)
+
+// guiFlagName is the flag that opens the desktop GUI instead of the TUI.
+const guiFlagName = "gui"
+
+// loaderFailure is the exit status of the Linux dynamic loader when a shared
+// library is missing.
+const loaderFailure = 127
+
+// guiPath returns the GUI executable installed next to self.
+func guiPath(self, goos string) string {
+	name := "albion-lens-gui"
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return filepath.Join(filepath.Dir(self), name)
+}
+
+// guiArgs rebuilds the flags set on fs for the GUI, which accepts the same
+// ones, leaving out the flag that selected it.
+func guiArgs(fs *flag.FlagSet) []string {
+	var args []string
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name != guiFlagName {
+			args = append(args, "-"+f.Name+"="+f.Value.String())
+		}
+	})
+	return args
+}
+
+// launchGUI runs the GUI installed next to this executable until it closes
+// and returns the exit status to report.
+//
+// The GUI is a separate executable because it links GTK and WebKit: linking
+// them here would stop the TUI from starting on machines without them.
+func launchGUI(args []string, stdout, stderr io.Writer) int {
+	self, err := os.Executable()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "Error locating the GUI: %v\n", err)
+		return 1
+	}
+	return runGUI(guiPath(self, runtime.GOOS), args, stdout, stderr)
+}
+
+// runGUI runs the GUI executable at path. On an interrupt or a termination
+// request it stays alive until the GUI has saved its data and exited.
+func runGUI(path string, args []string, stdout, stderr io.Writer) int {
+	cmd := exec.Command(path, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "The GUI is not installed: %s not found.\n", path)
+			fmt.Fprintln(stderr, "Get it from https://github.com/cantalupo555/albion-lens/releases")
+		} else {
+			fmt.Fprintf(stderr, "Error starting the GUI: %v\n", err)
+		}
+		return 1
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case sig := <-signals:
+			// Ctrl+C reaches the whole terminal group, so the GUI already
+			// has it; a second one could cut its shutdown short.
+			if sig != os.Interrupt {
+				// Fails only when the GUI has already exited.
+				_ = cmd.Process.Signal(sig)
+			}
+		case err := <-done:
+			return guiExitStatus(err, stderr)
+		}
+	}
+}
+
+// guiExitStatus maps the result of the GUI process to an exit status,
+// explaining a missing library, which the loader reports only by file name.
+func guiExitStatus(err error, stderr io.Writer) int {
+	if err == nil {
+		return 0
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() < 0 {
+		fmt.Fprintf(stderr, "The GUI stopped unexpectedly: %v\n", err)
+		return 1
+	}
+	if exit.ExitCode() == loaderFailure {
+		fmt.Fprintln(stderr, "The GUI needs GTK 4 and WebKitGTK 6.0. Install them with:")
+		fmt.Fprintln(stderr, "  Debian/Ubuntu: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4")
+		fmt.Fprintln(stderr, "  Fedora:        sudo dnf install gtk4 webkitgtk6.0")
+	}
+	return exit.ExitCode()
+}
