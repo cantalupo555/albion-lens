@@ -4,6 +4,7 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -110,25 +111,28 @@ func parseFlags(term terminal, flags *flag.FlagSet, args []string) error {
 type appSteps struct {
 	start  func() error // begins the capture
 	run    func() error // shows the window until it closes
-	finish func(runErr error)
+	finish func() error // saves the data, also when run failed
 }
 
 // runApp goes through steps with Ctrl+C handled from the start. Quitting does
-// nothing before the app runs, so queue holds a request made earlier. An error
-// is shown last: its dialog waits for a click, and data must be saved by then.
+// nothing before the app runs, so queue holds a request made earlier. Errors
+// are shown last: a dialog waits for a click, and data must be saved by then.
 func runApp(term terminal, queue func(func()), quit func(), steps appSteps) error {
 	term.onClose(func() { queue(quit) })
 	if err := steps.start(); err != nil {
 		term.showError("Albion Lens", "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
 		return fmt.Errorf("start capture session: %w", err)
 	}
-	err := steps.run()
-	steps.finish(err)
-	if err != nil {
-		term.showError("Albion Lens", "The window could not open.\n\n"+err.Error())
-		return fmt.Errorf("run gui: %w", err)
+	runErr, finishErr := steps.run(), steps.finish()
+	if runErr != nil {
+		term.showError("Albion Lens", "The window could not open.\n\n"+runErr.Error())
+		runErr = fmt.Errorf("run gui: %w", runErr)
 	}
-	return nil
+	if finishErr != nil {
+		term.showError("Albion Lens", "Could not save the discovered events.\n\n"+finishErr.Error())
+		finishErr = fmt.Errorf("save discovered events: %w", finishErr)
+	}
+	return errors.Join(runErr, finishErr)
 }
 
 func main() {
@@ -185,22 +189,19 @@ func main() {
 			})
 			return app.Run()
 		},
-		finish: func(runErr error) {
+		finish: func() error {
 			emitter.close()
 			svc.SetLogFallback(os.Stderr)
 			svc.Stop()
 			if !shouldExport(*discoverFlag) {
-				return
+				return nil
 			}
 			path, err := svc.ExportDiscoveredEvents()
 			if err != nil {
-				if runErr != nil {
-					fmt.Fprintf(os.Stderr, "run gui: %v\n", runErr)
-				}
-				fmt.Fprintf(os.Stderr, "Error saving discovered events: %v\n", err)
-				os.Exit(1)
+				return err
 			}
 			fmt.Printf("Discovered events saved to %s\n", path)
+			return nil
 		},
 	})
 	if err != nil {

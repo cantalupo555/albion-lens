@@ -388,17 +388,21 @@ func TestParseFlagsJoinsTheTerminalFirst(t *testing.T) {
 }
 
 // TestRunApp verifies the order of a run: Ctrl+C is handled before the capture
-// starts, and an error is shown only after the data was saved.
+// starts, and every error is shown, but only after the data was saved.
 func TestRunApp(t *testing.T) {
 	failed := errors.New("failed")
 	for _, tc := range []struct {
-		name             string
-		startErr, runErr error
-		want             []string
+		name                        string
+		startErr, runErr, finishErr error
+		want                        []string
 	}{
-		{"closes normally", nil, nil, []string{"handle Ctrl+C", "start", "run", "finish"}},
-		{"no capture", failed, nil, []string{"handle Ctrl+C", "start", "show: Could not start the capture"}},
-		{"no window", nil, failed, []string{"handle Ctrl+C", "start", "run", "finish", "show: The window could not open"}},
+		{"closes normally", nil, nil, nil, []string{"handle Ctrl+C", "start", "run", "finish"}},
+		{"no capture", failed, nil, nil, []string{"handle Ctrl+C", "start", "show: Could not start the capture"}},
+		{"no window", nil, failed, nil, []string{"handle Ctrl+C", "start", "run", "finish", "show: The window could not open"}},
+		{"events not saved", nil, nil, failed, []string{"handle Ctrl+C", "start", "run", "finish", "show: Could not save the discovered events"}},
+		{"neither", nil, failed, errors.New("full disk: failed"), []string{
+			"handle Ctrl+C", "start", "run", "finish", "show: The window could not open", "show: Could not save the discovered events",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []string
@@ -406,7 +410,7 @@ func TestRunApp(t *testing.T) {
 			term := terminal{
 				onClose: func(func()) { step("handle Ctrl+C") },
 				showError: func(_, message string) {
-					if !strings.HasSuffix(message, "\n\nfailed") {
+					if !strings.HasSuffix(message, "failed") {
 						t.Errorf("message %q lacks the cause", message)
 					}
 					summary, _, _ := strings.Cut(message, ".")
@@ -414,20 +418,20 @@ func TestRunApp(t *testing.T) {
 				},
 			}
 			err := runApp(term, nil, nil, appSteps{
-				start: func() error { step("start"); return tc.startErr },
-				run:   func() error { step("run"); return tc.runErr },
-				finish: func(runErr error) {
-					step("finish")
-					if runErr != tc.runErr {
-						t.Errorf("finish got %v, want %v", runErr, tc.runErr)
-					}
-				},
+				start:  func() error { step("start"); return tc.startErr },
+				run:    func() error { step("run"); return tc.runErr },
+				finish: func() error { step("finish"); return tc.finishErr },
 			})
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("steps = %q, want %q", got, tc.want)
 			}
-			if wantErr := errors.Join(tc.startErr, tc.runErr) != nil; errors.Is(err, failed) != wantErr {
-				t.Errorf("err = %v, want failure %t", err, wantErr)
+			for _, want := range []error{tc.startErr, tc.runErr, tc.finishErr} {
+				if want != nil && !errors.Is(err, want) {
+					t.Errorf("err = %v, want it to include %v", err, want)
+				}
+			}
+			if tc.name == "closes normally" && err != nil {
+				t.Errorf("err = %v, want none", err)
 			}
 		})
 	}
@@ -457,7 +461,7 @@ func TestRunAppQueuesAnEarlyQuit(t *testing.T) {
 				}
 				return nil
 			},
-			finish: func(error) {},
+			finish: func() error { return nil },
 		})
 	if err != nil || quits != 1 {
 		t.Errorf("quits = %d, err = %v, want one quit", quits, err)
