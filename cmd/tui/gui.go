@@ -69,7 +69,8 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	defer signal.Stop(signals)
 
 	if err := cmd.Start(); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		// Windows looks the path up first and reports ErrNotFound instead.
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
 			fmt.Fprintf(stderr, "The GUI is not installed: %s not found.\n", path)
 			fmt.Fprintln(stderr, "Get it from https://github.com/cantalupo555/albion-lens/releases")
 		} else {
