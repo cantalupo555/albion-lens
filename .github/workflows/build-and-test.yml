@@ -442,4 +442,5 @@ jobs:
       - name: Test macOS packaging scripts
         run: |
           bash packaging/macos/bundle-app.test.sh
+          bash packaging/macos/package.test.sh
           bash -n packaging/macos/install-access-bpf.sh

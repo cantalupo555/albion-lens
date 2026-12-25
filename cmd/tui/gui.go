@@ -23,6 +23,9 @@ const loaderFailure = 127
 // startGUI starts the GUI process; tests replace it to act during the start.
 var startGUI = (*exec.Cmd).Start
 
+// applicationsDir is where macOS users move apps; tests replace it.
+var applicationsDir = "/Applications"
+
 // guiPaths returns where the GUI may be for the program at self, in order of
 // preference. The first one is where a download puts it.
 func guiPaths(self, goos string) []string {
@@ -36,7 +39,7 @@ func guiPaths(self, goos string) []string {
 		return []string{
 			filepath.Join(dir, app),
 			filepath.Join(dir, name), // a local build
-			filepath.Join("/Applications", app),
+			filepath.Join(applicationsDir, app),
 		}
 	default:
 		return []string{filepath.Join(dir, name)}
@@ -66,7 +69,7 @@ func launchGUI(executable func() (string, error), args []string, stdout, stderr 
 	self, err := executable()
 	var path string
 	if err == nil {
-		path, err = installedGUI(self)
+		path, err = installedGUI(self, runtime.GOOS)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "Error locating the GUI: %v\n", err)
@@ -79,12 +82,12 @@ func launchGUI(executable func() (string, error), args []string, stdout, stderr 
 // should be when it is missing. A link to the
 // program, such as one in a personal bin folder, has no GUI beside it, so the
 // real file decides. Only some systems resolve the link in os.Executable.
-func installedGUI(self string) (string, error) {
+func installedGUI(self, goos string) (string, error) {
 	real, err := filepath.EvalSymlinks(self)
 	if err != nil {
 		return "", err
 	}
-	paths := guiPaths(real, runtime.GOOS)
+	paths := guiPaths(real, goos)
 	for _, path := range paths {
 		if _, err := os.Stat(path); err == nil {
 			return path, nil

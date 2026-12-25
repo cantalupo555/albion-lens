@@ -32,30 +32,38 @@ func TestGUIPaths(t *testing.T) {
 }
 
 // TestInstalledGUIPrefersDownloadedLayout verifies each place is used when the
-// ones before it have no GUI.
+// ones before it have no GUI, and the first one is reported when none has it.
 func TestInstalledGUIPrefersDownloadedLayout(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	program := filepath.Join(dir, "albion-lens")
-	if err := os.WriteFile(program, nil, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	paths := guiPaths(program, runtime.GOOS)
-	for i := len(paths) - 1; i >= 0; i-- {
-		if !strings.HasPrefix(paths[i], dir) {
-			continue // not ours to write to
-		}
-		if err := os.MkdirAll(filepath.Dir(paths[i]), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(paths[i], nil, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := installedGUI(program); err != nil || got != paths[i] {
-			t.Errorf("installedGUI = %q, %v, want %q", got, err, paths[i])
-		}
+	for _, goos := range []string{"linux", "windows", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := applicationsDir
+			applicationsDir = t.TempDir()
+			t.Cleanup(func() { applicationsDir = original })
+
+			program := filepath.Join(dir, "albion-lens")
+			if err := os.WriteFile(program, nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			paths := guiPaths(program, goos)
+			if got, err := installedGUI(program, goos); err != nil || got != paths[0] {
+				t.Errorf("without a GUI: %q, %v, want %q", got, err, paths[0])
+			}
+			for i := len(paths) - 1; i >= 0; i-- {
+				if err := os.MkdirAll(filepath.Dir(paths[i]), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(paths[i], nil, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := installedGUI(program, goos); err != nil || got != paths[i] {
+					t.Errorf("installedGUI = %q, %v, want %q", got, err, paths[i])
+				}
+			}
+		})
 	}
 }
 
@@ -85,11 +93,11 @@ func TestInstalledGUIFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range paths {
-		if got, err := installedGUI(path); err != nil || got != want {
+		if got, err := installedGUI(path, runtime.GOOS); err != nil || got != want {
 			t.Errorf("installedGUI(%q) = %q, %v, want %q", path, got, err, want)
 		}
 	}
-	if got, err := installedGUI(filepath.Join(dir, "missing")); err == nil {
+	if got, err := installedGUI(filepath.Join(dir, "missing"), runtime.GOOS); err == nil {
 		t.Errorf("installedGUI of a missing program = %q, want an error", got)
 	}
 }
