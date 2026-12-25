@@ -2900,6 +2900,38 @@ func TestDiscoveryDecodeStopsAtSampleCap(t *testing.T) {
 	}
 }
 
+// TestDiscoveryDecodeCapCountsKnownParams pins that already sampled params
+// use up the decode cap: with 60 known, a wide event decodes only the 4 new
+// IDs that still fit, plus repeats of those.
+func TestDiscoveryDecodeCapCountsKnownParams(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	table := make(photon.Parameters, 0, 101)
+	for i := 0; i < 100; i++ {
+		table = append(table, photon.Parameter{ID: byte(i), Kind: photon.P18String, Blob: []byte{0x01, 'v'}})
+	}
+	handler.OnEvent(50, table[:60])
+	if got := len(handler.GetDiscoveredEvents()[50].SampleData); got != 60 {
+		t.Fatalf("seeded SampleData = %d, want 60", got)
+	}
+
+	params := &countingParams{inner: append(table,
+		photon.Parameter{ID: 60, Kind: photon.P18String, Blob: []byte{0x01, 'z'}})}
+	handler.OnEvent(50, params)
+
+	if want := []byte{60, 61, 62, 63, 60}; !bytes.Equal(params.decodedIDs, want) {
+		t.Fatalf("decoded IDs = %v, want %v", params.decodedIDs, want)
+	}
+	event := handler.GetDiscoveredEvents()[50]
+	if got := len(event.SampleData); got != 64 {
+		t.Fatalf("sampled SampleData = %d, want 64", got)
+	}
+	if got := event.SampleData[60]; got != "z" {
+		t.Fatalf("SampleData[60] = %v, want last duplicate \"z\"", got)
+	}
+}
+
 // TestAlbionHandlerSetDebugConcurrentWithOnEvent toggles debug/discovery
 // while events are handled on other goroutines; run with -race it catches
 // unsynchronized access to the handler flags (issue #128).
