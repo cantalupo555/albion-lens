@@ -143,7 +143,13 @@ func TestShowErrorOnlyWithoutTerminal(t *testing.T) {
 	original := messageBox
 	defer func() { messageBox = original }()
 	var shown []string
-	messageBox = func(_ windows.HWND, text, caption *uint16, _ uint32) (int32, error) {
+	messageBox = func(owner windows.HWND, text, caption *uint16, flags uint32) (int32, error) {
+		if owner != 0 { // the program has no window yet, and a wrong one shows nothing
+			t.Errorf("owner = %#x, want none", owner)
+		}
+		if flags != windows.MB_OK|windows.MB_ICONERROR {
+			t.Errorf("flags = %#x, want an error with an OK button", flags)
+		}
 		shown = append(shown, windows.UTF16PtrToString(caption)+": "+windows.UTF16PtrToString(text))
 		return 1, nil
 	}
