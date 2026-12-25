@@ -243,6 +243,21 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 	}
 }
 
+// TestLinuxPackageDependencyNames pins the library names, which differ on each
+// distribution. A wrong one makes the package impossible to install.
+func TestLinuxPackageDependencyNames(t *testing.T) {
+	nfpm := strings.Join(readTrimmedLines(t, "build/linux/nfpm/nfpm.yaml"), "\n")
+	for format, want := range map[string]string{
+		"deb":       "\ndepends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4 | libwebkit2gtk-6.0-4\n- libcap2-bin\n- desktop-file-utils\n\n",
+		"rpm":       "\nrpm:\ndepends:\n- gtk4\n- webkitgtk6.0\n- libcap\n- desktop-file-utils\n\n",
+		"archlinux": "\narchlinux:\ndepends:\n- gtk4\n- webkitgtk-6.0\n- libcap\n- desktop-file-utils\n\n",
+	} {
+		if !strings.Contains(nfpm, want) {
+			t.Errorf("%s dependencies are not %q", format, want)
+		}
+	}
+}
+
 // readTrimmedLines returns the lines of path without surrounding space, which
 // also drops the CR of a Windows checkout.
 func readTrimmedLines(t *testing.T, path string) []string {
