@@ -292,15 +292,18 @@ func TestLocalBuildUsesSharedPackage(t *testing.T) {
 }
 
 // TestLinuxPackageDependencyNames pins the library names, which differ on each
-// distribution. A wrong one leaves the GUI without its libraries.
+// distribution. A wrong one leaves the GUI without its libraries, or both
+// programs without the tool that lets them capture.
 func TestLinuxPackageDependencyNames(t *testing.T) {
 	nfpm := strings.Join(readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml"), "\n")
 	common, overrides, _ := strings.Cut(nfpm, "\noverrides:\n")
 	rpm, arch, _ := strings.Cut(overrides, "\narchlinux:\n")
 	for format, c := range map[string]struct{ section, want string }{
-		"deb":       {common, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
-		"rpm":       {rpm, "\nrecommends:\n- gtk4\n- webkitgtk6.0\n- desktop-file-utils"},
-		"archlinux": {arch, "\ndepends:\n- libcap\n- gtk4\n- webkitgtk-6.0\n- desktop-file-utils\nscripts:"},
+		"deb capture": {common, "\ndepends:\n- libcap2-bin\n"},
+		"rpm capture": {rpm, "\ndepends:\n- libcap\n"},
+		"deb":         {common, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
+		"rpm":         {rpm, "\nrecommends:\n- gtk4\n- webkitgtk6.0\n- desktop-file-utils"},
+		"archlinux":   {arch, "\ndepends:\n- libcap\n- gtk4\n- webkitgtk-6.0\n- desktop-file-utils\nscripts:"},
 	} {
 		if !strings.Contains(c.section, c.want) {
 			t.Errorf("%s dependencies are not %q", format, c.want)

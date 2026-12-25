@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -173,25 +174,40 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 	}
 }
 
-// TestWatchSignalsKeepsEarlySignals verifies signals that arrive before anyone
-// reads them, while the GUI is starting, are kept.
-func TestWatchSignalsKeepsEarlySignals(t *testing.T) {
+// TestStartWatchedKeepsEarlySignals verifies signals that arrive while the GUI
+// is starting, when nobody reads them yet, are kept.
+func TestStartWatchedKeepsEarlySignals(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("cannot signal itself")
 	}
-	signals := watchSignals(runtime.GOOS)
+	intercepted := interceptedSignals(runtime.GOOS)
+	// Keeps a signal that startWatched misses from ending the test run.
+	arrived := make(chan os.Signal, len(intercepted))
+	signal.Notify(arrived, intercepted...)
+	defer signal.Stop(arrived)
+
+	signals, err := startWatched(runtime.GOOS, func() error {
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			return err
+		}
+		for _, sig := range intercepted {
+			if err := self.Signal(sig); err != nil {
+				return err
+			}
+			select {
+			case <-arrived:
+			case <-time.After(5 * time.Second):
+				return fmt.Errorf("%v never arrived", sig)
+			}
+		}
+		return nil
+	})
 	defer signal.Stop(signals)
-	self, err := os.FindProcess(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sig := range interceptedSignals(runtime.GOOS) {
-		if err := self.Signal(sig); err != nil {
-			t.Fatal(err)
-		}
-	}
-	time.Sleep(200 * time.Millisecond) // delivered while nobody is reading
-	for range interceptedSignals(runtime.GOOS) {
+	for range intercepted {
 		select {
 		case <-signals:
 		case <-time.After(time.Second):

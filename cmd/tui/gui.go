@@ -79,10 +79,9 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 
-	signals := watchSignals(runtime.GOOS)
+	signals, err := startWatched(runtime.GOOS, cmd.Start)
 	defer signal.Stop(signals)
-
-	if err := cmd.Start(); err != nil {
+	if err != nil {
 		// Windows looks the path up first and reports ErrNotFound instead.
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
 			fmt.Fprintf(stderr, "The GUI is not installed: %s not found.\n", path)
@@ -110,13 +109,14 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-// watchSignals starts intercepting signals. The channel has room for one of
-// each, so a signal that arrives while the GUI is starting is not lost.
-func watchSignals(goos string) chan os.Signal {
+// startWatched intercepts signals and only then calls start, so one that arrives
+// while the GUI is starting does not end this program. The channel has room for
+// one of each, which keeps them until they are read.
+func startWatched(goos string, start func() error) (chan os.Signal, error) {
 	intercepted := interceptedSignals(goos)
 	signals := make(chan os.Signal, len(intercepted))
 	signal.Notify(signals, intercepted...)
-	return signals
+	return signals, start()
 }
 
 // interceptedSignals returns the signals that must not end this program before
