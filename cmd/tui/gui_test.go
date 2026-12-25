@@ -17,18 +17,98 @@ import (
 	"time"
 )
 
-func TestGUIPathIsNextToExecutable(t *testing.T) {
-	self := filepath.Join("opt", "albion", "albion-lens")
-	if got, want := guiPath(self, "linux"), filepath.Join("opt", "albion", "albion-lens-gui"); got != want {
-		t.Errorf("linux path = %q, want %q", got, want)
+// fakeGUIEnv makes this test program act as a GUI that waits for signals.
+const fakeGUIEnv = "ALBION_LENS_TEST_FAKE_GUI"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(fakeGUIEnv) != "" {
+		waitForEverySignal()
 	}
-	if got, want := guiPath(self, "windows"), filepath.Join("opt", "albion", "albion-lens-gui.exe"); got != want {
-		t.Errorf("windows path = %q, want %q", got, want)
+	os.Exit(m.Run())
+}
+
+// waitForEverySignal exits with status 5 once each intercepted signal arrived,
+// in any order. A shell script cannot stand in for the GUI here: bash, which
+// is sh on macOS, can lose one of two signals that arrive together.
+func waitForEverySignal() {
+	intercepted := interceptedSignals(runtime.GOOS)
+	signals := make(chan os.Signal, len(intercepted))
+	signal.Notify(signals, intercepted...)
+	os.Stdout.WriteString("ready\n")
+	missing := map[os.Signal]bool{}
+	for _, sig := range intercepted {
+		missing[sig] = true
+	}
+	for len(missing) > 0 {
+		delete(missing, <-signals)
+	}
+	os.Stdout.WriteString("got every signal\n")
+	os.Exit(5)
+}
+
+func TestGUIPaths(t *testing.T) {
+	dir := filepath.Join("opt", "albion")
+	app := filepath.Join("AlbionLens.app", "Contents", "MacOS", "albion-lens-gui")
+	for goos, want := range map[string][]string{
+		"linux":   {filepath.Join(dir, "albion-lens-gui")},
+		"windows": {filepath.Join(dir, "albion-lens-gui.exe")},
+		"darwin":  {filepath.Join(dir, app), filepath.Join(dir, "albion-lens-gui"), filepath.Join("/Applications", app)},
+	} {
+		if got := guiPaths(filepath.Join(dir, "albion-lens"), goos); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %q, want %q", goos, got, want)
+		}
+	}
+}
+
+// TestInstalledGUIPrefersDownloadedLayout verifies each place is used when the
+// ones before it have no GUI, and the first one is reported when none has it.
+func TestInstalledGUIPrefersDownloadedLayout(t *testing.T) {
+	for _, goos := range []string{"linux", "windows", "darwin"} {
+		t.Run(goos, func(t *testing.T) {
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			original := applicationsDir
+			applicationsDir = t.TempDir()
+			t.Cleanup(func() { applicationsDir = original })
+
+			program := filepath.Join(dir, "albion-lens")
+			if err := os.WriteFile(program, nil, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			paths := guiPaths(program, goos)
+			if got, err := installedGUI(program, goos); err != nil || got != paths[0] {
+				t.Errorf("without a GUI: %q, %v, want %q", got, err, paths[0])
+			}
+			for i := len(paths) - 1; i >= 0; i-- {
+				// A folder with the GUI's name is not the GUI.
+				if err := os.MkdirAll(paths[i], 0o755); err != nil {
+					t.Fatal(err)
+				}
+				want := paths[0]
+				if i+1 < len(paths) {
+					want = paths[i+1]
+				}
+				if got, err := installedGUI(program, goos); err != nil || got != want {
+					t.Errorf("with a folder at %q: %q, %v, want %q", paths[i], got, err, want)
+				}
+				if err := os.Remove(paths[i]); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(paths[i], nil, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := installedGUI(program, goos); err != nil || got != paths[i] {
+					t.Errorf("installedGUI = %q, %v, want %q", got, err, paths[i])
+				}
+			}
+		})
 	}
 }
 
 // TestInstalledGUIFollowsLinks verifies a link to the program leads to the GUI
-// beside the real file, named as this system names executables.
+// installed with the real file.
 func TestInstalledGUIFollowsLinks(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -38,9 +118,12 @@ func TestInstalledGUIFollowsLinks(t *testing.T) {
 	if err := os.WriteFile(program, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dir, "albion-lens-gui")
-	if runtime.GOOS == "windows" {
-		want += ".exe"
+	want := guiPaths(program, runtime.GOOS)[0]
+	if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(want, nil, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	paths := []string{program}
 	link := filepath.Join(t.TempDir(), "lens")
@@ -50,11 +133,11 @@ func TestInstalledGUIFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range paths {
-		if got, err := installedGUI(path); err != nil || got != want {
+		if got, err := installedGUI(path, runtime.GOOS); err != nil || got != want {
 			t.Errorf("installedGUI(%q) = %q, %v, want %q", path, got, err, want)
 		}
 	}
-	if got, err := installedGUI(filepath.Join(dir, "missing")); err == nil {
+	if got, err := installedGUI(filepath.Join(dir, "missing"), runtime.GOOS); err == nil {
 		t.Errorf("installedGUI of a missing program = %q, want an error", got)
 	}
 }
@@ -176,8 +259,14 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 // TestRunGUIForwardsEarlySignals verifies signals that arrive while the GUI is
 // still starting do not end this program and reach the GUI afterwards.
 func TestRunGUIForwardsEarlySignals(t *testing.T) {
-	path := writeFakeGUI(t, `trap 'echo interrupted' INT; trap 'echo saved; exit 5' TERM
-echo ready; while :; do sleep 0.05; done`)
+	if runtime.GOOS == "windows" {
+		t.Skip("a program cannot send itself an interrupt")
+	}
+	path, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(fakeGUIEnv, "1")
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -222,7 +311,7 @@ echo ready; while :; do sleep 0.05; done`)
 		t.Errorf("exit status = %d, want the GUI's own 5", code)
 	}
 	w.Close()
-	if rest, _ := io.ReadAll(r); string(rest) != "interrupted\nsaved\n" {
+	if rest, _ := io.ReadAll(r); string(rest) != "got every signal\n" {
 		t.Errorf("GUI output = %q, want it to get both signals", rest)
 	}
 }

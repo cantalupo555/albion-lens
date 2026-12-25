@@ -170,6 +170,8 @@ bash packaging/macos/bundle-app.sh bin/albion-lens-gui 1.2.3 dist-macos   # <ver
 open dist-macos/AlbionLens.app
 ```
 
+`packaging/macos/package.sh <tui-binary> <gui-binary> <version> <output-zip>` builds the release zip: the TUI, the app bundle and the permission setup.
+
 The Linux package is built with nfpm from `packaging/nfpm/albion-lens.yaml` and carries both programs. It expects them in `bin/albion-lens` and `bin/albion-lens-gui`, and its postinstall script grants `cap_net_raw+ep` on each. `albion-lens -gui` starts the `albion-lens-gui` in its own folder, so it also works from `bin/`.
 
 ## Troubleshooting

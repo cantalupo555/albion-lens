@@ -23,13 +23,27 @@ const loaderFailure = 127
 // startGUI starts the GUI process; tests replace it to act during the start.
 var startGUI = (*exec.Cmd).Start
 
-// guiPath returns the GUI executable installed next to self.
-func guiPath(self, goos string) string {
-	name := "albion-lens-gui"
-	if goos == "windows" {
-		name += ".exe"
+// applicationsDir is where macOS users move apps; tests replace it.
+var applicationsDir = "/Applications"
+
+// guiPaths returns where the GUI may be for the program at self, in order of
+// preference. The first one is where a download puts it.
+func guiPaths(self, goos string) []string {
+	const name = "albion-lens-gui"
+	dir := filepath.Dir(self)
+	switch goos {
+	case "windows":
+		return []string{filepath.Join(dir, name+".exe")}
+	case "darwin":
+		app := filepath.Join("AlbionLens.app", "Contents", "MacOS", name)
+		return []string{
+			filepath.Join(dir, app),
+			filepath.Join(dir, name), // a local build
+			filepath.Join(applicationsDir, app),
+		}
+	default:
+		return []string{filepath.Join(dir, name)}
 	}
-	return filepath.Join(filepath.Dir(self), name)
 }
 
 // guiArgs rebuilds the flags set on fs for the GUI, which accepts the same
@@ -44,7 +58,7 @@ func guiArgs(fs *flag.FlagSet) []string {
 	return args
 }
 
-// launchGUI runs the GUI installed next to this executable until it closes
+// launchGUI runs the GUI installed with this executable until it closes
 // and returns the exit status to report.
 //
 // The GUI is a separate executable because it links GTK and WebKit: linking
@@ -55,7 +69,7 @@ func launchGUI(executable func() (string, error), args []string, stdout, stderr 
 	self, err := executable()
 	var path string
 	if err == nil {
-		path, err = installedGUI(self)
+		path, err = installedGUI(self, runtime.GOOS)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "Error locating the GUI: %v\n", err)
@@ -64,15 +78,22 @@ func launchGUI(executable func() (string, error), args []string, stdout, stderr 
 	return runGUI(path, args, stdout, stderr)
 }
 
-// installedGUI returns the GUI path for the executable at self. A link to the
+// installedGUI returns the GUI path for the executable at self, or where it
+// should be when it is missing. A link to the
 // program, such as one in a personal bin folder, has no GUI beside it, so the
 // real file decides. Only some systems resolve the link in os.Executable.
-func installedGUI(self string) (string, error) {
+func installedGUI(self, goos string) (string, error) {
 	real, err := filepath.EvalSymlinks(self)
 	if err != nil {
 		return "", err
 	}
-	return guiPath(real, runtime.GOOS), nil
+	paths := guiPaths(real, goos)
+	for _, path := range paths {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path, nil
+		}
+	}
+	return paths[0], nil
 }
 
 // runGUI runs the GUI executable at path. On an interrupt or a termination
