@@ -83,11 +83,12 @@ func closeHandler(quit func()) uintptr {
 	})
 }
 
-// ShowError shows message in a dialog when nobody could read it in the output.
-// A script that reads the output must not wait for a click.
+// ShowError shows message in a dialog when the program was given no output, as
+// from the Explorer. Whoever chose where the output goes, NUL included, may be
+// a script that must not wait for a click.
 func ShowError(title, message string) {
 	kind, _ := windows.GetFileType(windows.Handle(os.Stderr.Fd()))
-	if attached || kind == windows.FILE_TYPE_DISK || kind == windows.FILE_TYPE_PIPE {
+	if attached || kind != windows.FILE_TYPE_UNKNOWN {
 		return
 	}
 	text, err := windows.UTF16PtrFromString(message)

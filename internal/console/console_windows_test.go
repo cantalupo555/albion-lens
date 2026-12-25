@@ -25,6 +25,8 @@ func TestMain(m *testing.M) {
 		runTerminal()
 	case "desktop":
 		runDesktop()
+	case "own console":
+		runOwnConsole()
 	default:
 		os.Exit(m.Run())
 	}
@@ -81,11 +83,31 @@ func runDesktop() {
 		fmt.Fprintf(report, "%s written=%t console=%t\n", name, err == nil,
 			windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil)
 	}
-	fmt.Fprintf(report, "attached=%t log=%t\nready\n", attached, log.Writer() == os.Stderr)
+	fmt.Fprintf(report, "attached=%t log=%t early=%d\nready\n", attached, log.Writer() == os.Stderr, len(interrupted))
 	select {
 	case <-interrupted:
 		fmt.Fprintln(report, "interrupted")
 	case <-time.After(5 * time.Second):
+	}
+}
+
+// runOwnConsole is a program with its own console, as a local build without
+// -H windowsgui, so Attach has nothing to join. It presses Ctrl+C on itself.
+func runOwnConsole() {
+	setConsoleCtrlHandler.Call(0, 0) // the test's own parent may ignore Ctrl+C
+	quits := make(chan struct{}, 1)
+	Attach()
+	OnClose(func() { quits <- struct{}{} })
+	time.Sleep(100 * time.Millisecond)
+	report := fmt.Sprintf("attached=%t early=%d", attached, len(quits))
+	_ = windows.GenerateConsoleCtrlEvent(windows.CTRL_C_EVENT, 0)
+	select {
+	case <-quits:
+		report += " quit"
+	case <-time.After(5 * time.Second):
+	}
+	if err := os.WriteFile(os.Getenv("REPORT"), []byte(report), 0o600); err != nil {
+		panic(err)
 	}
 }
 
@@ -120,12 +142,27 @@ func TestAttachUsesTheTerminal(t *testing.T) {
 	for _, env := range []string{"NO_OUTPUT=", "NO_OUTPUT=1"} {
 		report := runFromTerminal(t, env)
 		for _, want := range []string{
-			"attached=true log=true", "stdout written=true console=true", "stderr written=true console=true", "interrupted",
+			"attached=true log=true early=0", "stdout written=true console=true", "stderr written=true console=true", "interrupted",
 		} {
 			if !strings.Contains(report, want) {
 				t.Errorf("%s: missing %q in:\n%s", env, want, report)
 			}
 		}
+	}
+}
+
+// TestOnCloseWithItsOwnConsole verifies Ctrl+C still quits, once pressed, when
+// there was no other console to join.
+func TestOnCloseWithItsOwnConsole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.txt")
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), roleVar+"=own console", "REPORT="+path)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_CONSOLE, HideWindow: true}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "attached=false early=0 quit" {
+		t.Errorf("report = %q, %v", got, err)
 	}
 }
 
@@ -156,15 +193,18 @@ func TestShowErrorOnlyWithoutTerminal(t *testing.T) {
 	stderr := os.Stderr
 	defer func() { os.Stderr = stderr }()
 	setAttached(t, false)
-	for _, name := range []string{"file", "pipe"} {
+	for _, name := range []string{"file", "pipe", "NUL"} {
 		reader, out, err := os.Pipe()
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer reader.Close()
 		defer out.Close()
-		if name == "file" {
-			if out, err = os.Create(filepath.Join(t.TempDir(), "err.txt")); err != nil {
+		if path := name; name != "pipe" {
+			if name == "file" {
+				path = filepath.Join(t.TempDir(), "err.txt")
+			}
+			if out, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			defer out.Close()

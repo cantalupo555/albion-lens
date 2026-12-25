@@ -15,6 +15,11 @@ func TestOnCloseQuitsOnce(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		quits := make(chan struct{}, 2)
 		OnClose(func() { quits <- struct{}{} })
+		select {
+		case <-quits:
+			t.Fatal("quit before any request")
+		case <-time.After(100 * time.Millisecond):
+		}
 		if err := syscall.Kill(os.Getpid(), sig); err != nil {
 			t.Fatal(err)
 		}

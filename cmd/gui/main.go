@@ -100,6 +100,10 @@ func appOptions(svc *gui.Service) application.Options {
 // title names the app in its window and dialogs.
 const title = "Albion Lens"
 
+// captureHint goes with every capture error, printed or in a dialog.
+const captureHint = "Check that the capture driver is installed (Npcap on Windows) and that you may capture: " +
+	"run with sudo/admin, or grant the binary (see cmd/gui/README.md)."
+
 // terminal is what the program needs from package console.
 type terminal struct {
 	attach    func()
@@ -107,8 +111,11 @@ type terminal struct {
 	showError func(title, message string)
 }
 
-// term is replaced in tests, to see main using it.
-var term = terminal{attach: console.Attach, onClose: console.OnClose, showError: console.ShowError}
+// Replaced in tests, to see main using them.
+var (
+	term        = terminal{attach: console.Attach, onClose: console.OnClose, showError: console.ShowError}
+	listDevices = capture.PrintDevices
+)
 
 // parseFlags joins the terminal first, since a wrong flag is reported there, or
 // in a dialog without one.
@@ -144,7 +151,7 @@ type appSteps struct {
 func runApp(term terminal, quit func(), steps appSteps) error {
 	term.onClose(quit)
 	if err := steps.start(); err != nil {
-		term.showError(title, "Could not start the capture. Check that Npcap is installed.\n\n"+err.Error())
+		term.showError(title, "Could not start the capture. "+captureHint+"\n\n"+err.Error())
 		return fmt.Errorf("start capture session: %w", err)
 	}
 	runErr, finishErr := steps.run(), steps.finish()
@@ -173,9 +180,9 @@ func main() {
 	}
 
 	if *listFlag {
-		if err := capture.PrintDevices(); err != nil {
+		if err := listDevices(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			term.showError(title, "Could not list the capture devices. Check that Npcap is installed.\n\n"+err.Error())
+			term.showError(title, "Could not list the capture devices. "+captureHint+"\n\n"+err.Error())
 			os.Exit(1)
 		}
 		return
@@ -206,7 +213,7 @@ func main() {
 				for _, entry := range svc.GetSnapshot().Logs {
 					fmt.Fprintf(os.Stderr, "%s: %s\n", entry.Level, entry.Message)
 				}
-				fmt.Fprintln(os.Stderr, "Check capture permissions: run with sudo/admin, or grant the binary (see cmd/gui/README.md).")
+				fmt.Fprintln(os.Stderr, captureHint)
 			}
 			return err
 		},
