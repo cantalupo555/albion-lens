@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/backend"
@@ -1003,35 +1004,35 @@ func TestShouldWarnDropped(t *testing.T) {
 }
 
 // TestManagerPeriodicSaveWritesState verifies the periodic save loop writes
-// persisted state on its interval, before Stop is involved.
+// persisted state on its interval, before Stop is involved. The synctest fake
+// clock stands still during disk writes, so slow storage cannot time it out.
 func TestManagerPeriodicSaveWritesState(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)
 
-	m := New(Options{
-		SaveInterval:   10 * time.Millisecond,
-		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
-	})
-	m.startService = func() error {
-		_ = m.Service().Start()
-		return nil
-	}
-	if err := m.Start(); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	defer m.Stop()
+	synctest.Test(t, func(t *testing.T) {
+		const interval = time.Minute
+		m := New(Options{
+			SaveInterval:   interval,
+			BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+		})
+		m.startService = func() error {
+			_ = m.Service().Start()
+			return nil
+		}
+		if err := m.Start(); err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		defer m.Stop()
 
-	path := filepath.Join(root, "albion-lens", sessionStatsFile)
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
+		time.Sleep(interval + interval/2) // one tick, with room for its save
+		synctest.Wait()
+
+		path := filepath.Join(root, "albion-lens", sessionStatsFile)
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("periodic save did not write %s before Stop: %v", path, err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("periodic save did not write %s before Stop", path)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	})
 }
 
 // TestManagerStopWaitsForSuccessfulStart verifies Stop also serializes with
@@ -1107,14 +1108,24 @@ func TestManagerStopWaitsForSuccessfulStart(t *testing.T) {
 // through a real Manager periodic loop: with the watcher active it warns
 // once per count increase at warning level; with a hint pinning the region
 // (watcher inactive) it never warns.
+//
+// Each tick also writes the state files, so the test runs on the synctest
+// fake clock: it stands still during disk writes, which makes the number of
+// ticks per wait independent of storage speed.
 func TestManagerPeriodicDroppedWarningGate(t *testing.T) {
-	setup := func(t *testing.T, root string) (*Manager, func() []string) {
+	const interval = time.Minute
+	// waitTicks lets several periodic ticks run and settle.
+	waitTicks := func() {
+		time.Sleep(3*interval + interval/2)
+		synctest.Wait()
+	}
+	// setup must run inside a synctest bubble, with XDG_DATA_HOME already set.
+	setup := func(t *testing.T) (*Manager, func() []string) {
 		t.Helper()
-		t.Setenv("XDG_DATA_HOME", root)
 		var mu sync.Mutex
 		var notes []string
 		m := New(Options{
-			SaveInterval: 10 * time.Millisecond,
+			SaveInterval: interval,
 			Notify: func(level, message string) {
 				mu.Lock()
 				notes = append(notes, level+": "+message)
@@ -1146,37 +1157,34 @@ func TestManagerPeriodicDroppedWarningGate(t *testing.T) {
 	}
 
 	t.Run("active watcher warns once per increase", func(t *testing.T) {
-		m, notes := setup(t, t.TempDir())
-		defer m.Stop()
-		svc := m.Service()
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		synctest.Test(t, func(t *testing.T) {
+			m, notes := setup(t)
+			defer m.Stop()
+			svc := m.Service()
 
-		svc.AddServerChangesDroppedForTest(2)
-		deadline := time.Now().Add(2 * time.Second)
-		for len(droppedWarnings(notes())) == 0 && time.Now().Before(deadline) {
-			time.Sleep(5 * time.Millisecond)
-		}
-		time.Sleep(50 * time.Millisecond) // several ticks at the same count
-		got := droppedWarnings(notes())
-		if len(got) != 1 {
-			t.Fatalf("dropped warnings = %v, want exactly one for a constant count", got)
-		}
-		if !strings.HasPrefix(got[0], "warning: ") || !strings.Contains(got[0], "2 server-region change(s) dropped") {
-			t.Errorf("dropped warning = %q, want warning level with count 2", got[0])
-		}
+			svc.AddServerChangesDroppedForTest(2)
+			waitTicks()
+			got := droppedWarnings(notes())
+			if len(got) != 1 {
+				t.Fatalf("dropped warnings = %v, want exactly one for a constant count", got)
+			}
+			if !strings.HasPrefix(got[0], "warning: ") || !strings.Contains(got[0], "2 server-region change(s) dropped") {
+				t.Errorf("dropped warning = %q, want warning level with count 2", got[0])
+			}
 
-		svc.AddServerChangesDroppedForTest(1)
-		deadline = time.Now().Add(2 * time.Second)
-		for len(droppedWarnings(notes())) < 2 && time.Now().Before(deadline) {
-			time.Sleep(5 * time.Millisecond)
-		}
-		got = droppedWarnings(notes())
-		if len(got) != 2 || !strings.Contains(got[1], "3 server-region change(s) dropped") {
-			t.Fatalf("dropped warnings after increase = %v, want a second warning with count 3", got)
-		}
+			svc.AddServerChangesDroppedForTest(1)
+			waitTicks()
+			got = droppedWarnings(notes())
+			if len(got) != 2 || !strings.Contains(got[1], "3 server-region change(s) dropped") {
+				t.Fatalf("dropped warnings after increase = %v, want a second warning with count 3", got)
+			}
+		})
 	})
 
 	t.Run("inactive watcher never warns", func(t *testing.T) {
 		root := t.TempDir()
+		t.Setenv("XDG_DATA_HOME", root)
 		hintPath := filepath.Join(root, "albion-lens", serverHintFile)
 		if err := os.MkdirAll(filepath.Dir(hintPath), 0o755); err != nil {
 			t.Fatal(err)
@@ -1184,14 +1192,16 @@ func TestManagerPeriodicDroppedWarningGate(t *testing.T) {
 		if err := os.WriteFile(hintPath, []byte("Europe"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		m, notes := setup(t, root)
-		defer m.Stop()
+		synctest.Test(t, func(t *testing.T) {
+			m, notes := setup(t)
+			defer m.Stop()
 
-		m.Service().AddServerChangesDroppedForTest(5)
-		time.Sleep(50 * time.Millisecond)
-		if got := droppedWarnings(notes()); len(got) != 0 {
-			t.Errorf("dropped warnings with inactive watcher = %v, want none", got)
-		}
+			m.Service().AddServerChangesDroppedForTest(5)
+			waitTicks()
+			if got := droppedWarnings(notes()); len(got) != 0 {
+				t.Errorf("dropped warnings with inactive watcher = %v, want none", got)
+			}
+		})
 	})
 }
 
