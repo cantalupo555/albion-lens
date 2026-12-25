@@ -63,9 +63,9 @@ func runDesktop() {
 	if err != nil {
 		panic(err)
 	}
-	interrupted := make(chan os.Signal, 1)
-	signal.Notify(interrupted, os.Interrupt)
+	interrupted := make(chan struct{}, 1)
 	Attach()
+	OnClose(func() { interrupted <- struct{}{} })
 	var mode uint32
 	for name, f := range map[string]*os.File{"stdout": os.Stdout, "stderr": os.Stderr} {
 		_, err := fmt.Fprintln(f, "hello")
@@ -118,6 +118,37 @@ func TestAttachUsesTheTerminal(t *testing.T) {
 	} {
 		if !strings.Contains(report, want) {
 			t.Errorf("missing %q in:\n%s", want, report)
+		}
+	}
+}
+
+// TestHandleEventWaitsWhenTheConsoleCloses verifies Ctrl+C is reported as
+// handled, and that a closing console waits, since returning ends the program.
+func TestHandleEventWaitsWhenTheConsoleCloses(t *testing.T) {
+	for event, waits := range map[uint32]bool{
+		windows.CTRL_C_EVENT: false, windows.CTRL_BREAK_EVENT: false,
+		windows.CTRL_CLOSE_EVENT: true, windows.CTRL_LOGOFF_EVENT: true, windows.CTRL_SHUTDOWN_EVENT: true,
+	} {
+		quit, returned := make(chan struct{}), make(chan uintptr, 1)
+		go func() { returned <- handleEvent(event, func() { close(quit) }) }()
+		select {
+		case <-quit:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("event %d did not quit", event)
+		}
+		limit := 5 * time.Second
+		if waits {
+			limit = 200 * time.Millisecond
+		}
+		select {
+		case handled := <-returned:
+			if waits || handled != 1 {
+				t.Errorf("event %d returned %d", event, handled)
+			}
+		case <-time.After(limit):
+			if !waits {
+				t.Errorf("event %d never returned", event)
+			}
 		}
 	}
 }

@@ -143,6 +143,7 @@ func main() {
 		Height: 800,
 	})
 
+	console.OnClose(app.Quit)
 	runErr := app.Run()
 	emitter.close()
 	svc.SetLogFallback(os.Stderr)

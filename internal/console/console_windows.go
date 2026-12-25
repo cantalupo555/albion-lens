@@ -6,6 +6,7 @@ package console
 import (
 	"log"
 	"os"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -50,6 +51,32 @@ func output(f *os.File) *os.File {
 		return f
 	}
 	return console
+}
+
+// OnClose calls quit when Ctrl+C is pressed in the console Attach joined, or
+// when that console closes. Joining one makes Windows drop the handler of the Go
+// runtime, so os/signal no longer reports these and the program would just end.
+func OnClose(quit func()) {
+	if !attached {
+		return
+	}
+	handler := syscall.NewCallback(func(event uint32) uintptr {
+		return handleEvent(event, quit)
+	})
+	if ok, _, err := setConsoleCtrlHandler.Call(handler, 1); ok == 0 {
+		log.Printf("Ctrl+C will not save before closing: %v", err)
+	}
+}
+
+// handleEvent runs quit for a console event and reports it as handled.
+func handleEvent(event uint32, quit func()) uintptr {
+	go quit()
+	if event != windows.CTRL_C_EVENT && event != windows.CTRL_BREAK_EVENT {
+		// The console is closing: Windows ends the program when this returns,
+		// or after a few seconds, so leave it that time to finish.
+		select {}
+	}
+	return 1
 }
 
 // ShowError shows message in a dialog when there is no console to print it on.
