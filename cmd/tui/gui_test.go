@@ -82,7 +82,18 @@ func TestInstalledGUIPrefersDownloadedLayout(t *testing.T) {
 				t.Errorf("without a GUI: %q, %v, want %q", got, err, paths[0])
 			}
 			for i := len(paths) - 1; i >= 0; i-- {
-				if err := os.MkdirAll(filepath.Dir(paths[i]), 0o755); err != nil {
+				// A folder with the GUI's name is not the GUI.
+				if err := os.MkdirAll(paths[i], 0o755); err != nil {
+					t.Fatal(err)
+				}
+				want := paths[0]
+				if i+1 < len(paths) {
+					want = paths[i+1]
+				}
+				if got, err := installedGUI(program, goos); err != nil || got != want {
+					t.Errorf("with a folder at %q: %q, %v, want %q", paths[i], got, err, want)
+				}
+				if err := os.Remove(paths[i]); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(paths[i], nil, 0o755); err != nil {

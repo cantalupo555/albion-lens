@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercises package.sh: argument guard, the files in the zip, a TUI without
 # the executable bit, an output zip that already exists, and a relative output
-# path in a new folder, which is how the release calls it.
+# path in a new folder, which is how the release calls it. A missing program
+# must not produce a zip.
 set -euo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/package.sh"
@@ -43,3 +44,17 @@ mkdir "$TMP/work" "$TMP/tmpdir"
 left="$(ls -A "$TMP/tmpdir")"
 [ -z "$left" ] || fail "temporary files left behind: $left"
 echo "ok (relative path in a new folder, nothing left behind)"
+
+echo previous > "$TMP/kept.zip"
+for programs in "missing gui" "tui missing"; do
+  read -r tui gui <<< "$programs"
+  for zip in new.zip kept.zip; do
+    if TMPDIR="$TMP/tmpdir" bash "$SCRIPT" "$TMP/$tui" "$TMP/$gui" 1.2.3 "$TMP/$zip" >/dev/null 2>&1; then
+      fail "($programs): succeeded without a program"
+    fi
+  done
+  [ ! -e "$TMP/new.zip" ] || fail "($programs): a partial zip was written"
+  [ "$(cat "$TMP/kept.zip")" = previous ] || fail "($programs): the previous zip was changed"
+  [ -z "$(ls -A "$TMP/tmpdir")" ] || fail "($programs): temporary files left behind"
+done
+echo "ok (a missing program stops it and keeps the previous zip)"

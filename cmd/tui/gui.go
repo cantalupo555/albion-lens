@@ -89,7 +89,7 @@ func installedGUI(self, goos string) (string, error) {
 	}
 	paths := guiPaths(real, goos)
 	for _, path := range paths {
-		if _, err := os.Stat(path); err == nil {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path, nil
 		}
 	}
