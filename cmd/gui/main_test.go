@@ -249,6 +249,24 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 	}
 }
 
+// TestWindowsProgramsHaveTheIcon verifies both programs embed the icon file.
+// The path is relative to the repository root, where the resource is built.
+func TestWindowsProgramsHaveTheIcon(t *testing.T) {
+	for _, name := range []string{"tui", "gui"} {
+		info := readTrimmedLines(t, "../../packaging/windows/versioninfo."+name+".json")
+		if !slices.Contains(info, `"IconPath": "packaging/windows/icon.ico"`) {
+			t.Errorf("the %s executable has no icon", name)
+		}
+	}
+	icon, err := os.ReadFile("../../packaging/windows/icon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(icon), "\x00\x00\x01\x00") {
+		t.Error("icon.ico is not a Windows icon")
+	}
+}
+
 // TestLocalBuildUsesSharedPackage verifies the local packaging tasks fill the
 // shared package config with both programs, under the names it expects.
 func TestLocalBuildUsesSharedPackage(t *testing.T) {

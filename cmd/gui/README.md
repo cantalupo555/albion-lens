@@ -58,8 +58,8 @@ grant the capability (or run with sudo) and retry. Packaged installs
 apply this grant at install time (see the nfpm postinstall script under
 `packaging/nfpm/scripts/`), and it is reapplied on every package
 upgrade. Release builds publish the GUI alongside the TUI from one tag:
-Linux `.deb`/`.rpm` that carry both programs (`packaging/nfpm/`), a Windows executable
-with a `requireAdministrator` manifest (see `packaging/windows/` in the
+Linux `.deb`/`.rpm` that carry both programs (`packaging/nfpm/`), a Windows zip
+with both programs, each with a `requireAdministrator` manifest (see `packaging/windows/` in the
 repository root), and an unsigned macOS `AlbionLens.app` bundle plus the
 one-time `install-access-bpf.sh` setup — log out/in or reboot afterwards
 if capture still fails (see `packaging/macos/`).

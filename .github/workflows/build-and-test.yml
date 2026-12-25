@@ -329,6 +329,30 @@ jobs:
           cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
           echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
 
+      # Without the Npcap driver -list may fail, so compare what the GUI says
+      # when it is started directly and through the TUI.
+      - name: Package both programs and open the GUI from the TUI
+        shell: bash
+        run: |
+          zip="$RUNNER_TEMP/zip/albion-lens_${{ env.SMOKE_VERSION }}_windows_amd64.zip"
+          bash packaging/windows/package.sh /tmp/albion-lens.exe /tmp/albion-lens-gui.exe "$zip"
+          mkdir "$RUNNER_TEMP/unzipped" && cd "$RUNNER_TEMP/unzipped"
+          7z x -y -bso0 "$zip"
+          [ "$(LC_ALL=C ls)" = "$(printf 'albion-lens-gui.exe\nalbion-lens.exe')" ] || { echo "unexpected files: $(ls)" >&2; exit 1; }
+          want_status=0; want="$(./albion-lens-gui.exe -list 2>&1)" || want_status=$?
+          got_status=0; got="$(./albion-lens.exe -gui -list 2>&1)" || got_status=$?
+          printf 'GUI (%s): %s\nThrough the TUI (%s): %s\n' "$want_status" "$want" "$got_status" "$got"
+          if [ -z "$want" ] || [ "$got" != "$want" ] || [ "$got_status" != "$want_status" ]; then
+            echo "albion-lens -gui did not run the GUI" >&2
+            exit 1
+          fi
+          rm albion-lens-gui.exe
+          if ./albion-lens.exe -gui -list 2> missing.txt; then
+            echo "albion-lens -gui worked without the GUI" >&2
+            exit 1
+          fi
+          grep -q "The GUI is not installed" missing.txt
+
       - name: Test GUI package
         shell: bash
         run: go test -tags gui ./cmd/gui/... -count=1

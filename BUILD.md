@@ -158,6 +158,8 @@ New-Item -ItemType Directory -Force bin | Out-Null
 go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w" -o bin/albion-lens-gui.exe ./cmd/gui
 ```
 
+`packaging/windows/package.sh <tui-exe> <gui-exe> <output-zip>` puts both programs in the release zip. Run it from Git Bash with 7-Zip on the PATH.
+
 On macOS, assemble the unsigned app bundle and run the one-time `access_bpf` setup shipped in `packaging/macos/` (log out/in or reboot afterwards if capture still fails):
 
 ```bash
