@@ -1724,6 +1724,8 @@ func TestParsePacket_MalformedResponseTableCountsMalformed(t *testing.T) {
 }
 
 func TestDecodeParametersScanErrorReleasesBuffer(t *testing.T) {
+	pinPoolToOneP(t)
+
 	// A scan error must return the acquired pooled buffer (cleared) instead
 	// of losing it to a fresh allocation on the next parse.
 	parser := NewParser(&mockHandler{})

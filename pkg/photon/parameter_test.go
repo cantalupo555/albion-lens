@@ -1160,10 +1160,22 @@ func TestParametersGetAnyLastDuplicate(t *testing.T) {
 // proves nothing, while a lost release misses on every attempt.
 const poolReuseAttempts = 100
 
+// pinPoolToOneP keeps a test's pool operations on a single P. The pool caches
+// per P, so a goroutine that migrates between Put and Get can miss a buffer,
+// then find it again later and mistake it for a correct release.
+// LockOSThread is not enough: a locked thread can still change P.
+func pinPoolToOneP(t *testing.T) {
+	t.Helper()
+	old := runtime.GOMAXPROCS(1)
+	t.Cleanup(func() { runtime.GOMAXPROCS(old) })
+}
+
 // TestParameterBufferReuseClearsBlobsAfterMalformed pins the error-path
 // release in decodeParameters: a malformed scan must return its pooled
 // buffer, so the next valid packet reuses the same pooled storage.
 func TestParameterBufferReuseClearsBlobsAfterMalformed(t *testing.T) {
+	pinPoolToOneP(t)
+
 	validBody := []byte{0xF3, MessageTypeEventData, 1}
 	validBody = appendVarint(validBody, 1)
 	validBody = append(validBody, 1, P18String, 2, 'o', 'k')
