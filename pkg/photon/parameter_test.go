@@ -1261,6 +1261,51 @@ func TestParametersRange(t *testing.T) {
 	}
 }
 
+// TestParametersRangeWhere pins selective iteration: want sees every entry,
+// accepted ones are yielded in table order, and rejected ones never decoded.
+func TestParametersRangeWhere(t *testing.T) {
+	params := Parameters{
+		{ID: 2, Kind: P18String, Blob: []byte{0x01, 'a'}},
+		{ID: 1, Kind: P18String, Blob: []byte{0x01, 'b'}},
+		{ID: 2, Kind: P18String, Blob: []byte{0x01, 'c'}},
+		{ID: 3, Kind: P18Null},
+	}
+	var asked, ids []byte
+	var values []any
+	params.RangeWhere(func(id byte) bool {
+		asked = append(asked, id)
+		return id != 1
+	}, func(id byte, value any) {
+		ids = append(ids, id)
+		values = append(values, value)
+	})
+	if !reflect.DeepEqual(asked, []byte{2, 1, 2, 3}) {
+		t.Fatalf("want calls = %v, want one per entry in table order", asked)
+	}
+	if !reflect.DeepEqual(ids, []byte{2, 2, 3}) || !reflect.DeepEqual(values, []any{"a", "c", nil}) {
+		t.Fatalf("RangeWhere yielded %v = %v, want [2 2 3] = [a c <nil>]", ids, values)
+	}
+
+	// Decoding any of the string entries would allocate.
+	allocs := testing.AllocsPerRun(100, func() {
+		params.RangeWhere(func(byte) bool { return false }, func(byte, any) {})
+	})
+	if allocs != 0 {
+		t.Fatalf("RangeWhere allocations = %.1f, want 0 when every entry is rejected", allocs)
+	}
+}
+
+func TestMapParamsRangeWhere(t *testing.T) {
+	params := MapParams{1: "a", 2: nil, 3: "c"}
+	got := make(map[byte]any)
+	params.RangeWhere(func(id byte) bool { return id != 1 }, func(id byte, value any) {
+		got[id] = value
+	})
+	if want := (map[byte]any{2: nil, 3: "c"}); !reflect.DeepEqual(got, want) {
+		t.Fatalf("RangeWhere = %v, want %v", got, want)
+	}
+}
+
 // TestMapParamsRange pins iteration over unique keys with stored values.
 func TestMapParamsRange(t *testing.T) {
 	params := MapParams{1: "a", 2: int32(7), 3: nil}

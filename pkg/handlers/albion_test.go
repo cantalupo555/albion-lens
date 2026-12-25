@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1670,6 +1671,13 @@ func (p orderedParams) Range(fn func(id byte, value any)) {
 		fn(k, p.values[k])
 	}
 }
+func (p orderedParams) RangeWhere(want func(id byte) bool, fn func(id byte, value any)) {
+	for _, k := range p.keys {
+		if want(k) {
+			fn(k, p.values[k])
+		}
+	}
+}
 
 // TestDumpParamsNonNil pins the sorted rendering and the truncation threshold.
 func TestDumpParamsNonNil(t *testing.T) {
@@ -2685,13 +2693,16 @@ func TestDiscoveryResolvesParamEventCode(t *testing.T) {
 }
 
 // countingParams wraps Parameters and records how handlers read it, so
-// tests can prove dumpParams uses a single Range pass and never GetAny.
+// tests can prove dumpParams and discovery use a single pass and never
+// GetAny. decodedIDs lists the entries RangeWhere decoded, in order.
 type countingParams struct {
-	inner       photon.Parameters
-	rangeCalls  int
-	keysCalls   int
-	getAnyCalls int
-	getAnyKeys  []byte
+	inner           photon.Parameters
+	rangeCalls      int
+	rangeWhereCalls int
+	keysCalls       int
+	getAnyCalls     int
+	getAnyKeys      []byte
+	decodedIDs      []byte
 }
 
 func (c *countingParams) Len() int { return c.inner.Len() }
@@ -2707,6 +2718,13 @@ func (c *countingParams) GetAny(key byte) (any, bool) {
 func (c *countingParams) Range(fn func(id byte, value any)) {
 	c.rangeCalls++
 	c.inner.Range(fn)
+}
+func (c *countingParams) RangeWhere(want func(id byte) bool, fn func(id byte, value any)) {
+	c.rangeWhereCalls++
+	c.inner.RangeWhere(want, func(id byte, value any) {
+		c.decodedIDs = append(c.decodedIDs, id)
+		fn(id, value)
+	})
 }
 
 func TestDumpParamsUsesRangeOnce(t *testing.T) {
@@ -2769,11 +2787,9 @@ func TestDiscoverySamplesCappedAtLimit(t *testing.T) {
 	}
 	counting := &countingParams{inner: inner}
 	handler.OnEvent(50, counting)
-	if counting.rangeCalls != 0 {
-		t.Fatalf("capped event Range calls = %d, want 0 (early-out)", counting.rangeCalls)
-	}
-	if counting.keysCalls != 0 {
-		t.Fatalf("capped event Keys calls = %d, want 0 (cap check precedes pre-filter)", counting.keysCalls)
+	if counting.rangeCalls != 0 || counting.rangeWhereCalls != 0 || counting.keysCalls != 0 {
+		t.Fatalf("capped event Range/RangeWhere/Keys calls = %d/%d/%d, want 0 (early-out)",
+			counting.rangeCalls, counting.rangeWhereCalls, counting.keysCalls)
 	}
 	if counting.getAnyCalls != 1 {
 		t.Fatalf("capped event GetAny calls = %d, want 1 (resolution only)", counting.getAnyCalls)
@@ -2788,32 +2804,37 @@ func TestDiscoverySamplesCappedAtLimit(t *testing.T) {
 	}
 }
 
-// TestDiscoveryDecodesOnlyUnknownParams pins the Keys pre-filter in
-// trackDiscoveredEvent: unknown IDs are collected without decoding, only
-// unknowns are decoded via GetAny (once each, last duplicate wins), and a
-// recurrence with only known IDs decodes nothing beyond the resolution
-// lookup.
+// TestDiscoveryDecodesOnlyUnknownParams pins the single RangeWhere pass in
+// trackDiscoveredEvent: each unknown entry is decoded once (last duplicate
+// wins), and a recurrence with only known IDs decodes nothing.
 func TestDiscoveryDecodesOnlyUnknownParams(t *testing.T) {
 	handler := NewAlbionHandler()
 	handler.SetDiscoveryMode(true)
 
-	params := &countingParams{inner: photon.Parameters{
+	// observe handles one event and checks which entries discovery decoded.
+	// The only GetAny call allowed is the ParamEventCode resolution lookup.
+	observe := func(stage string, code byte, inner photon.Parameters, wantDecoded []byte) {
+		t.Helper()
+		params := &countingParams{inner: inner}
+		handler.OnEvent(code, params)
+		if params.rangeWhereCalls != 1 || params.rangeCalls != 0 || params.keysCalls != 0 {
+			t.Fatalf("%s: RangeWhere/Range/Keys calls = %d/%d/%d, want 1/0/0",
+				stage, params.rangeWhereCalls, params.rangeCalls, params.keysCalls)
+		}
+		if params.getAnyCalls != 1 {
+			t.Fatalf("%s: GetAny calls = %d, want 1 (resolution only)", stage, params.getAnyCalls)
+		}
+		if !bytes.Equal(params.decodedIDs, wantDecoded) {
+			t.Fatalf("%s: decoded IDs = %v, want %v", stage, params.decodedIDs, wantDecoded)
+		}
+	}
+
+	table := photon.Parameters{
 		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'a'}},
 		{ID: 2, Kind: photon.P18String, Blob: []byte{0x01, 'b'}},
 		{ID: 1, Kind: photon.P18String, Blob: []byte{0x01, 'c'}},
-	}}
-	handler.OnEvent(50, params)
-
-	if params.rangeCalls != 0 {
-		t.Fatalf("Range calls = %d, want 0 (Keys pre-filter path)", params.rangeCalls)
 	}
-	if params.keysCalls != 1 {
-		t.Fatalf("Keys calls = %d, want 1 (single pre-filter pass)", params.keysCalls)
-	}
-	// 1 ParamEventCode resolution lookup + 1 decode per unknown ID {1,2}.
-	if params.getAnyCalls != 3 {
-		t.Fatalf("GetAny calls = %d, want 3 (resolution + 2 unknown IDs)", params.getAnyCalls)
-	}
+	observe("first event", 50, table, []byte{1, 2, 1})
 	event := handler.GetDiscoveredEvents()[50]
 	if event == nil || len(event.ParamTypes) != 2 {
 		t.Fatalf("discovered event = %+v, want 2 sampled params", event)
@@ -2824,28 +2845,16 @@ func TestDiscoveryDecodesOnlyUnknownParams(t *testing.T) {
 		t.Fatalf("SampleData[1] = %v, want last duplicate \"c\"", got)
 	}
 
-	// Second event with only known IDs: pre-filter finds no unknowns, so
-	// nothing is decoded beyond the resolution lookup.
-	params.getAnyCalls = 0
-	params.rangeCalls = 0
-	params.keysCalls = 0
-	handler.OnEvent(50, params)
-	if params.rangeCalls != 0 {
-		t.Fatalf("second event Range calls = %d, want 0", params.rangeCalls)
-	}
-	if params.keysCalls != 1 {
-		t.Fatalf("second event Keys calls = %d, want 1 (pre-filter still runs below cap)", params.keysCalls)
-	}
-	if params.getAnyCalls != 1 {
-		t.Fatalf("second event GetAny calls = %d, want 1 (resolution only)", params.getAnyCalls)
-	}
+	observe("known-only recurrence", 50, table, nil)
 
-	// Present-null values are stored as candidates (ok=true, val=nil), so
-	// they are sampled once instead of being re-decoded every recurrence.
-	nullParams := &countingParams{inner: photon.Parameters{
-		{ID: 3, Kind: photon.P18Null},
-	}}
-	handler.OnEvent(51, nullParams)
+	// A new ID next to known ones: only the new one is decoded.
+	observe("new param", 50, append(table[:len(table):len(table)],
+		photon.Parameter{ID: 4, Kind: photon.P18String, Blob: []byte{0x01, 'd'}}), []byte{4})
+
+	// Present-null values are stored as candidates, so they are sampled
+	// once instead of being re-decoded every recurrence.
+	null := photon.Parameters{{ID: 3, Kind: photon.P18Null}}
+	observe("null param", 51, null, []byte{3})
 	nullEvent := handler.GetDiscoveredEvents()[51]
 	if nullEvent == nil {
 		t.Fatal("event code 51 not discovered")
@@ -2856,22 +2865,38 @@ func TestDiscoveryDecodesOnlyUnknownParams(t *testing.T) {
 	if v, ok := nullEvent.SampleData[3]; !ok || v != nil {
 		t.Fatalf("SampleData[3] = %v, %v; want nil, true", v, ok)
 	}
+	observe("null recurrence", 51, null, nil)
+}
 
-	// Recurrence of the present-null param: it is part of the known set
-	// now, so the pre-filter finds no unknowns and nothing is decoded
-	// beyond the resolution lookup.
-	nullParams.getAnyCalls = 0
-	nullParams.keysCalls = 0
-	nullParams.rangeCalls = 0
-	handler.OnEvent(51, nullParams)
-	if nullParams.keysCalls != 1 {
-		t.Fatalf("null recurrence Keys calls = %d, want 1 (pre-filter still runs below cap)", nullParams.keysCalls)
+// TestDiscoveryDecodeStopsAtSampleCap pins the cap on decoding, not only on
+// storage: entries past the sample cap are never decoded, while a repeated
+// ID that already has a slot still takes its last value.
+func TestDiscoveryDecodeStopsAtSampleCap(t *testing.T) {
+	handler := NewAlbionHandler()
+	handler.SetDiscoveryMode(true)
+
+	inner := make(photon.Parameters, 0, 101)
+	for i := 0; i < 100; i++ {
+		inner = append(inner, photon.Parameter{ID: byte(i), Kind: photon.P18String, Blob: []byte{0x01, 'v'}})
 	}
-	if nullParams.getAnyCalls != 1 {
-		t.Fatalf("null recurrence GetAny calls = %d, want 1 (resolution only, null not re-decoded)", nullParams.getAnyCalls)
+	inner = append(inner, photon.Parameter{ID: 0, Kind: photon.P18String, Blob: []byte{0x01, 'z'}})
+	params := &countingParams{inner: inner}
+	handler.OnEvent(50, params)
+
+	want := make([]byte, 0, 65)
+	for i := 0; i < 64; i++ {
+		want = append(want, byte(i))
 	}
-	if nullParams.rangeCalls != 0 {
-		t.Fatalf("null recurrence Range calls = %d, want 0", nullParams.rangeCalls)
+	want = append(want, 0)
+	if !bytes.Equal(params.decodedIDs, want) {
+		t.Fatalf("decoded IDs = %v, want 0-63 and the repeated 0", params.decodedIDs)
+	}
+	event := handler.GetDiscoveredEvents()[50]
+	if got := event.SampleData[0]; got != "z" {
+		t.Fatalf("SampleData[0] = %v, want last duplicate \"z\"", got)
+	}
+	if got := len(event.SampleData); got != 64 {
+		t.Fatalf("sampled SampleData = %d, want 64", got)
 	}
 }
 
@@ -2918,7 +2943,7 @@ func TestDiscoveryOffDoesNotTrack(t *testing.T) {
 	}
 }
 
-// barrierParams blocks GetAny for its ID until released, letting a test
+// barrierParams blocks RangeWhere at its entry until released, letting a test
 // hold two concurrent trackDiscoveredEvent calls between their candidate
 // collection and the store lock.
 type barrierParams struct {
@@ -2937,11 +2962,17 @@ func (b *barrierParams) GetAny(key byte) (any, bool) {
 	if key != b.id {
 		return nil, false
 	}
-	b.entered <- struct{}{}
-	<-b.release
 	return b.val, true
 }
 func (b *barrierParams) Range(fn func(id byte, value any)) { fn(b.id, b.val) }
+func (b *barrierParams) RangeWhere(want func(id byte) bool, fn func(id byte, value any)) {
+	if !want(b.id) {
+		return
+	}
+	b.entered <- struct{}{}
+	<-b.release
+	fn(b.id, b.val)
+}
 
 // TestDiscoveryConcurrentFirstSampleWins pins the phase-3 recheck: when two
 // concurrent first events race to store the same new parameter, the first
