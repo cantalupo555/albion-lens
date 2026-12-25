@@ -60,7 +60,7 @@ apply this grant at install time (see the nfpm postinstall script under
 upgrade. Release builds publish the GUI alongside the TUI from one tag:
 Linux `.deb`/`.rpm` that carry both programs (`packaging/nfpm/`), a Windows zip
 with both programs, each with a `requireAdministrator` manifest (see `packaging/windows/` in the
-repository root), and an unsigned macOS `AlbionLens.app` bundle plus the
+repository root), and a macOS zip with the TUI, the unsigned `AlbionLens.app` and the
 one-time `install-access-bpf.sh` setup — log out/in or reboot afterwards
 if capture still fails (see `packaging/macos/`).
 

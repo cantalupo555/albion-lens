@@ -442,62 +442,10 @@ jobs:
           path: bin/*.zip
 
   # ===========================================================================
-  # macOS Builds (native builds - BSD BPF capture, pure Go)
+  # macOS Builds (native builds - BSD BPF capture, pure Go; one zip carries the
+  # TUI and the unsigned GUI app bundle)
   # ===========================================================================
   build-macos:
-    strategy:
-      matrix:
-        include:
-          - os: macos-latest
-            arch: arm64
-            name: Apple Silicon
-          - os: macos-15-intel
-            arch: amd64
-            name: Intel
-    runs-on: ${{ matrix.os }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
-      - name: Get version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Verify runner architecture
-        run: |
-          actual="$(go env GOARCH)"
-          if [ "$actual" != "${{ matrix.arch }}" ]; then
-            echo "GOARCH mismatch: expected ${{ matrix.arch }}, got $actual" >&2
-            exit 1
-          fi
-
-      - name: Build binary (${{ matrix.name }})
-        run: |
-          mkdir -p bin
-          go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
-            -o albion-lens \
-            ./cmd/tui
-          cp packaging/macos/install-access-bpf.sh install-access-bpf.sh
-          zip bin/albion-lens_${{ steps.version.outputs.VERSION }}_macOS_${{ matrix.arch }}.zip albion-lens install-access-bpf.sh
-          rm albion-lens install-access-bpf.sh
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: binaries-macos-${{ matrix.arch }}
-          path: bin/*
-
-  # ===========================================================================
-  # GUI macOS Builds (native builds - unsigned app bundle)
-  # ===========================================================================
-  build-gui-macos:
     strategy:
       matrix:
         include:
@@ -548,22 +496,24 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run build
 
-      - name: Build GUI binary
+      - name: Build binaries
         run: |
-          mkdir -p bin dist-macos
+          mkdir -p build-out
+          go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
+            -o build-out/albion-lens ./cmd/tui
           CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
-            -o albion-lens-gui ./cmd/gui
+            -o build-out/albion-lens-gui ./cmd/gui
 
-      - name: Assemble app bundle
+      - name: Package both programs
         run: |
-          bash packaging/macos/bundle-app.sh albion-lens-gui "${{ steps.version.outputs.VERSION }}" dist-macos
-          cp packaging/macos/install-access-bpf.sh dist-macos/
-          (cd dist-macos && zip -r ../bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_macOS_${{ matrix.arch }}.zip AlbionLens.app install-access-bpf.sh)
+          bash packaging/macos/package.sh build-out/albion-lens build-out/albion-lens-gui \
+            "${{ steps.version.outputs.VERSION }}" \
+            "bin/albion-lens_${{ steps.version.outputs.VERSION }}_macOS_${{ matrix.arch }}.zip"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: binaries-gui-macos-${{ matrix.arch }}
+          name: binaries-macos-${{ matrix.arch }}
           path: bin/*
 
   # ===========================================================================
@@ -572,7 +522,7 @@ jobs:
   release:
     permissions:
       contents: write
-    needs: [changelog, build-linux, build-windows, build-macos, build-gui-macos]
+    needs: [changelog, build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts

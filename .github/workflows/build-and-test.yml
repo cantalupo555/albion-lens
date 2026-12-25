@@ -424,6 +424,31 @@ jobs:
       - name: Test GUI package
         run: go test -tags gui ./cmd/gui/... -count=1
 
+      # Runners may have no capture permission, so compare what the GUI says
+      # when it is started directly and through the TUI.
+      - name: Package both programs and open the GUI from the TUI
+        run: |
+          go build -o /tmp/albion-lens ./cmd/tui
+          zip="$RUNNER_TEMP/zip/albion-lens_${{ env.SMOKE_VERSION }}_macOS_${{ matrix.arch }}.zip"
+          bash packaging/macos/package.sh /tmp/albion-lens /tmp/albion-lens-gui ${{ env.SMOKE_VERSION }} "$zip"
+          mkdir "$RUNNER_TEMP/unzipped" && cd "$RUNNER_TEMP/unzipped"
+          unzip -q "$zip"
+          [ "$(LC_ALL=C ls)" = "$(printf 'AlbionLens.app\nalbion-lens\ninstall-access-bpf.sh')" ] || { echo "unexpected files: $(ls)" >&2; exit 1; }
+          [ -x install-access-bpf.sh ] || { echo "the permission setup is not executable" >&2; exit 1; }
+          want_status=0; want="$(AlbionLens.app/Contents/MacOS/albion-lens-gui -list 2>&1)" || want_status=$?
+          got_status=0; got="$(./albion-lens -gui -list 2>&1)" || got_status=$?
+          printf 'GUI (%s): %s\nThrough the TUI (%s): %s\n' "$want_status" "$want" "$got_status" "$got"
+          if [ -z "$want" ] || [ "$got" != "$want" ] || [ "$got_status" != "$want_status" ]; then
+            echo "albion-lens -gui did not run the GUI" >&2
+            exit 1
+          fi
+          rm -r AlbionLens.app
+          if ./albion-lens -gui -list 2> missing.txt; then
+            echo "albion-lens -gui worked without the GUI" >&2
+            exit 1
+          fi
+          grep -q "The GUI is not installed" missing.txt
+
       - name: Test macOS packaging scripts
         run: |
           bash packaging/macos/bundle-app.test.sh

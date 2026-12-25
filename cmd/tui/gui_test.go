@@ -16,18 +16,50 @@ import (
 	"time"
 )
 
-func TestGUIPathIsNextToExecutable(t *testing.T) {
-	self := filepath.Join("opt", "albion", "albion-lens")
-	if got, want := guiPath(self, "linux"), filepath.Join("opt", "albion", "albion-lens-gui"); got != want {
-		t.Errorf("linux path = %q, want %q", got, want)
+func TestGUIPaths(t *testing.T) {
+	dir := filepath.Join("opt", "albion")
+	app := filepath.Join("AlbionLens.app", "Contents", "MacOS", "albion-lens-gui")
+	for goos, want := range map[string][]string{
+		"linux":   {filepath.Join(dir, "albion-lens-gui")},
+		"windows": {filepath.Join(dir, "albion-lens-gui.exe")},
+		"darwin":  {filepath.Join(dir, app), filepath.Join(dir, "albion-lens-gui"), filepath.Join("/Applications", app)},
+	} {
+		if got := guiPaths(filepath.Join(dir, "albion-lens"), goos); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %q, want %q", goos, got, want)
+		}
 	}
-	if got, want := guiPath(self, "windows"), filepath.Join("opt", "albion", "albion-lens-gui.exe"); got != want {
-		t.Errorf("windows path = %q, want %q", got, want)
+}
+
+// TestInstalledGUIPrefersDownloadedLayout verifies each place is used when the
+// ones before it have no GUI.
+func TestInstalledGUIPrefersDownloadedLayout(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "albion-lens")
+	if err := os.WriteFile(program, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paths := guiPaths(program, runtime.GOOS)
+	for i := len(paths) - 1; i >= 0; i-- {
+		if !strings.HasPrefix(paths[i], dir) {
+			continue // not ours to write to
+		}
+		if err := os.MkdirAll(filepath.Dir(paths[i]), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(paths[i], nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := installedGUI(program); err != nil || got != paths[i] {
+			t.Errorf("installedGUI = %q, %v, want %q", got, err, paths[i])
+		}
 	}
 }
 
 // TestInstalledGUIFollowsLinks verifies a link to the program leads to the GUI
-// beside the real file, named as this system names executables.
+// installed with the real file.
 func TestInstalledGUIFollowsLinks(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -37,9 +69,12 @@ func TestInstalledGUIFollowsLinks(t *testing.T) {
 	if err := os.WriteFile(program, nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(dir, "albion-lens-gui")
-	if runtime.GOOS == "windows" {
-		want += ".exe"
+	want := guiPaths(program, runtime.GOOS)[0]
+	if err := os.MkdirAll(filepath.Dir(want), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(want, nil, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	paths := []string{program}
 	link := filepath.Join(t.TempDir(), "lens")

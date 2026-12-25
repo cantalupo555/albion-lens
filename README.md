@@ -47,8 +47,8 @@ Download the latest release for your platform from the [Releases](https://github
 | **Linux** | x64 (Intel/AMD) | `.deb`/`.rpm` (TUI + GUI), TUI binary |
 | **Linux** | ARM64 | `.deb`/`.rpm` (TUI + GUI), TUI binary |
 | **Windows** | x64 (Intel/AMD) | `.zip` (TUI + GUI) |
-| **macOS** | Intel | TUI/GUI `.zip` |
-| **macOS** | Apple Silicon (M1/M2/M3) | TUI/GUI `.zip` |
+| **macOS** | Intel | `.zip` (TUI + GUI) |
+| **macOS** | Apple Silicon (M1/M2/M3) | `.zip` (TUI + GUI) |
 
 Packaged installs need no per-launch sudo on any platform: Linux packages grant the capture capability at install time, Windows executables request elevation via their embedded manifest, and macOS uses a one-time `access_bpf` group grant (below).
 
@@ -82,20 +82,16 @@ If a postinstall prints a `setcap` warning, capture will require sudo until you 
    a terminal for the TUI (add the folder to PATH if you like). Both carry a
    `requireAdministrator` manifest, so Windows shows a UAC prompt at launch
 
-#### macOS (TUI)
+#### macOS
 ```bash
 # Extract, then run the one-time permission setup included in the zip
 unzip albion-lens_*_macOS_arm64.zip   # or the amd64 zip on Intel Macs
 ./install-access-bpf.sh   # once: adds your user to the access_bpf group
-./albion-lens           # log out/in or reboot first if capture still fails
+./albion-lens             # TUI; log out/in or reboot first if capture still fails
+./albion-lens -gui        # desktop GUI, the same as opening AlbionLens.app
 ```
 
-#### macOS (GUI)
-```bash
-unzip albion-lens-gui_*_macOS_arm64.zip   # or the amd64 zip on Intel Macs
-./install-access-bpf.sh   # once: same setup as the TUI zip
-open AlbionLens.app       # log out/in or reboot first if capture still fails
-```
+`-gui` finds `AlbionLens.app` in the same folder as `albion-lens` or in `/Applications`.
 
 The GUI bundle is unsigned. On macOS 15 (Sequoia) and later, launch the app once, then choose **Open Anyway** in **System Settings > Privacy & Security**. On older macOS, right-click (or Control-click; with VoiceOver, VO+Shift+M) the app and choose **Open**.
 
@@ -140,7 +136,7 @@ Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual bui
 # Run (capture on all interfaces)
 albion-lens
 
-# Open the desktop GUI (Linux packages and the Windows zip)
+# Open the desktop GUI
 albion-lens -gui
 
 # List network devices
