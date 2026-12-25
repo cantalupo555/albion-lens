@@ -503,70 +503,63 @@ func TestExportDiscoveredEventsError(t *testing.T) {
 	}
 }
 
-// TestPeriodicSaveFiresAndStopsOnCancel confirms the save loop fires and exits
-// cleanly on cancellation.
+// TestPeriodicSaveFiresAndStopsOnCancel confirms the loop saves once per
+// interval and exits on cancellation. It runs on the synctest fake clock, so a
+// slow machine cannot change the number of ticks.
 func TestPeriodicSaveFiresAndStopsOnCancel(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var calls atomic.Int32
+	synctest.Test(t, func(t *testing.T) {
+		const interval = time.Minute
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		calls := 0
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			periodicSave(ctx, interval, func() error {
+				calls++
+				return nil
+			}, nil)
+		}()
 
-	done := make(chan struct{})
-	go func() {
-		periodicSave(ctx, 10*time.Millisecond, func() error {
-			calls.Add(1)
-			return nil
-		}, nil)
-		close(done)
-	}()
-
-	time.Sleep(35 * time.Millisecond)
-	cancel()
-
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("periodicSave did not exit after cancel")
-	}
-
-	if calls.Load() < 1 {
-		t.Errorf("expected periodic save to fire at least once, got %d", calls.Load())
-	}
+		time.Sleep(3*interval + interval/2)
+		cancel()
+		<-done // synctest fails the test if the loop never exits
+		if calls != 3 {
+			t.Errorf("saves = %d, want 3", calls)
+		}
+	})
 }
 
 // TestPeriodicSaveContinuesAfterError confirms a transient save failure does
-// not stop the loop.
+// not stop the loop and that each failure is reported.
 func TestPeriodicSaveContinuesAfterError(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var calls atomic.Int32
+	synctest.Test(t, func(t *testing.T) {
+		const interval = time.Minute
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var notes []string
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			periodicSave(ctx, interval, func() error {
+				return errors.New("boom")
+			}, func(level, format string, args ...any) {
+				notes = append(notes, level+": "+fmt.Sprintf(format, args...))
+			})
+		}()
 
-	var notes []string
-	done := make(chan struct{})
-	go func() {
-		periodicSave(ctx, 10*time.Millisecond, func() error {
-			calls.Add(1)
-			return errors.New("boom")
-		}, func(level, format string, args ...any) {
-			notes = append(notes, level+": "+fmt.Sprintf(format, args...))
-		})
-		close(done)
-	}()
-
-	time.Sleep(35 * time.Millisecond)
-	cancel()
-	<-done
-
-	if calls.Load() < 2 {
-		t.Errorf("expected periodic save to keep firing after errors, got %d calls", calls.Load())
-	}
-	found := false
-	for _, note := range notes {
-		if strings.HasPrefix(note, "warning: ") && strings.Contains(note, "periodic save failed") && strings.Contains(note, "boom") {
-			found = true
-			break
+		time.Sleep(3*interval + interval/2)
+		cancel()
+		<-done
+		if len(notes) != 3 {
+			t.Fatalf("notes = %q, want one for each of 3 saves", notes)
 		}
-	}
-	if !found {
-		t.Errorf("periodic-save failure was not forwarded at warning level; notes=%v", notes)
-	}
+		for _, note := range notes {
+			if !strings.HasPrefix(note, "warning: ") || !strings.Contains(note, "periodic save failed") || !strings.Contains(note, "boom") {
+				t.Errorf("note = %q, want a warning with the cause", note)
+			}
+		}
+	})
 }
 
 // TestManagerStartFailureMarksStopped verifies a failed Start leaves the
