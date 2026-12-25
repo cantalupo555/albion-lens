@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@solidjs/web": "2.0.6",
-    "@wailsio/runtime": "3.1.0",
+    "@wailsio/runtime": "3.2.0",
     "solid-js": "2.0.6"
   },
   "devDependencies": {
