@@ -10,11 +10,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
-	"github.com/cantalupo555/albion-lens/internal/tui/components"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // updateModel is a test helper that calls Update and asserts the result is a Model.
@@ -83,8 +83,8 @@ func TestNewModelDefaults(t *testing.T) {
 	if m.debug {
 		t.Error("expected debug=false by default")
 	}
-	if m.fullNumbers {
-		t.Error("expected fullNumbers=false by default")
+	if !m.fullNumbers {
+		t.Error("expected fullNumbers=true by default")
 	}
 	if m.quitting {
 		t.Error("expected quitting=false by default")
@@ -94,61 +94,166 @@ func TestNewModelDefaults(t *testing.T) {
 	}
 }
 
-func TestHydrateStatsPanel(t *testing.T) {
-	h := handlers.NewAlbionHandler()
-
-	// Seed the handler via the public disk-load API: the session counters are
-	// not settable from outside the handlers package.
+// loadStats replaces the saved stats of h, as detecting a server region does.
+func loadStats(t *testing.T, h *handlers.AlbionHandler, contents string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "stats.json")
-	seed := []byte(`{"version":1,"fame":123456,"silver":987654,"respec":333,"respec_silver":2222,"kills":42,"deaths":17,"loot":99,"saved_at":"2026-06-29T00:00:00Z"}`)
-	if err := os.WriteFile(path, seed, 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
+	h.ResetPersistedState()
 	if err := h.LoadTotalStats(path); err != nil {
 		t.Fatalf("LoadTotalStats: %v", err)
 	}
+}
 
-	panel := hydrateStatsPanel(components.NewStatsPanel(), h, time.Now())
-	// NewStatsPanel defaults to fullNumbers, so fame renders as "+123456".
-	view := panel.View()
-	for _, want := range []string{"123456", "987654", "99 items"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("stats panel view missing %q after hydration\n%s", want, view)
+// modelWithHandler returns a ready model, tall enough to show every stats row,
+// that reads its stats from h.
+func modelWithHandler(h *handlers.AlbionHandler) Model {
+	m := New(nil, nil, nil)
+	m.handler = func() *handlers.AlbionHandler { return h }
+	return updateModel(m, tea.WindowSizeMsg{Width: 120, Height: 40})
+}
+
+// statsSection returns the panel lines under heading, up to the next section.
+func statsSection(t *testing.T, m Model, heading string) string {
+	t.Helper()
+	view := ansi.Strip(m.statsPanel.View())
+	_, after, found := strings.Cut(view, heading)
+	if !found {
+		t.Fatalf("stats panel has no %q section:\n%s", heading, view)
+	}
+	section, _, _ := strings.Cut(after, "─ to")
+	return strings.Join(strings.Fields(section), " ")
+}
+
+// gainFame feeds h a fame event worth gained points.
+func gainFame(h *handlers.AlbionHandler, total, gained int64) {
+	h.OnEvent(0, photon.MapParams{
+		1:                     total * 10_000,
+		2:                     gained * 10_000,
+		events.ParamEventCode: int16(events.EventUpdateFame),
+	})
+}
+
+// TestStatsPanelFollowsRegionDetection verifies that totals loaded after the
+// UI opened, when the server region is detected, appear without a game event
+// and are not taken for gains of this session.
+func TestStatsPanelFollowsRegionDetection(t *testing.T) {
+	h := handlers.NewAlbionHandler()
+	m := modelWithHandler(h)
+	loadStats(t, h, `{"version":2,"fame":6659,"silver":1160,"kills":42,"deaths":17,"loot":99}`)
+
+	m = updateModel(m, TickMsg(time.Now()))
+
+	if got := statsSection(t, m, "This Session"); !strings.Contains(got, "Fame +0 ") || !strings.Contains(got, "Kills 0 ") {
+		t.Errorf("session = %q, want it to start at zero", got)
+	}
+	got := statsSection(t, m, "─ total ─")
+	for _, want := range []string{"Fame +6659", "Silver +1160", "Kills 42", "Deaths 17", "Loot 99 items"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("total = %q, want %q in it", got, want)
 		}
 	}
 }
 
-func TestHydrateStatsPanelNilHandlerIsNoOp(t *testing.T) {
-	empty := components.NewStatsPanel()
-	got := hydrateStatsPanel(empty, nil, time.Now())
-	if got.View() != empty.View() {
-		t.Error("hydrateStatsPanel with nil handler should leave the panel unchanged")
+// TestStatsPanelSeparatesSessionTodayAndTotal verifies a gain reaches the three
+// sections with the values each one stands for.
+func TestStatsPanelSeparatesSessionTodayAndTotal(t *testing.T) {
+	h := handlers.NewAlbionHandler()
+	today := time.Now().Format("2006-01-02")
+	loadStats(t, h, `{"version":2,"fame":6659,"daily":{"`+today+`":{"fame":20}}}`)
+	m := modelWithHandler(h)
+	gainFame(h, 3_000_000, 105)
+
+	m = updateModel(m, BulkEventMsg{{Type: "fame", Timestamp: time.Now()}})
+
+	for heading, want := range map[string]string{
+		"This Session": "Fame +105 ",
+		"─ today ─":    "Fame +125 ",
+		"─ total ─":    "Fame +6764 ",
+	} {
+		if got := statsSection(t, m, heading); !strings.Contains(got, want) {
+			t.Errorf("%s = %q, want %q in it", heading, got, want)
+		}
 	}
 }
 
-// TestHydrateStatsPanelSeedsTodayFromDailyBucket verifies that hydration picks
-// up today's daily bucket values (fame/silver/respec) from persisted state.
-func TestHydrateStatsPanelSeedsTodayFromDailyBucket(t *testing.T) {
+// TestStatsPanelShowsSavedTotalsOnStandardTerminal verifies an 80x24 terminal
+// has room for the saved headline totals next to today's gains, and that the
+// panel does not make the screen taller or wider than the terminal.
+func TestStatsPanelShowsSavedTotalsOnStandardTerminal(t *testing.T) {
 	h := handlers.NewAlbionHandler()
+	loadStats(t, h, `{"version":2,"fame":6659,"silver":1160}`)
+	gainFame(h, 3_000_000, 105)
+	m := updateModel(modelWithHandler(h), tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = updateModel(m, TickMsg(time.Now()))
 
-	// Seed with a v2 file that has a daily bucket for 2026-07-01.
-	path := filepath.Join(t.TempDir(), "stats.json")
-	seed := []byte(`{"version":2,"fame":1000000,"silver":500000,"respec":20000,"respec_silver":1000,"kills":42,"deaths":17,"loot":99,"daily":{"2026-07-01":{"fame":12000,"silver":3400,"respec":800,"respec_silver":0,"kills":0,"deaths":0,"loot":0}},"saved_at":"2026-07-01T12:00:00Z"}`)
-	if err := os.WriteFile(path, seed, 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
+	got := statsSection(t, m, "─ total ─")
+	if !strings.Contains(got, "Fame +6764 ") || !strings.Contains(got, "Silver +1160 ") {
+		t.Errorf("total = %q, want fame and silver", got)
 	}
-	if err := h.LoadTotalStats(path); err != nil {
-		t.Fatalf("LoadTotalStats: %v", err)
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if len(lines) > 24 {
+		t.Errorf("screen is %d lines tall", len(lines))
 	}
+	for _, line := range lines[:len(lines)-1] { // the help bar has its own width
+		if w := ansi.StringWidth(strings.TrimRight(line, " ")); w > 80 {
+			t.Errorf("line is %d cells wide: %q", w, line)
+		}
+	}
+}
 
-	// Hydrate using the same date the bucket is keyed on.
-	now := time.Date(2026, 7, 1, 14, 0, 0, 0, time.UTC)
-	panel := hydrateStatsPanel(components.NewStatsPanel(), h, now)
-	view := panel.View()
+// TestNewReadsStatsFromService verifies the model follows the service's own
+// handler, both when it is created and on later refreshes.
+func TestNewReadsStatsFromService(t *testing.T) {
+	svc := backend.New(backend.WithDevice("albion-lens-nonexistent-device"))
+	// The handler exists even though this device cannot be opened.
+	if err := svc.Start(); err == nil {
+		t.Cleanup(svc.Stop)
+	}
+	h := svc.Handler()
+	if h == nil {
+		t.Fatal("service has no handler")
+	}
+	loadStats(t, h, `{"version":2,"fame":105}`)
+	m := New(svc, nil, nil)
+	if got := statsSection(t, m, "─ total ─"); !strings.Contains(got, "Fame +105 ") {
+		t.Errorf("new model shows %q, want the saved fame", got)
+	}
+	loadStats(t, h, `{"version":2,"fame":135}`)
+	m = updateModel(m, TickMsg(time.Now()))
+	if got := statsSection(t, m, "─ total ─"); !strings.Contains(got, "Fame +135 ") {
+		t.Errorf("after a tick the model shows %q, want the new total", got)
+	}
+}
 
-	for _, want := range []string{"12000", "3400", "800", "today"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("stats panel view missing %q after hydration with daily bucket\n%s", want, view)
+// TestStatsPanelFitsShortTerminal verifies the panel leaves room for the bars on
+// the shortest terminal the layout supports.
+func TestStatsPanelFitsShortTerminal(t *testing.T) {
+	h := handlers.NewAlbionHandler()
+	m := modelWithHandler(h)
+	gainFame(h, 3_000_000, 1_234_567)
+	m = updateModel(m, tea.WindowSizeMsg{Width: 80, Height: 11})
+	m = updateModel(m, TickMsg(time.Now()))
+	if got := statsSection(t, m, "This Session"); !strings.Contains(got, "+1234567") {
+		t.Errorf("session = %q, want the fame", got)
+	}
+	if got := len(strings.Split(m.View().Content, "\n")); got > 11 {
+		t.Errorf("screen is %d lines tall:\n%s", got, ansi.Strip(m.View().Content))
+	}
+}
+
+func TestStatsPanelWithoutHandlerStaysEmpty(t *testing.T) {
+	for name, handler := range map[string]func() *handlers.AlbionHandler{
+		"no service":         nil,
+		"service without it": func() *handlers.AlbionHandler { return nil },
+	} {
+		m := readyModel()
+		m.handler = handler
+		before := m.statsPanel.View()
+		if got := updateModel(m, TickMsg(time.Now())).statsPanel.View(); got != before {
+			t.Errorf("%s: a tick changed the panel to\n%s", name, got)
 		}
 	}
 }
@@ -337,16 +442,28 @@ func TestUpdateKeyDebugToggle(t *testing.T) {
 	}
 }
 
-func TestUpdateKeyFullNumbersToggle(t *testing.T) {
-	m := New(nil, nil, nil)
-
-	if m.fullNumbers {
-		t.Error("expected fullNumbers=false initially")
-	}
-
-	m = updateModel(m, tea.KeyPressMsg{Code: 'f'})
-	if !m.fullNumbers {
-		t.Error("expected fullNumbers=true after pressing 'f'")
+// TestUpdateKeyFullNumbers verifies the first press already changes what the
+// dashboard shows, and the second brings it back.
+func TestUpdateKeyFullNumbers(t *testing.T) {
+	h := handlers.NewAlbionHandler()
+	gainFame(h, 3_000_000, 4984)
+	m := updateModel(modelWithHandler(h), BulkEventMsg{
+		{Type: "fame", Data: &handlers.FameEventData{Gained: 4984}, Timestamp: time.Now()},
+	})
+	m.dungeonsPanel = m.dungeonsPanel.SetRuns([]*handlers.DungeonRun{{Fame: 4984, Status: handlers.RunStatusDone}}, nil)
+	for press, want := range []string{"4984", "4.9k", "4984"} {
+		if press > 0 {
+			m = updateModel(m, tea.KeyPressMsg{Code: 'f'})
+		}
+		if got := statsSection(t, m, "This Session"); !strings.Contains(got, "Fame +"+want) {
+			t.Errorf("after %d presses the stats show %q, want %s", press, got, want)
+		}
+		if got := m.eventLog.View(); !strings.Contains(got, "+"+want) {
+			t.Errorf("after %d presses the log shows %q, want %s", press, got, want)
+		}
+		if got := m.dungeonsPanel.View(); !strings.Contains(got, " "+want+" ") {
+			t.Errorf("after %d presses the dungeons show %q, want %s", press, got, want)
+		}
 	}
 }
 
@@ -525,22 +642,26 @@ func TestUpdateKeyClear(t *testing.T) {
 	}
 }
 
+// TestUpdateKeyReset verifies the session restarts from zero, stays there when
+// the panel refreshes, counts new gains, and leaves the saved totals alone.
 func TestUpdateKeyReset(t *testing.T) {
-	m := readyModel()
+	h := handlers.NewAlbionHandler()
+	m := modelWithHandler(h)
+	gainFame(h, 3_000_000, 200) // not on screen yet when the key is pressed
 
-	// Add some stats via events
-	m = updateModel(m, BulkEventMsg{
-		{Type: "fame", Data: &handlers.FameEventData{Gained: 100, Total: 500, AllTime: 200},
-			Timestamp: time.Now()},
-	})
-
-	// Press 'r' to reset
 	m = updateModel(m, tea.KeyPressMsg{Code: 'r'})
+	m = updateModel(m, TickMsg(time.Now()))
+	if got := statsSection(t, m, "This Session"); !strings.Contains(got, "Fame +0 ") {
+		t.Errorf("session after reset = %q, want zero fame", got)
+	}
 
-	// Stats panel view should show 0 after reset
-	statsView := m.statsPanel.View()
-	if strings.Contains(statsView, "+200") {
-		t.Error("expected stats reset to clear fame value")
+	gainFame(h, 3_000_100, 30)
+	m = updateModel(m, TickMsg(time.Now()))
+	if got := statsSection(t, m, "This Session"); !strings.Contains(got, "Fame +30 ") {
+		t.Errorf("session = %q, want only the fame gained after the reset", got)
+	}
+	if got := statsSection(t, m, "─ total ─"); !strings.Contains(got, "Fame +230 ") {
+		t.Errorf("total = %q, want every gain", got)
 	}
 }
 
@@ -558,105 +679,49 @@ func TestUpdateKeyScroll(t *testing.T) {
 // Update: BulkEventMsg tests
 // ============================================
 
-func TestUpdateBulkEventFame(t *testing.T) {
-	m := readyModel()
-
-	bulkMsg := BulkEventMsg{
-		{
-			Type:      "fame",
-			Data:      &handlers.FameEventData{Gained: 100, Total: 500, AllTime: 200},
-			Timestamp: time.Now(),
-		},
+// TestUpdateBulkEventRefreshesStats verifies a batch of events is enough for the
+// panel to show what the handler counted, without waiting for a tick.
+func TestUpdateBulkEventRefreshesStats(t *testing.T) {
+	grab := func(silver bool, quantity int64) photon.MapParams {
+		return photon.MapParams{
+			1: "Mob", 2: "Hero", 3: silver, 4: int32(1), 5: quantity,
+			events.ParamEventCode: int16(events.EventOtherGrabbedLoot),
+		}
 	}
-
-	m = updateModel(m, bulkMsg)
-
-	view := m.View().Content
-	if !strings.Contains(view, "Fame") {
-		t.Error("expected 'Fame' in stats panel after fame event")
+	died := func(victim, killer string) photon.MapParams {
+		return photon.MapParams{2: victim, 10: killer, events.ParamEventCode: int16(events.EventDied)}
 	}
-}
+	for _, tt := range []struct {
+		kind    string
+		feed    func(h *handlers.AlbionHandler)
+		session string
+		today   string // empty when the section has no row for it
+		total   string
+	}{
+		{"fame", func(h *handlers.AlbionHandler) { gainFame(h, 3_000_000, 105) }, "Fame +105 ", "Fame +125 ", "Fame +1105 "},
+		{"silver", func(h *handlers.AlbionHandler) { h.OnEvent(0, grab(true, 500*10_000)) }, "Silver +500 ", "Silver +530 ", "Silver +2500 "},
+		{"kill", func(h *handlers.AlbionHandler) { h.OnEvent(0, died("Enemy", "Hero")) }, "Kills 1 ", "", "Kills 31 "},
+		{"death", func(h *handlers.AlbionHandler) { h.OnEvent(0, died("Hero", "Enemy")) }, "Deaths 1 ", "", "Deaths 41 "},
+		{"loot", func(h *handlers.AlbionHandler) { h.OnEvent(0, grab(false, 1)) }, "Loot 1 items", "", "Loot 51 items"},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			h := handlers.NewAlbionHandler()
+			h.SetLocalPlayer("Hero")
+			day := time.Now().Format("2006-01-02")
+			loadStats(t, h, `{"version":2,"fame":1000,"silver":2000,"kills":30,"deaths":40,"loot":50,"daily":{"`+day+`":{"fame":20,"silver":30}}}`)
+			m := modelWithHandler(h)
+			tt.feed(h)
 
-// TestUpdateBulkEventFameSetsToday verifies the event's Daily value flows into
-// the stats panel's "today" row.
-func TestUpdateBulkEventFameSetsToday(t *testing.T) {
-	m := readyModel()
+			m = updateModel(m, BulkEventMsg{{Type: tt.kind, Timestamp: time.Now()}})
 
-	bulkMsg := BulkEventMsg{
-		{
-			Type:      "fame",
-			Data:      &handlers.FameEventData{Gained: 100, Total: 500, AllTime: 200, Daily: 12000},
-			Timestamp: time.Now(),
-		},
-	}
-
-	m = updateModel(m, bulkMsg)
-
-	view := m.View().Content
-	if !strings.Contains(view, "today") {
-		t.Error("expected 'today' section in stats panel after fame event with Daily value")
-	}
-	if !strings.Contains(view, "12000") {
-		t.Error("expected today fame value 12000 in stats panel")
-	}
-}
-
-func TestUpdateBulkEventSilver(t *testing.T) {
-	m := readyModel()
-
-	bulkMsg := BulkEventMsg{
-		{
-			Type: "silver",
-			Data: &handlers.SilverEventData{
-				Amount:     500,
-				Total:      1000,
-				LootedBy:   "Player1",
-				LootedFrom: "Mob",
-			},
-			Timestamp: time.Now(),
-		},
-	}
-
-	m = updateModel(m, bulkMsg)
-
-	view := m.View().Content
-	if !strings.Contains(view, "Silver") {
-		t.Error("expected 'Silver' in stats panel after silver event")
-	}
-}
-
-func TestUpdateBulkEventKillDeath(t *testing.T) {
-	m := readyModel()
-
-	bulkMsg := BulkEventMsg{
-		{
-			Type:      "kill",
-			Data:      &handlers.KillEventData{TotalKills: 1},
-			Timestamp: time.Now(),
-		},
-		{
-			Type:      "death",
-			Data:      &handlers.DeathEventData{Victim: "Player1", Killer: "Player2"},
-			Timestamp: time.Now(),
-		},
-		{
-			Type:      "loot",
-			Data:      &handlers.LootEventData{ItemName: "Sword", Quantity: 1},
-			Timestamp: time.Now(),
-		},
-	}
-
-	m = updateModel(m, bulkMsg)
-
-	statsView := m.statsPanel.View()
-	if !strings.Contains(statsView, "Kills") {
-		t.Error("expected 'Kills' in stats panel")
-	}
-	if !strings.Contains(statsView, "Deaths") {
-		t.Error("expected 'Deaths' in stats panel")
-	}
-	if !strings.Contains(statsView, "Loot") {
-		t.Error("expected 'Loot' in stats panel")
+			for heading, want := range map[string]string{
+				"This Session": tt.session, "─ today ─": tt.today, "─ total ─": tt.total,
+			} {
+				if got := statsSection(t, m, heading); !strings.Contains(got, want) {
+					t.Errorf("%s = %q, want %q in it", heading, got, want)
+				}
+			}
+		})
 	}
 }
 
@@ -715,17 +780,6 @@ func TestUpdateOnlineMsg(t *testing.T) {
 	m = updateModel(m, OnlineMsg{Online: false})
 	if m.statusBar.Online() {
 		t.Error("expected online=false after OnlineMsg{false}")
-	}
-}
-
-func TestUpdateTotalStatsMsg(t *testing.T) {
-	m := readyModel()
-
-	m = updateModel(m, TotalStatsMsg{Fame: 500, Silver: 1000})
-
-	statsView := m.statsPanel.View()
-	if !strings.Contains(statsView, "Fame") {
-		t.Error("expected Fame in stats after TotalStatsMsg")
 	}
 }
 
@@ -843,8 +897,8 @@ func TestViewReady(t *testing.T) {
 	if !strings.Contains(view, "Events") {
 		t.Error("expected 'Events' section in ready view")
 	}
-	if !strings.Contains(view, "Total Stats") {
-		t.Error("expected 'Total Stats' section in ready view")
+	if !strings.Contains(view, "This Session") {
+		t.Error("expected 'This Session' section in ready view")
 	}
 }
 

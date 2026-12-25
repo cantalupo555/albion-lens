@@ -1,8 +1,18 @@
 import { createMemo, For, Show } from "solid-js";
+import type { StatValues } from "../api";
 import StatCard from "../components/StatCard";
 import { typeClass } from "../components/typeClass";
 import { formatClock, formatInt, formatUptime } from "../format";
 import { events, snapshot } from "../store";
+
+const STATS: { label: string; key: keyof StatValues }[] = [
+  { label: "Fame", key: "fame" },
+  { label: "Silver", key: "silver" },
+  { label: "Kills", key: "kills" },
+  { label: "Deaths", key: "deaths" },
+  { label: "Loot", key: "loot" },
+  { label: "Respec Silver", key: "respec_silver" },
+];
 
 export default function Dashboard() {
   const recentEvents = createMemo(() => events().slice(-8).reverse());
@@ -43,26 +53,23 @@ export default function Dashboard() {
           )}
         </Show>
 
-        <div class="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-          <StatCard
-            label="Fame"
-            value={formatInt(snapshot().totals.fame)}
-            sub={`Today ${formatInt(snapshot().today.fame)}`}
-          />
-          <StatCard
-            label="Silver"
-            value={formatInt(snapshot().totals.silver)}
-            sub={`Today ${formatInt(snapshot().today.silver)}`}
-          />
-          <StatCard label="Kills" value={formatInt(snapshot().totals.kills)} />
-          <StatCard label="Deaths" value={formatInt(snapshot().totals.deaths)} />
-          <StatCard label="Loot" value={formatInt(snapshot().totals.loot)} />
-          <StatCard
-            label="Respec Silver"
-            value={formatInt(snapshot().totals.respec_silver)}
-            sub={`Today ${formatInt(snapshot().today.respec_silver)}`}
-          />
-        </div>
+        <section aria-labelledby="session-heading" class="mt-6">
+          <h2 id="session-heading" class="text-sm font-semibold uppercase tracking-wider text-mist">
+            This session
+          </h2>
+          <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+            <For each={STATS}>
+              {(stat) => (
+                <StatCard
+                  label={stat.label}
+                  session={snapshot().session[stat.key]}
+                  today={snapshot().today[stat.key]}
+                  total={snapshot().totals[stat.key]}
+                />
+              )}
+            </For>
+          </div>
+        </section>
 
         <div class="mt-4 flex flex-wrap gap-4 rounded-xl border border-white/10 bg-panel px-4 py-3 text-xs text-mist">
           <span>

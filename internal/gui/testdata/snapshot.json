@@ -14,6 +14,15 @@
     "island_name": "",
     "has_dungeon_info": false
   },
+  "session": {
+    "fame": 321,
+    "silver": 432,
+    "respec": 54,
+    "respec_silver": 65,
+    "kills": 6,
+    "deaths": 8,
+    "loot": 9
+  },
   "totals": {
     "fame": 1234,
     "silver": 9999,

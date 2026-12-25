@@ -93,7 +93,9 @@ type LogDTO struct {
 // Snapshot is the full dashboard state. RecentRuns holds the retained
 // completed runs (at most 500, oldest first; the active run is exposed
 // separately as ActiveDungeon) and Logs carries diagnostics buffered
-// before the frontend was ready. Today is the local-calendar-day bucket.
+// before the frontend was ready. Session counts
+// gains since launch, Totals is cumulative across launches, and Today is
+// the local-calendar-day bucket.
 // RecentRuns, Logs, and DebugFilter are always non-nil so the frontend
 // never sees JSON null for them.
 type Snapshot struct {
@@ -103,6 +105,7 @@ type Snapshot struct {
 	Discovery     bool            `json:"discovery"`
 	Server        ServerDTO       `json:"server"`
 	Zone          ZoneDTO         `json:"zone"`
+	Session       StatValuesDTO   `json:"session"`
 	Totals        StatValuesDTO   `json:"totals"`
 	Today         StatValuesDTO   `json:"today"`
 	Parser        ParserDTO       `json:"parser"`
@@ -247,17 +250,10 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 		return snap
 	}
 
-	totals, today := h.TotalsToday(time.Now())
-	snap.Totals = StatValuesDTO{
-		Fame: totals.Fame, Silver: totals.Silver, Respec: totals.Respec,
-		RespecSilver: totals.RespecSilver, Kills: totals.Kills,
-		Deaths: totals.Deaths, Loot: totals.Loot,
-	}
-	snap.Today = StatValuesDTO{
-		Fame: today.Fame, Silver: today.Silver, Respec: today.Respec,
-		RespecSilver: today.RespecSilver, Kills: today.Kills,
-		Deaths: today.Deaths, Loot: today.Loot,
-	}
+	stats := h.CurrentStats(time.Now())
+	snap.Session = StatValuesDTO(stats.Session)
+	snap.Totals = StatValuesDTO(stats.Total)
+	snap.Today = StatValuesDTO(stats.Today)
 
 	recent, active := h.RecentDungeonRuns(500)
 	if active != nil {

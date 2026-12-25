@@ -142,6 +142,9 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 	if snap.Today.Fame != 1234 {
 		t.Errorf("Today.Fame = %d, want seeded daily 1234", snap.Today.Fame)
 	}
+	if snap.Session != snap.Today || snap.Session.Fame == 0 {
+		t.Errorf("Session = %#v, want the gains seeded today %#v", snap.Session, snap.Today)
+	}
 	if snap.Parser.PacketsReceived != 100 || snap.Parser.PacketsProcessed != 90 || snap.Parser.PacketsMalformed != 2 || snap.Parser.EventsDecoded != 42 || snap.Parser.EventsDropped != 3 {
 		t.Errorf("Parser = %#v, want seeded counters", snap.Parser)
 	}
@@ -560,6 +563,7 @@ func literalSnapshot() Snapshot {
 		Discovery: true,
 		Server:    ServerDTO{Name: "Europe", Known: true},
 		Zone:      ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
+		Session:   StatValuesDTO{Fame: 321, Silver: 432, Respec: 54, RespecSilver: 65, Kills: 6, Deaths: 8, Loot: 9},
 		Totals:    StatValuesDTO{Fame: 1234, Silver: 9999, Respec: 100, RespecSilver: 250, Kills: 7, Deaths: 3, Loot: 2},
 		Today:     StatValuesDTO{Fame: 555, Silver: 500, Respec: 66, RespecSilver: 77, Kills: 1, Deaths: 0, Loot: 1},
 		Parser: ParserDTO{
@@ -731,6 +735,9 @@ func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	wantToday := StatValuesDTO{Fame: 1111, Silver: 2222, Respec: 333, RespecSilver: 444, Kills: 5, Deaths: 4, Loot: 3}
 	if snap.Today != wantToday {
 		t.Errorf("Today = %#v, want %#v", snap.Today, wantToday)
+	}
+	if snap.Session != (StatValuesDTO{}) {
+		t.Errorf("Session = %#v, want zero after only loading persisted totals", snap.Session)
 	}
 	if snap.Zone.MapType != "Random Dungeon" || snap.Zone.IslandName != "Test Island" || !snap.Zone.HasDungeonInfo {
 		t.Errorf("Zone = %#v, want Random Dungeon / Test Island / HasDungeonInfo", snap.Zone)

@@ -31,15 +31,6 @@ type OnlineMsg struct {
 // TickMsg is sent periodically to update the UI
 type TickMsg time.Time
 
-// TotalStatsMsg updates long-term stats (fame, silver, etc.)
-type TotalStatsMsg struct {
-	Fame   int64
-	Silver int64
-	Kills  int
-	Deaths int
-	Loot   int
-}
-
 // Commands
 
 // TickCmd returns a command that sends a TickMsg after 1 second

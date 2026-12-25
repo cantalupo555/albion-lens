@@ -28,6 +28,9 @@ type Model struct {
 	// Backend service reference for runtime control
 	svc *backend.Service
 
+	// handler returns the source of the stats panel; nil without a service.
+	handler func() *handlers.AlbionHandler
+
 	// Channels for receiving data from parser
 	bulkEventChan chan BulkEventMsg
 	statsChan     chan *photon.Stats
@@ -79,42 +82,43 @@ func New(svc *backend.Service, bulkEventChan chan BulkEventMsg, statsChan chan *
 		svc:           svc,
 		bulkEventChan: bulkEventChan,
 		statsChan:     statsChan,
-		fullNumbers:   false, // Default: abbreviated numbers (e.g., 4.9k)
 		debugCounts:   make(map[events.EventCode]int),
 		debugHidden:   defaultHiddenDebugEvents(),
 	}
+	m = m.setFullNumbers(true)
 	// Sync debug state from service
 	if svc != nil {
 		m.debug = svc.IsDebug()
 		m.onlineChan = svc.OnlineStatus
-		// Hydrate the stats panel with persisted cumulative counters so the
-		// dashboard shows long-term totals immediately rather than zeros.
-		m.statsPanel = hydrateStatsPanel(m.statsPanel, svc.Handler(), time.Now())
+		m.handler = svc.Handler
+		m = m.refreshStats(time.Now())
 	}
 	return m
 }
 
-// hydrateStatsPanel seeds a stats panel from the handler's current long-term
-// snapshot, including today's daily bucket. It is a no-op when the handler is
-// nil (e.g. before the backend service has started). Extracted from New so the
-// hydration logic can be tested without a running (pcap-backed) service.
-func hydrateStatsPanel(panel components.StatsPanel, h *handlers.AlbionHandler, now time.Time) components.StatsPanel {
-	if h == nil {
-		return panel
+// setFullNumbers switches every panel between full (4984) and abbreviated
+// (4.9k) numbers, so they cannot disagree with each other.
+func (m Model) setFullNumbers(full bool) Model {
+	m.fullNumbers = full
+	m.statsPanel = m.statsPanel.SetFullNumbers(full)
+	m.eventLog = m.eventLog.SetFullNumbers(full)
+	m.dungeonsPanel = m.dungeonsPanel.SetFullNumbers(full)
+	return m
+}
+
+// refreshStats copies the current stats from the handler, which owns them. The
+// totals change without any game event when the server region is detected and
+// its saved data is loaded, so this also runs on every tick.
+func (m Model) refreshStats(now time.Time) Model {
+	if m.handler == nil {
+		return m
 	}
-	snap := h.TotalSnapshot()
-	today := snap.Daily[now.Format("2006-01-02")]
-	return panel.
-		SetFame(snap.Fame).
-		SetSilver(snap.Silver).
-		SetRespec(snap.Respec).
-		SetRespecSilver(snap.RespecSilver).
-		SetKills(int(snap.Kills)).
-		SetDeaths(int(snap.Deaths)).
-		SetLoot(int(snap.Loot)).
-		SetTodayFame(today.Fame).
-		SetTodaySilver(today.Silver).
-		SetTodayRespec(today.Respec)
+	h := m.handler()
+	if h == nil {
+		return m
+	}
+	m.statsPanel = m.statsPanel.SetStats(h.CurrentStats(now))
+	return m
 }
 
 // defaultHiddenDebugEvents returns the set of high-frequency / low-signal debug
@@ -229,17 +233,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case "f", "F":
-			m.fullNumbers = !m.fullNumbers
-			m.statsPanel = m.statsPanel.SetFullNumbers(m.fullNumbers)
-			m.eventLog = m.eventLog.SetFullNumbers(m.fullNumbers)
-			m.dungeonsPanel = m.dungeonsPanel.SetFullNumbers(m.fullNumbers)
-			return m, nil
+			return m.setFullNumbers(!m.fullNumbers), nil
 		case "/":
 			// Toggle the debug-event filter overlay.
 			m.filterOpen = !m.filterOpen
 			m.filterCursor = 0
 			return m, nil
 		case "r", "R":
+			// Refresh first: a gain the panel has not shown yet happened before
+			// the reset too.
+			m = m.refreshStats(time.Now())
 			m.statsPanel = m.statsPanel.Reset()
 			return m, nil
 		case "up", "k":
@@ -257,11 +260,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for _, eventMsg := range msg {
 			displayMsg := eventMsg.Message
 
-			// Update session stats based on event type and data
+			// Format the message from the event data
 			switch eventMsg.Type {
 			case "fame":
 				if data, ok := eventMsg.Data.(*handlers.FameEventData); ok && data != nil {
-					m.statsPanel = m.statsPanel.SetFame(data.AllTime).SetTodayFame(data.Daily)
 					displayMsg = fmt.Sprintf("⭐ FAME: +%s | Pool: %s | Total: %s",
 						formatNumber(data.Gained, m.fullNumbers),
 						formatNumber(data.Total, m.fullNumbers),
@@ -269,7 +271,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case "silver":
 				if data, ok := eventMsg.Data.(*handlers.SilverEventData); ok && data != nil {
-					m.statsPanel = m.statsPanel.SetSilver(data.Total).SetTodaySilver(data.Daily)
 					displayMsg = fmt.Sprintf("💰 %s looted silver (%s) from %s | Total: %s",
 						data.LootedBy,
 						formatNumber(data.Amount, m.fullNumbers),
@@ -278,9 +279,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case "respec":
 				if data, ok := eventMsg.Data.(*handlers.RespecEventData); ok && data != nil {
-					m.statsPanel = m.statsPanel.SetRespec(data.Total).
-						SetRespecSilver(data.TotalSilver).
-						SetTodayRespec(data.Daily)
 					if data.PaidSilver > 0 {
 						displayMsg = fmt.Sprintf("🏆 RESPEC: +%s credits | Silver cost: -%s | Total: %s",
 							formatNumber(data.Gained, m.fullNumbers),
@@ -292,12 +290,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							formatNumber(data.Total, m.fullNumbers))
 					}
 				}
-			case "loot":
-				m.statsPanel = m.statsPanel.IncrLoot()
-			case "kill":
-				m.statsPanel = m.statsPanel.IncrKills()
-			case "death":
-				m.statsPanel = m.statsPanel.IncrDeaths()
 			case "zone":
 				if data, ok := eventMsg.Data.(*handlers.ZoneEventData); ok && data != nil {
 					info := handlers.ZoneInfo{
@@ -335,6 +327,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 
+		m = m.refreshStats(time.Now())
+
 		// Add all events to log at once (efficient batch render)
 		m.eventLog = m.eventLog.AddEvents(logEvents)
 
@@ -368,6 +362,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// Periodic tick
 	case TickMsg:
+		m = m.refreshStats(time.Now())
+
 		// Refresh player identification, zone, region, and online status from the backend
 		if m.svc != nil {
 			m.statusBar = m.statusBar.SetPlayerName(m.svc.LocalPlayerName())
@@ -387,16 +383,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Refresh display periodically
 		cmds = append(cmds, TickCmd())
 		return m, tea.Batch(cmds...)
-
-	// Total stats update (from handler)
-	case TotalStatsMsg:
-		if msg.Fame > 0 {
-			m.statsPanel = m.statsPanel.AddFame(msg.Fame)
-		}
-		if msg.Silver > 0 {
-			m.statsPanel = m.statsPanel.AddSilver(msg.Silver)
-		}
-		return m, nil
 	}
 
 	return m, tea.Batch(cmds...)

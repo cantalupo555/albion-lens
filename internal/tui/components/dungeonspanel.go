@@ -65,6 +65,9 @@ func (d DungeonsPanel) SetSize(width, height int) DungeonsPanel {
 // SetFullNumbers sets whether to display full or abbreviated numbers.
 func (d DungeonsPanel) SetFullNumbers(full bool) DungeonsPanel {
 	d.fullNumbers = full
+	if d.ready {
+		d.viewport.SetContent(d.renderRunTable())
+	}
 	return d
 }
 
