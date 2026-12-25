@@ -43,7 +43,12 @@ func main() {
 	debug := flag.Bool("debug", false, "Enable debug output")
 	discover := flag.Bool("discover", false, "Enable discovery mode to log all events (dumps JSON to output/ on exit)")
 	itemsPath := flag.String("items", "", "Path to ao-bin-dumps directory for item name resolution")
+	gui := flag.Bool(guiFlagName, false, "Open the desktop GUI instead of the terminal UI")
 	flag.Parse()
+
+	if *gui {
+		os.Exit(launchGUI(os.Executable, guiArgs(flag.CommandLine), os.Stdout, os.Stderr))
+	}
 	writeVersionBanner(os.Stderr, appVersion)
 
 	// List devices if requested
