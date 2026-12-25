@@ -46,8 +46,10 @@ func guiArgs(fs *flag.FlagSet) []string {
 //
 // The GUI is a separate executable because it links GTK and WebKit: linking
 // them here would stop the TUI from starting on machines without them.
-func launchGUI(args []string, stdout, stderr io.Writer) int {
-	self, err := os.Executable()
+//
+// executable returns the path of this program, as os.Executable does.
+func launchGUI(executable func() (string, error), args []string, stdout, stderr io.Writer) int {
+	self, err := executable()
 	var path string
 	if err == nil {
 		path, err = installedGUI(self)
@@ -77,11 +79,7 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 
-	intercepted := []os.Signal{os.Interrupt}
-	if runtime.GOOS != "windows" {
-		// Windows cannot pass this one on, so there it keeps its default.
-		intercepted = append(intercepted, syscall.SIGTERM)
-	}
+	intercepted := interceptedSignals(runtime.GOOS)
 	signals := make(chan os.Signal, len(intercepted))
 	signal.Notify(signals, intercepted...)
 	defer signal.Stop(signals)
@@ -112,6 +110,16 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 			return guiExitStatus(err, runtime.GOOS, stderr)
 		}
 	}
+}
+
+// interceptedSignals returns the signals that must not end this program before
+// the GUI. Windows cannot pass a termination request on, so there it keeps its
+// default.
+func interceptedSignals(goos string) []os.Signal {
+	if goos == "windows" {
+		return []os.Signal{os.Interrupt}
+	}
+	return []os.Signal{os.Interrupt, syscall.SIGTERM}
 }
 
 // guiExitStatus maps the result of the GUI process to an exit status,

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"slices"
@@ -212,7 +213,12 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 		t.Errorf("services = %v, want only the GUI service", opts.Services)
 	}
 	if opts.Assets.Handler == nil {
-		t.Error("no handler serves the frontend files")
+		t.Fatal("no handler serves the frontend files")
+	}
+	page := httptest.NewRecorder()
+	opts.Assets.Handler.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "<title>Albion Lens</title>") {
+		t.Errorf("frontend page: status %d, body %q", page.Code, page.Body)
 	}
 }
 
@@ -239,6 +245,36 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 		}
 		if _, err := os.Stat("build/" + src); err != nil {
 			t.Errorf("packaged file: %v", err)
+		}
+	}
+}
+
+// TestLocalBuildUsesSharedPackage verifies the local packaging tasks fill the
+// shared package config with both programs, under the names it expects.
+func TestLocalBuildUsesSharedPackage(t *testing.T) {
+	tasks := strings.Join(readTrimmedLines(t, "build/linux/Taskfile.yml"), "\n")
+	const config = "packaging/nfpm/albion-lens.yaml"
+	for _, format := range []string{"deb", "rpm", "archlinux"} {
+		if want := `-name "{{.PACKAGE_NAME}}" -format ` + format + ` -config ./` + config + " "; !strings.Contains(tasks, want) {
+			t.Errorf("the %s task does not use %s", format, config)
+		}
+	}
+	for _, want := range []string{
+		"PACKAGE_NAME: albion-lens\n",
+		"-o bin/albion-lens ./cmd/tui\n",
+		"- cp {{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}} bin/{{.APP_NAME}}\n",
+	} {
+		if !strings.Contains(tasks, want) {
+			t.Errorf("Linux tasks are missing %q", want)
+		}
+	}
+	if !slices.Contains(readTrimmedLines(t, "Taskfile.yml"), `APP_NAME: "albion-lens-gui"`) {
+		t.Error("the GUI is not built as albion-lens-gui")
+	}
+	nfpm := readTrimmedLines(t, "../../"+config)
+	for _, src := range []string{"./bin/albion-lens", "./bin/albion-lens-gui"} {
+		if !slices.Contains(nfpm, "- src: "+src) {
+			t.Errorf("package does not take %s", src)
 		}
 	}
 }

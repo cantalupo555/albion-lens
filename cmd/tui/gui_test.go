@@ -159,6 +159,12 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 			t.Errorf("%s: stderr = %q, explained = %v, want %v", goos, stderr.String(), got, explained)
 		}
 	}
+
+	var stderr bytes.Buffer
+	other := exec.Command(writeFakeGUI(t, "exit 128")).Run()
+	if code := guiExitStatus(other, "linux", &stderr); code != 128 || stderr.Len() != 0 {
+		t.Errorf("exit 128: status %d, stderr %q, want only the status", code, stderr.String())
+	}
 }
 
 // TestRunGUIWaitsForGUIOnSignals verifies that Ctrl+C neither ends the wait nor
@@ -225,7 +231,7 @@ func TestGUIFlagLaunchesInstalledGUI(t *testing.T) {
 
 	gui := writeFakeGUI(t, `echo "out $*"; echo "err" >&2; exit 3`)
 	program := filepath.Join(filepath.Dir(gui), "albion-lens")
-	if out, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-ldflags=-X main.appVersion=1.2.3", "-o", program, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	link := filepath.Join(t.TempDir(), "lens")
@@ -241,12 +247,57 @@ func TestGUIFlagLaunchesInstalledGUI(t *testing.T) {
 		return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
 	}
 
-	stdout, stderr, code := run("-gui", "-debug", "-device", "eth0")
-	if stdout != "out -debug=true -device=eth0\n" || stderr != "err\n" || code != 3 {
-		t.Errorf("-gui: stdout %q, stderr %q, status %d", stdout, stderr, code)
+	for _, tt := range []struct {
+		args []string
+		want string // the GUI's output, or empty when it must not start
+	}{
+		{[]string{"-gui"}, "out \n"},
+		{[]string{"-gui", "-list"}, "out -list=true\n"},
+		{[]string{"-gui", "-debug", "-device", "eth0"}, "out -debug=true -device=eth0\n"},
+		{[]string{"-list"}, ""},
+		{[]string{"-debug", "-list"}, ""},
+	} {
+		stdout, stderr, code := run(tt.args...)
+		if tt.want == "" {
+			if strings.Contains(stdout, "out ") {
+				t.Errorf("%q started the GUI: %q", tt.args, stdout)
+			}
+			continue
+		}
+		// The version banner belongs to the terminal UI.
+		if stdout != tt.want || stderr != "err\n" || code != 3 {
+			t.Errorf("%q: stdout %q, stderr %q, status %d", tt.args, stdout, stderr, code)
+		}
 	}
-	if stdout, _, _ := run("-list"); strings.Contains(stdout, "out ") {
-		t.Errorf("-list started the GUI: %q", stdout)
+}
+
+func TestLaunchGUIReportsUnknownLocation(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	for name, executable := range map[string]func() (string, error){
+		"no path":      func() (string, error) { return "", errors.New("no path") },
+		"missing file": func() (string, error) { return missing, nil },
+	} {
+		var stderr bytes.Buffer
+		if code := launchGUI(executable, nil, io.Discard, &stderr); code != 1 {
+			t.Errorf("%s: exit status = %d, want 1", name, code)
+		}
+		if got := stderr.String(); !strings.HasPrefix(got, "Error locating the GUI: ") {
+			t.Errorf("%s: stderr = %q", name, got)
+		}
+	}
+}
+
+// TestInterceptedSignals verifies Windows keeps its default for a termination
+// request, which it could not pass on to the GUI.
+func TestInterceptedSignals(t *testing.T) {
+	for goos, want := range map[string][]os.Signal{
+		"linux":   {os.Interrupt, syscall.SIGTERM},
+		"darwin":  {os.Interrupt, syscall.SIGTERM},
+		"windows": {os.Interrupt},
+	} {
+		if got := interceptedSignals(goos); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %v, want %v", goos, got, want)
+		}
 	}
 }
 

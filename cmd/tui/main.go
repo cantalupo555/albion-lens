@@ -47,7 +47,7 @@ func main() {
 	flag.Parse()
 
 	if *gui {
-		os.Exit(launchGUI(guiArgs(flag.CommandLine), os.Stdout, os.Stderr))
+		os.Exit(launchGUI(os.Executable, guiArgs(flag.CommandLine), os.Stdout, os.Stderr))
 	}
 	writeVersionBanner(os.Stderr, appVersion)
 
