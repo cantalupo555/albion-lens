@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"net/http/httptest"
 	"os"
 	"reflect"
@@ -250,6 +251,40 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 		}
 		if _, err := os.Stat("build/" + src); err != nil {
 			t.Errorf("packaged file: %v", err)
+		}
+	}
+}
+
+// TestWindowsProgramsHaveTheIcon verifies both programs embed the icon file.
+// The path is relative to the repository root, where the resource is built.
+func TestWindowsProgramsHaveTheIcon(t *testing.T) {
+	for _, name := range []string{"tui", "gui"} {
+		info := readTrimmedLines(t, "../../packaging/windows/versioninfo."+name+".json")
+		if !slices.Contains(info, `"IconPath": "packaging/windows/icon.ico"`) {
+			t.Errorf("the %s executable has no icon", name)
+		}
+	}
+	icon, err := os.ReadFile("../../packaging/windows/icon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(icon), "\x00\x00\x01\x00") || len(icon) < 6 {
+		t.Fatal("icon.ico is not a Windows icon")
+	}
+	count := int(binary.LittleEndian.Uint16(icon[4:]))
+	if count == 0 || len(icon) < 6+16*count {
+		t.Fatalf("icon.ico lists %d images in %d bytes", count, len(icon))
+	}
+	for i := range count {
+		entry := icon[6+16*i:]
+		size, offset := uint64(binary.LittleEndian.Uint32(entry[8:])), uint64(binary.LittleEndian.Uint32(entry[12:]))
+		if offset < uint64(6+16*count) || size < 8 || offset+size > uint64(len(icon)) {
+			t.Errorf("image %d is outside the file: offset %d, size %d", i, offset, size)
+			continue
+		}
+		// Each image is a PNG or a bitmap, which starts with its header size.
+		if data := string(icon[offset:]); !strings.HasPrefix(data, "\x89PNG\r\n\x1a\n") && !strings.HasPrefix(data, "\x28\x00\x00\x00") {
+			t.Errorf("image %d has no image data", i)
 		}
 	}
 }
