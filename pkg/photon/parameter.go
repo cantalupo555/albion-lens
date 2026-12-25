@@ -36,6 +36,10 @@ type Params interface {
 	// Parameters entry exactly once. Duplicate IDs are yielded per
 	// occurrence; MapParams yields each unique key once.
 	Range(fn func(id byte, value any))
+	// RangeWhere is Range limited to the entries whose ID want accepts.
+	// want runs once per entry, before decoding, and a rejected entry is
+	// never decoded.
+	RangeWhere(want func(id byte) bool, fn func(id byte, value any))
 }
 
 // MapParams is a map-backed Params implementation for tests and callers that
@@ -81,6 +85,16 @@ func (p Parameters) Range(fn func(id byte, value any)) {
 	}
 }
 
+// RangeWhere calls fn in table order for each entry whose ID want accepts,
+// decoding only those entries, exactly once each.
+func (p Parameters) RangeWhere(want func(id byte) bool, fn func(id byte, value any)) {
+	for i := range p {
+		if want(p[i].ID) {
+			fn(p[i].ID, p[i].Value())
+		}
+	}
+}
+
 // Len returns the number of unique keys.
 func (m MapParams) Len() int {
 	return len(m)
@@ -105,5 +119,14 @@ func (m MapParams) GetAny(key byte) (any, bool) {
 func (m MapParams) Range(fn func(id byte, value any)) {
 	for id, value := range m {
 		fn(id, value)
+	}
+}
+
+// RangeWhere calls fn in unspecified order for each key want accepts.
+func (m MapParams) RangeWhere(want func(id byte) bool, fn func(id byte, value any)) {
+	for id, value := range m {
+		if want(id) {
+			fn(id, value)
+		}
 	}
 }

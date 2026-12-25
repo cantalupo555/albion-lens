@@ -932,7 +932,8 @@ func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, h
 
 	event.Count++
 	event.LastSeen = time.Now()
-	known := make(map[byte]bool, len(event.ParamTypes))
+	var known [256]bool
+	knownCount := len(event.ParamTypes)
 	for key := range event.ParamTypes {
 		known[key] = true
 	}
@@ -942,35 +943,34 @@ func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, h
 	// params appear). Decoding happens outside discoveryMu so lazy
 	// materialization does not serialize concurrent event handling;
 	// candidates are stored under a second short lock with a recheck, so
-	// under concurrency the first sample to store wins. Unknown IDs are
-	// pre-filtered via Keys() (cheap, no decoding) outside the lock, and
-	// only those are decoded via GetAny — once the sample cap is full or
-	// no unknown IDs remain, nothing is decoded at all. For
-	// parser-supplied Parameters, GetAny decodes values out of the packet
-	// buffer, so SampleData does not alias it; MapParams values are
-	// stored as supplied. Params may be nil when a frontend reports an
-	// event without decoded parameters; the event is counted.
+	// under concurrency the first sample to store wins. A single RangeWhere
+	// pass decodes only unknown IDs, and only as many distinct ones as the
+	// sample cap still has room for. For parser-supplied Parameters the
+	// values are decoded out of the packet buffer, so SampleData does not
+	// alias it; MapParams values are stored as supplied. Params may be nil
+	// when a frontend reports an event without decoded parameters; the
+	// event is counted.
 	if params == nil {
 		return
 	}
-	if len(known) >= maxSampledParams {
+	if knownCount >= maxSampledParams {
 		return
 	}
-	unknown := make(map[byte]bool)
-	for _, id := range params.Keys() {
-		if !known[id] {
-			unknown[id] = true
+	var candidates map[byte]interface{} // allocated on the first unknown ID
+	params.RangeWhere(func(id byte) bool {
+		if known[id] {
+			return false
 		}
-	}
-	if len(unknown) == 0 {
-		return
-	}
-	candidates := make(map[byte]interface{}, len(unknown))
-	for id := range unknown {
-		if val, ok := params.GetAny(id); ok {
-			candidates[id] = val
+		// A repeated ID replaces its candidate, matching GetAny's
+		// last-match rule, so it needs no extra room.
+		_, repeated := candidates[id]
+		return repeated || knownCount+len(candidates) < maxSampledParams
+	}, func(id byte, value any) {
+		if candidates == nil {
+			candidates = make(map[byte]interface{})
 		}
-	}
+		candidates[id] = value
+	})
 	if len(candidates) == 0 {
 		return
 	}
