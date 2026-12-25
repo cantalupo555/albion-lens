@@ -20,6 +20,9 @@ const guiFlagName = "gui"
 // library is missing.
 const loaderFailure = 127
 
+// startGUI starts the GUI process; tests replace it to act during the start.
+var startGUI = (*exec.Cmd).Start
+
 // guiPath returns the GUI executable installed next to self.
 func guiPath(self, goos string) string {
 	name := "albion-lens-gui"
@@ -79,9 +82,14 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, stdout, stderr
 
-	signals, err := startWatched(runtime.GOOS, cmd.Start)
+	// Intercepted before the start, so a signal that arrives during it does not
+	// end this program. The channel keeps one of each until they are read.
+	intercepted := interceptedSignals(runtime.GOOS)
+	signals := make(chan os.Signal, len(intercepted))
+	signal.Notify(signals, intercepted...)
 	defer signal.Stop(signals)
-	if err != nil {
+
+	if err := startGUI(cmd); err != nil {
 		// Windows looks the path up first and reports ErrNotFound instead.
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
 			fmt.Fprintf(stderr, "The GUI is not installed: %s not found.\n", path)
@@ -107,16 +115,6 @@ func runGUI(path string, args []string, stdout, stderr io.Writer) int {
 			return guiExitStatus(err, runtime.GOOS, stderr)
 		}
 	}
-}
-
-// startWatched intercepts signals and only then calls start, so one that arrives
-// while the GUI is starting does not end this program. The channel has room for
-// one of each, which keeps them until they are read.
-func startWatched(goos string, start func() error) (chan os.Signal, error) {
-	intercepted := interceptedSignals(goos)
-	signals := make(chan os.Signal, len(intercepted))
-	signal.Notify(signals, intercepted...)
-	return signals, start()
 }
 
 // interceptedSignals returns the signals that must not end this program before

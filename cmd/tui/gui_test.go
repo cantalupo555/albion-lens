@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -174,45 +173,57 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 	}
 }
 
-// TestStartWatchedKeepsEarlySignals verifies signals that arrive while the GUI
-// is starting, when nobody reads them yet, are kept.
-func TestStartWatchedKeepsEarlySignals(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("cannot signal itself")
+// TestRunGUIForwardsEarlySignals verifies signals that arrive while the GUI is
+// still starting do not end this program and reach the GUI afterwards.
+func TestRunGUIForwardsEarlySignals(t *testing.T) {
+	path := writeFakeGUI(t, `trap 'echo interrupted' INT; trap 'echo saved; exit 5' TERM
+echo ready; while :; do sleep 0.05; done`)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer r.Close()
+	// Keeps a signal that runGUI misses from ending the test run.
 	intercepted := interceptedSignals(runtime.GOOS)
-	// Keeps a signal that startWatched misses from ending the test run.
 	arrived := make(chan os.Signal, len(intercepted))
 	signal.Notify(arrived, intercepted...)
 	defer signal.Stop(arrived)
 
-	signals, err := startWatched(runtime.GOOS, func() error {
+	started := startGUI
+	defer func() { startGUI = started }()
+	startGUI = func(cmd *exec.Cmd) error {
+		if err := started(cmd); err != nil {
+			return err
+		}
+		// Ends the wait if the signals are lost.
+		timer := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+		t.Cleanup(func() { timer.Stop() })
+		if _, err := io.ReadFull(r, make([]byte, len("ready\n"))); err != nil {
+			t.Error(err)
+		}
 		self, err := os.FindProcess(os.Getpid())
 		if err != nil {
-			return err
+			t.Error(err)
+			return nil
 		}
 		for _, sig := range intercepted {
 			if err := self.Signal(sig); err != nil {
-				return err
+				t.Error(err)
 			}
 			select {
 			case <-arrived:
 			case <-time.After(5 * time.Second):
-				return fmt.Errorf("%v never arrived", sig)
+				t.Errorf("%v never arrived", sig)
 			}
 		}
 		return nil
-	})
-	defer signal.Stop(signals)
-	if err != nil {
-		t.Fatal(err)
 	}
-	for range intercepted {
-		select {
-		case <-signals:
-		case <-time.After(time.Second):
-			t.Fatal("a signal was lost")
-		}
+	if code := runGUI(path, nil, w, io.Discard); code != 5 {
+		t.Errorf("exit status = %d, want the GUI's own 5", code)
+	}
+	w.Close()
+	if rest, _ := io.ReadAll(r); string(rest) != "interrupted\nsaved\n" {
+		t.Errorf("GUI output = %q, want it to get both signals", rest)
 	}
 }
 
