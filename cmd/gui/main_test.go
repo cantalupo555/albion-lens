@@ -237,6 +237,9 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 		if i < 0 || i+1 >= len(nfpm) || nfpm[i+1] != "dst: "+dst {
 			t.Errorf("package does not install %s as %s", src, dst)
 		}
+		if _, err := os.Stat("build/" + src); err != nil {
+			t.Errorf("packaged file: %v", err)
+		}
 	}
 }
 
