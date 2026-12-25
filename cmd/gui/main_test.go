@@ -489,7 +489,7 @@ func TestMainUsesTheTerminal(t *testing.T) {
 		{"-help", 0, []string{"attach", "dialog: Usage of "}},
 		{"-list", 1, []string{"attach", "no driver", "dialog: Could not list the capture devices. " + captureHint}},
 		{"-device albion-lens-no-such-device", 1, []string{
-			"attach", "quit requests waiting: 1", "dialog: Could not start the capture. " + captureHint,
+			"attach", "quit requests waiting: 1", captureHint, "dialog: Could not start the capture. " + captureHint,
 		}},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
