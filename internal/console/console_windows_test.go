@@ -2,7 +2,6 @@ package console
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -159,26 +158,23 @@ func TestShowErrorOnlyWithoutTerminal(t *testing.T) {
 // TestOnCloseReportsFailure verifies a handler that cannot be registered is
 // reported, and that none is without a console.
 func TestOnCloseReportsFailure(t *testing.T) {
-	original := registerHandler
-	defer func() { registerHandler = original }()
-	calls := 0
-	registerHandler = func(uintptr) error {
-		calls++
-		return errors.New("refused")
-	}
+	original := setConsoleCtrlHandler
+	defer func() { setConsoleCtrlHandler = original }()
+	// Takes the same arguments and fails, since they are not a console.
+	setConsoleCtrlHandler = kernel32.NewProc("SetConsoleMode")
 	var out bytes.Buffer
 	defer log.SetOutput(log.Writer())
 	log.SetOutput(&out)
 
 	setAttached(t, false)
 	OnClose(func() {})
-	if calls != 0 || out.Len() != 0 {
-		t.Errorf("without a console: %d handlers, log %q", calls, out.String())
+	if out.Len() != 0 {
+		t.Errorf("without a console: log %q", out.String())
 	}
 	setAttached(t, true)
 	OnClose(func() {})
-	if calls != 1 || !strings.Contains(out.String(), "Ctrl+C will not save before closing: refused") {
-		t.Errorf("%d handlers, log %q, want the failure", calls, out.String())
+	if want := "Ctrl+C will not save before closing: " + windows.ERROR_INVALID_HANDLE.Error(); !strings.Contains(out.String(), want) {
+		t.Errorf("log %q, want %q", out.String(), want)
 	}
 }
 

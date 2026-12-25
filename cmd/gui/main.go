@@ -127,6 +127,8 @@ func main() {
 
 	app := application.New(appOptions(svc))
 	emitter.wire(app)
+	// Quit does nothing before Run, so a request made while starting is queued.
+	console.OnClose(func() { application.InvokeAsync(app.Quit) })
 
 	if err := svc.Start(); err != nil {
 		for _, entry := range svc.GetSnapshot().Logs {
@@ -143,7 +145,6 @@ func main() {
 		Height: 800,
 	})
 
-	console.OnClose(app.Quit)
 	runErr := app.Run()
 	emitter.close()
 	svc.SetLogFallback(os.Stderr)
