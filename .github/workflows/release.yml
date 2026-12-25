@@ -427,8 +427,11 @@ jobs:
             tr -d '\0' < "$exe" | grep -a -q "$name.exe" || { echo "$name.exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
             perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "$name.exe missing stamped FileVersion $quad" >&2; exit 1; }
           done
+          # 2 opens no console window, 3 does (PE optional header, Subsystem).
+          subsystem() { perl -e 'open(my $f,"<:raw",$ARGV[0]) or die; read($f,my $d,4096); print unpack("v",substr($d,unpack("V",substr($d,60,4))+92,2))' "$1"; }
+          [ "$(subsystem build-out/albion-lens-gui.exe)" = 2 ] || { echo "the GUI would open a console window" >&2; exit 1; }
+          [ "$(subsystem build-out/albion-lens.exe)" = 3 ] || { echo "the TUI would not get a console" >&2; exit 1; }
           exe=build-out/albion-lens-gui.exe
-          perl -e 'open(my $f,"<:raw",$ARGV[0]) or die; read($f,my $d,4096); exit(unpack("v",substr($d,unpack("V",substr($d,60,4))+92,2))!=2)' "$exe" || { echo "GUI exe would open a console window" >&2; exit 1; }
           grep -a -q "http://schemas.microsoft.com/SMI/2016/WindowsSettings" "$exe" || { echo "GUI exe missing dpiAwareness SMI namespace (loader would reject the manifest)" >&2; exit 1; }
           grep -a -q "PerMonitorV2" "$exe" || { echo "GUI exe missing PerMonitorV2 dpiAwareness value" >&2; exit 1; }
 
