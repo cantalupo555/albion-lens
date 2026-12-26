@@ -40,7 +40,7 @@ func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
 		defer f.Close()
 		close(opened)
 		<-release
-		_, _ = f.WriteString("{}\n")
+		_, _ = f.WriteString(formattedItems)
 	}()
 
 	startDone := make(chan error, 1)

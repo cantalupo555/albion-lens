@@ -42,7 +42,7 @@ func main() {
 	deviceName := flag.String("device", "", "Specific device to capture on (captures all if not specified)")
 	debug := flag.Bool("debug", false, "Enable debug output")
 	discover := flag.Bool("discover", false, "Enable discovery mode to log all events (dumps JSON to output/ on exit)")
-	itemsPath := flag.String("items", "", "Path to ao-bin-dumps directory for item name resolution")
+	itemsPath := flag.String("items", "", "Path to ao-bin-dumps directory for item names and dungeon tiers")
 	gui := flag.Bool(guiFlagName, false, "Open the desktop GUI instead of the terminal UI")
 	flag.Parse()
 

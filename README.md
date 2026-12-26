@@ -89,7 +89,7 @@ After installing, run `albion-lens` in a terminal. The most useful options:
 | `-gui` | Opens the desktop app |
 | `-list` | Lists the network devices |
 | `-device <name>` | Captures on one device instead of all |
-| `-items <folder>` | Shows item names, from a copy of [ao-bin-dumps](https://github.com/ao-data/ao-bin-dumps) |
+| `-items <folder>` | Shows item names and dungeon tiers, from a copy of [ao-bin-dumps](https://github.com/ao-data/ao-bin-dumps) |
 | `-discover` | Logs every event and saves a list to the `output` folder, to find unknown codes |
 
 Run `albion-lens -help` to see all of them.
