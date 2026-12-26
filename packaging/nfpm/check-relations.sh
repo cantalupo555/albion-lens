@@ -28,8 +28,8 @@ check "deb replaces" "albion-lens-gui" "$(dpkg-deb -f "$deb" Replaces)"
 check "deb conflicts" "albion-lens-gui" "$(dpkg-deb -f "$deb" Conflicts)"
 
 # rpm adds rpmlib(...) requirements of its own.
-check "rpm requires" "libcap" "$(rpm -qp --requires "$rpm" | grep -v '^rpmlib(' || true)"
-check "rpm recommends" "gtk4 webkitgtk6.0 desktop-file-utils" "$(rpm -qp --recommends "$rpm")"
+check "rpm requires" "/usr/sbin/setcap" "$(rpm -qp --requires "$rpm" | grep -v '^rpmlib(' || true)"
+check "rpm recommends" "libgtk-4.so.1()(64bit) libwebkitgtk-6.0.so.4()(64bit) desktop-file-utils" "$(rpm -qp --recommends "$rpm")"
 check "rpm obsoletes" "albion-lens-gui" "$(rpm -qp --obsoletes "$rpm")"
 check "rpm conflicts" "albion-lens-gui" "$(rpm -qp --conflicts "$rpm")"
 

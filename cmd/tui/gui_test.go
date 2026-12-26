@@ -238,7 +238,9 @@ func TestGUIExitStatusExplainsMissingLibraries(t *testing.T) {
 	err := exec.Command(writeFakeGUI(t, "exit 127")).Run()
 	const linux = "The GUI needs GTK 4 and WebKitGTK 6.0. Install them with:\n" +
 		"  Debian/Ubuntu: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4\n" +
-		"  Fedora:        sudo dnf install gtk4 webkitgtk6.0\n"
+		"  Fedora:        sudo dnf install gtk4 webkitgtk6.0\n" +
+		"  openSUSE:      sudo zypper install libgtk-4-1 libwebkitgtk-6_0-4\n" +
+		"  Arch:          sudo pacman -S gtk4 webkitgtk-6.0\n"
 	for goos, want := range map[string]string{"linux": linux, "darwin": "", "windows": ""} {
 		var stderr bytes.Buffer
 		if code := guiExitStatus(err, goos, &stderr); code != 127 {

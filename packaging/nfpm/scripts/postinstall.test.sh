@@ -35,7 +35,7 @@ run() {
 
   if [ "$2" = absent ]; then
     for bin in $BINARIES; do
-      grep -Fq "Warning: setcap not found; capture will require sudo (fix: install libcap2-bin (Debian/Ubuntu) or libcap (Fedora/RHEL/Arch), then sudo setcap cap_net_raw+ep $bin)." "$DIR/stderr" || fail "no setcap-missing warning for $bin"
+      grep -Fq "Warning: setcap not found; capture will require sudo (fix: install libcap2-bin (Debian/Ubuntu), libcap (Fedora/RHEL/Arch) or libcap-progs (openSUSE), then sudo setcap cap_net_raw+ep $bin)." "$DIR/stderr" || fail "no setcap-missing warning for $bin"
     done
   else
     [ "$(cat "$DIR/setcap.calls")" = "$GRANTS" ] || fail "grants were: $(cat "$DIR/setcap.calls")"

@@ -225,16 +225,28 @@ jobs:
             albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm \
             smoke.pkg.tar.zst
 
-      # Arch has no official ARM64 port, so only the amd64 package is released.
-      - name: Install and upgrade the Arch package
+      # Real installs on the other distributions, in parallel. One architecture is
+      # enough: only the names of the dependencies can differ there.
+      - name: Install and upgrade on Arch, Fedora and openSUSE
         if: matrix.arch == 'amd64'
         run: |
-          mkdir arch-smoke
+          mkdir install-smoke
           for version in 0.0.1-rc.1 0.0.1; do
-            bash packaging/nfpm/package-arch.sh "$version" "arch-smoke/$version.pkg.tar.zst"
+            bash packaging/nfpm/package-arch.sh "$version" "install-smoke/$version.pkg.tar.zst"
+            APP_VERSION=$version GOARCH=x86_64 nfpm package -p rpm -f packaging/nfpm/albion-lens.yaml -t "install-smoke/$version.rpm"
           done
-          docker run --rm --cap-add NET_RAW -v "$PWD:/src:ro" archlinux:latest bash /src/packaging/nfpm/check-arch.sh \
-            /src/arch-smoke/0.0.1-rc.1.pkg.tar.zst /src/arch-smoke/0.0.1.pkg.tar.zst
+          check() { # <image> <package extension>
+            docker run --rm --cap-add NET_RAW -v "$PWD:/src:ro" "$1" bash /src/packaging/nfpm/check-install.sh \
+              "/src/install-smoke/0.0.1-rc.1.$2" "/src/install-smoke/0.0.1.$2" >"install-smoke/${1//[\/:]/-}.log" 2>&1
+          }
+          pids=()
+          check archlinux:latest pkg.tar.zst & pids+=($!)
+          check fedora:latest rpm & pids+=($!)
+          check opensuse/leap:16.0 rpm & pids+=($!)
+          status=0
+          for pid in "${pids[@]}"; do wait "$pid" || status=1; done
+          tail -n 40 install-smoke/*.log
+          exit "$status"
 
       - name: Test packaging scripts
         run: |
