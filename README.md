@@ -55,8 +55,6 @@ To update, run the newer installer. To remove it, use **Settings > Apps**.
 
 If you prefer not to install, get the [.zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64.zip) instead. Extract it, keep both files in the same folder, and open `albion-lens-gui.exe` or `albion-lens.exe`.
 
-If nothing appears while you play, for example with a VPN, install [Npcap](https://npcap.com/#download) and open Albion Lens again. It uses Npcap when it is there.
-
 ### macOS
 
 It needs macOS 13 (Ventura) or later.

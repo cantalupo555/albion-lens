@@ -120,9 +120,6 @@ function Assert-List($step) {
   # Npcap without its driver still lists the loopback device.
   Assert ($list.Output -match 'IPv4: (?!127\.)\d') "${step}: no network"
 }
-# The tests of other parts have the libraries in PATH, which must not count.
-$originalPath = $env:PATH
-$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'wpcap.dll')) }) -join ';'
 try {
   Assert-List 'without Npcap'
   New-Item -ItemType Directory "$system\Npcap" | Out-Null
@@ -131,7 +128,6 @@ try {
 } finally {
   # It was not there before, as checked at the start.
   Remove-Item "$system\Npcap" -Recurse -ErrorAction SilentlyContinue
-  $env:PATH = $originalPath
 }
 'ok (devices with and without Npcap)'
 

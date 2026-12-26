@@ -260,9 +260,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      CGO_ENABLED: '1'
-      CGO_CFLAGS: '-IC:/WpdPack/Include'
-      CGO_LDFLAGS: '-LC:/WpdPack/Lib/x64'
+      CGO_ENABLED: '0'
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -285,13 +283,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
-
-      - name: Install WinPcap SDK
-        shell: powershell
-        run: |
-          Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
-          if ((Get-FileHash .\WpdPack.zip -Algorithm SHA256).Hash -ne "ea799cf2f26e4afb1892938070fd2b1ca37ce5cf75fec4349247df12b784edbd") { throw "WpdPack.zip SHA-256 mismatch" }
-          Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
 
       - name: Vet
         shell: bash
@@ -329,11 +320,11 @@ jobs:
 
       - name: Build GUI binary
         shell: bash
-        run: CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" -o /tmp/albion-lens-gui.exe ./cmd/gui
+        run: go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" -o /tmp/albion-lens-gui.exe ./cmd/gui
 
       - name: Build TUI binary
         shell: bash
-        run: CGO_ENABLED=1 go build -o /tmp/albion-lens.exe ./cmd/tui
+        run: go build -o /tmp/albion-lens.exe ./cmd/tui
 
       - name: Verify embedded Windows manifests
         shell: bash
@@ -353,21 +344,17 @@ jobs:
           grep -a -q "http://schemas.microsoft.com/SMI/2016/WindowsSettings" /tmp/albion-lens-gui.exe || { echo "GUI exe missing dpiAwareness SMI namespace (loader would reject the manifest)" >&2; exit 1; }
           grep -a -q "PerMonitorV2" /tmp/albion-lens-gui.exe || { echo "GUI exe missing PerMonitorV2 dpiAwareness value" >&2; exit 1; }
 
-      - name: Provision Npcap runtime DLLs
+      - name: Get the Npcap libraries
         shell: bash
         run: |
-          # WpdPack is build-only (headers/import libs); pcap-linked test
-          # binaries need wpcap.dll/Packet.dll at load time. Extract the
-          # x64 DLLs from the checksum-pinned official Npcap installer
-          # (no driver install: tests that open live devices skip when
-          # unavailable, and the free installer cannot run unattended).
+          # Only for installer.test.ps1, which checks that the programs still
+          # find the network when Npcap is there without its driver.
           curl -sSL -o "$RUNNER_TEMP/npcap-installer.exe" "https://npcap.com/dist/npcap-1.90.exe"
           echo "682b57e1c05ef375931975c9d6ded40888f4bfdf9f4b11571e654f962f1199b6  $RUNNER_TEMP/npcap-installer.exe" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/npcap-dlls"
           7z x -y -o"$RUNNER_TEMP/npcap-extract" "$RUNNER_TEMP/npcap-installer.exe" >/dev/null
           cp "$RUNNER_TEMP/npcap-extract/wpcap_x64.dll" "$RUNNER_TEMP/npcap-dlls/wpcap.dll"
           cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
-          echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
 
       # Compares what the GUI says when it is started directly and through the TUI.
       - name: Package both programs and open the GUI from the TUI

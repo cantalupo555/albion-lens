@@ -2,7 +2,7 @@
 # Triggered on version tags (v*)
 # Builds binaries for Linux (amd64/arm64), Windows (amd64), and macOS (amd64/arm64)
 # Release files have no version in their names, so releases/latest/download/<file> always gets the newest one
-# NOTE: Windows builds require CGO (libpcap via Npcap/WpdPack) so builds must be native (no cross-compilation); Linux/macOS capture is pure Go
+# NOTE: capture is pure Go on every system; only the Linux and macOS GUI use CGO
 
 name: Release
 
@@ -343,9 +343,8 @@ jobs:
           if-no-files-found: error
 
   # ===========================================================================
-  # Windows Builds (native builds - CGO required for WinPcap; one zip carries the
-  # TUI and the GUI)
-  # NOTE: Only amd64 supported - WinPcap/Npcap doesn't have ARM64 binaries
+  # Windows Builds (on Windows, which Inno Setup needs; one zip carries the TUI
+  # and the GUI)
   # ===========================================================================
   build-windows:
     runs-on: windows-latest
@@ -372,13 +371,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
           cache-dependency-path: cmd/gui/frontend/pnpm-lock.yaml
-
-      - name: Install WinPcap SDK
-        shell: powershell
-        run: |
-          Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
-          if ((Get-FileHash .\WpdPack.zip -Algorithm SHA256).Hash -ne "ea799cf2f26e4afb1892938070fd2b1ca37ce5cf75fec4349247df12b784edbd") { throw "WpdPack.zip SHA-256 mismatch" }
-          Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
 
       - name: Get version from tag
         id: version
@@ -417,9 +409,7 @@ jobs:
       - name: Build binaries
         shell: bash
         env:
-          CGO_ENABLED: 1
-          CGO_CFLAGS: "-IC:/WpdPack/Include"
-          CGO_LDFLAGS: "-LC:/WpdPack/Lib/x64"
+          CGO_ENABLED: 0
         run: |
           mkdir -p build-out
           go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
