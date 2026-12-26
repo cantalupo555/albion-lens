@@ -9,6 +9,22 @@
 
 Cross-platform network analyzer for Albion Online written in Go.
 
+## Download
+
+Each link downloads the latest version directly. Every file has the desktop app (GUI) and the terminal version (TUI).
+
+| System | Download |
+|--------|----------|
+| **Windows** (64-bit) | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64.zip) |
+| **macOS** with Apple Silicon (M1 or newer) | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_arm64.zip) |
+| **macOS** with Intel | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_amd64.zip) |
+| **Ubuntu / Debian** (64-bit) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.deb) |
+| **Fedora / RHEL** (64-bit) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.rpm) |
+| **Linux on ARM64** | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.deb) or [.rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.rpm) |
+
+Then follow the steps for your system under [Installation](#installation). The Linux terminal version also comes as a single program without a package: [x64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64) or [ARM64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64), with its setup under [Usage](#usage). Older versions, checksums and release notes are on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
+
+
 ## Features
 
 - UDP packet capture for Albion Online (ports 5055/5056/5058)
@@ -40,15 +56,7 @@ No capture library to install: capture uses BSD BPF in pure Go. Run the one-time
 
 ### Option 1: Download (Recommended)
 
-Download the latest release for your platform from the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
-
-| Platform | Architecture | File |
-|----------|--------------|------|
-| **Linux** | x64 (Intel/AMD) | `.deb`/`.rpm` (TUI + GUI), TUI binary |
-| **Linux** | ARM64 | `.deb`/`.rpm` (TUI + GUI), TUI binary |
-| **Windows** | x64 (Intel/AMD) | `.zip` (TUI + GUI) |
-| **macOS** | Intel | `.zip` (TUI + GUI) |
-| **macOS** | Apple Silicon (M1/M2/M3) | `.zip` (TUI + GUI) |
+Get the file for your system from the [Download](#download) table, then follow its steps below.
 
 Packaged installs need no per-launch sudo on any platform: Linux packages grant the capture capability at install time, Windows executables request elevation via their embedded manifest, and macOS uses a one-time `access_bpf` group grant (below).
 
