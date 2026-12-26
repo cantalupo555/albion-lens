@@ -78,6 +78,8 @@ vi.mock("./views/Dungeons", () => ({
   },
 }));
 
+vi.mock("./views/Sessions", () => ({ default: () => <div>MockSessions</div> }));
+
 vi.mock("./views/DebugFilter", () => ({
   default: () => {
     if (h.throwDebugFilter) throw new Error("debugfilter boom");
@@ -223,6 +225,7 @@ describe("App wiring", () => {
       ["zone", "MockZone", "Zone"],
       ["dungeons", "MockDungeons", "Dungeons"],
       ["debugfilter", "MockDebugFilter", "Debug Filter"],
+      ["sessions", "MockSessions", "Sessions"],
     ] as const) {
       h.store.setActiveView(view);
       const seeded = renderToString(() => createComponent(App, {}));

@@ -1,0 +1,309 @@
+package session
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/storage"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
+)
+
+const (
+	// playSessionGap is how long the game may send no traffic before the
+	// play session is over.
+	playSessionGap = 15 * time.Minute
+	// maxPlaySessions caps the stored history of each server region, like the
+	// dungeon run cap.
+	maxPlaySessions = 500
+	// playSessionPollInterval is how often the running session is updated.
+	playSessionPollInterval = time.Second
+	// briefSession bounds what counts as a session that only exists because
+	// the server detector had not confirmed the new region yet.
+	briefSession = time.Minute
+)
+
+// playSessionServers lists every server a history file can belong to. Unknown
+// is the shared root, used until a region is confirmed.
+var playSessionServers = []serverdetect.ServerLocation{
+	serverdetect.ServerLocationUnknown,
+	serverdetect.ServerLocationAmerica,
+	serverdetect.ServerLocationAsia,
+	serverdetect.ServerLocationEurope,
+}
+
+// PlaySession is one period of play on one server. The JSON tags pin the
+// on-disk format, which is additive-only.
+type PlaySession struct {
+	StartedAt time.Time `json:"started_at"`
+	// EndedAt is the last game traffic seen, so idle time after the player
+	// leaves does not count.
+	EndedAt time.Time `json:"ended_at"`
+	handlers.StatValues
+}
+
+// PlaySessionInfo is a PlaySession as frontends show it.
+type PlaySessionInfo struct {
+	PlaySession
+	Server serverdetect.ServerLocation
+	// Active marks the session still being recorded.
+	Active bool
+}
+
+// playSample is what the history reads from the running capture. gains must
+// be read before traffic: then a gain is never newer than the traffic time
+// that came with it.
+type playSample struct {
+	region  string // storage directory name, "" while unknown
+	gains   handlers.StatValues
+	traffic time.Time // last game packet, zero when none
+}
+
+// playHistory splits play time into sessions and stores them per region. A
+// session ends after playSessionGap without traffic, when the server region
+// changes, when the user starts another one, or when the app closes.
+type playHistory struct {
+	sample func() playSample
+	now    func() time.Time
+
+	// saveMu serializes saves, so an older copy never overwrites a newer one.
+	// It is taken before mu.
+	saveMu sync.Mutex
+
+	mu      sync.Mutex
+	root    string // "" keeps the history in memory only
+	ended   map[string][]PlaySession
+	dirty   map[string]bool
+	region  string
+	active  *PlaySession
+	base    handlers.StatValues // gains when the active session started
+	gains   handlers.StatValues // gains at the last update
+	traffic time.Time           // newest traffic already counted
+}
+
+func newPlayHistory(sample func() playSample) *playHistory {
+	return &playHistory{
+		sample: sample,
+		now:    time.Now,
+		ended:  make(map[string][]PlaySession),
+		dirty:  make(map[string]bool),
+	}
+}
+
+// Load reads the stored history of every region and enables saving. A file
+// that cannot be read leaves that region empty; the others still load.
+func (p *playHistory) Load() error {
+	root, err := storage.DataDir()
+	if err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.root = root
+	var errs []error
+	for _, server := range playSessionServers {
+		region := server.DirName()
+		sessions, err := storage.Load[[]PlaySession](p.path(region))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", server, err))
+			continue
+		}
+		p.ended[region] = capSessions(sessions)
+	}
+	return errors.Join(errs...)
+}
+
+// path does not create the region directory: its existence would claim a
+// server the player never visited.
+func (p *playHistory) path(region string) string {
+	return filepath.Join(p.root, region, storage.PlaySessionsFile)
+}
+
+// Update brings the running session up to date with the capture.
+func (p *playHistory) Update() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.updateLocked()
+}
+
+func (p *playHistory) updateLocked() {
+	s := p.sample()
+	// Drop the monotonic reading: it stops while the computer sleeps, which
+	// would hide the gap.
+	traffic := s.traffic.Round(0)
+	now := p.now().Round(0)
+
+	if traffic.After(p.traffic) {
+		if p.active != nil && traffic.Sub(p.active.EndedAt) >= playSessionGap {
+			p.endLocked()
+		}
+		if p.active == nil {
+			p.startLocked(traffic)
+		}
+		if traffic.After(p.active.EndedAt) {
+			p.active.EndedAt = traffic
+		}
+		p.traffic = traffic
+		p.dirty[p.region] = true
+	}
+	p.gains = s.gains
+	if p.active != nil {
+		if gained := subStats(p.gains, p.base); gained != p.active.StatValues {
+			p.active.StatValues = gained
+			p.dirty[p.region] = true
+		}
+		if now.Sub(p.active.EndedAt) >= playSessionGap {
+			p.endLocked()
+		}
+	}
+	if s.region != p.region {
+		p.changeRegionLocked(s.region)
+	}
+}
+
+// changeRegionLocked splits the active session at a server change. A session
+// that began before the server was known, or that is brief and has no gains,
+// moves to the new region instead: the detector needs a few seconds to
+// confirm a region, so its first moments are filed under the previous one.
+func (p *playHistory) changeRegionLocked(region string) {
+	old := p.region
+	if p.active == nil {
+		p.region = region
+		return
+	}
+	brief := p.active.EndedAt.Sub(p.active.StartedAt) < briefSession &&
+		p.active.StatValues == (handlers.StatValues{})
+	if old != "" && !brief {
+		at := p.active.EndedAt
+		p.endLocked()
+		p.region = region
+		p.startLocked(at)
+		return
+	}
+	p.region = region
+	p.dirty[old] = true
+	p.dirty[region] = true
+}
+
+// StartNew ends the active session and starts another one now. When no
+// traffic follows, the new session is dropped instead of being recorded.
+func (p *playHistory) StartNew() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.updateLocked()
+	p.endLocked()
+	p.startLocked(p.now().Round(0))
+}
+
+func (p *playHistory) startLocked(at time.Time) {
+	p.active = &PlaySession{StartedAt: at, EndedAt: at}
+	p.base = p.gains
+	p.dirty[p.region] = true
+}
+
+func (p *playHistory) endLocked() {
+	if p.active == nil {
+		return
+	}
+	if !p.active.empty() {
+		p.ended[p.region] = capSessions(append(p.ended[p.region], *p.active))
+	}
+	p.active = nil
+	p.dirty[p.region] = true
+}
+
+// empty reports a session in which nothing was seen.
+func (s PlaySession) empty() bool {
+	return !s.EndedAt.After(s.StartedAt) && s.StatValues == (handlers.StatValues{})
+}
+
+// Save updates the running session and writes the regions that changed. The
+// running session is stored like a finished one, so a crash loses at most the
+// time since the last save.
+func (p *playHistory) Save() error {
+	p.saveMu.Lock()
+	defer p.saveMu.Unlock()
+
+	p.mu.Lock()
+	p.updateLocked()
+	if p.root == "" {
+		p.mu.Unlock()
+		return nil
+	}
+	pending := make(map[string][]PlaySession, len(p.dirty))
+	for region := range p.dirty {
+		sessions := slices.Clone(p.ended[region])
+		if p.active != nil && region == p.region && !p.active.empty() {
+			sessions = append(sessions, *p.active)
+		}
+		pending[region] = capSessions(sessions)
+	}
+	clear(p.dirty)
+	p.mu.Unlock()
+
+	var errs []error
+	for region, sessions := range pending {
+		path := p.path(region)
+		if len(sessions) == 0 {
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				continue
+			}
+			sessions = []PlaySession{} // write [], not null
+		}
+		if err := storage.Save(path, sessions); err != nil {
+			errs = append(errs, err)
+			p.mu.Lock()
+			p.dirty[region] = true
+			p.mu.Unlock()
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Recent returns up to limit sessions of all regions, newest first.
+func (p *playHistory) Recent(limit int) []PlaySessionInfo {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var all []PlaySessionInfo
+	for _, server := range playSessionServers {
+		region := server.DirName()
+		for _, s := range p.ended[region] {
+			all = append(all, PlaySessionInfo{PlaySession: s, Server: server})
+		}
+		if p.active != nil && region == p.region {
+			all = append(all, PlaySessionInfo{PlaySession: *p.active, Server: server, Active: true})
+		}
+	}
+	slices.SortStableFunc(all, func(a, b PlaySessionInfo) int {
+		if a.Active != b.Active {
+			if a.Active {
+				return -1
+			}
+			return 1
+		}
+		return b.StartedAt.Compare(a.StartedAt)
+	})
+	return all[:min(limit, len(all))]
+}
+
+// capSessions drops the oldest sessions over the retention limit.
+func capSessions(s []PlaySession) []PlaySession {
+	return s[max(0, len(s)-maxPlaySessions):]
+}
+
+func subStats(a, b handlers.StatValues) handlers.StatValues {
+	return handlers.StatValues{
+		Fame:         a.Fame - b.Fame,
+		Silver:       a.Silver - b.Silver,
+		Respec:       a.Respec - b.Respec,
+		RespecSilver: a.RespecSilver - b.RespecSilver,
+		Kills:        a.Kills - b.Kills,
+		Deaths:       a.Deaths - b.Deaths,
+		Loot:         a.Loot - b.Loot,
+	}
+}

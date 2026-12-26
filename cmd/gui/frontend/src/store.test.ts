@@ -54,6 +54,7 @@ describe("store", () => {
         uptime_seconds: 0,
       },
       recent_runs: [],
+      play_sessions: [],
       logs: [],
       debug_filter: [],
     });
@@ -394,11 +395,13 @@ describe("store", () => {
     const malformed = {
       ...store.emptySnapshot(),
       recent_runs: undefined,
+      play_sessions: undefined,
       logs: undefined,
       debug_filter: undefined,
     } as unknown as Snapshot;
     store.applySnapshot(malformed);
     expect(store.snapshot().recent_runs).toEqual([]);
+    expect(store.snapshot().play_sessions).toEqual([]);
     expect(store.logs()).toEqual([]);
     expect(store.snapshot().debug_filter).toEqual([]);
     store.applySnapshot({
@@ -703,14 +706,15 @@ describe("store", () => {
     expect(activated).toEqual(["dungeons", "dungeons"]);
   });
 
-  it("viewKeyAction maps 1-6 and ignores modifiers and form fields", () => {
+  it("viewKeyAction maps 1-7 and ignores modifiers and form fields", () => {
     expect(store.viewKeyAction({ key: "1" })).toBe("dashboard");
     expect(store.viewKeyAction({ key: "2" })).toBe("eventlog");
     expect(store.viewKeyAction({ key: "3" })).toBe("settings");
     expect(store.viewKeyAction({ key: "4" })).toBe("zone");
     expect(store.viewKeyAction({ key: "5" })).toBe("dungeons");
     expect(store.viewKeyAction({ key: "6" })).toBe("debugfilter");
-    expect(store.viewKeyAction({ key: "7" })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "7" })).toBe("sessions");
+    expect(store.viewKeyAction({ key: "8" })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", ctrlKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", metaKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", altKey: true })).toBeUndefined();

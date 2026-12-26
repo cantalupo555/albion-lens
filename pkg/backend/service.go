@@ -496,6 +496,15 @@ func (s *Service) IsOnline() bool {
 	return c.IsOnline()
 }
 
+// LastTraffic returns when the last game packet arrived, zero when none did.
+func (s *Service) LastTraffic() time.Time {
+	c := s.currentCapture()
+	if c == nil {
+		return time.Time{}
+	}
+	return c.LastPacketTime()
+}
+
 // TotalFame returns the cumulative fame gained across all launches.
 func (s *Service) TotalFame() int64 {
 	h := s.currentHandler()

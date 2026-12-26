@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
@@ -83,6 +84,16 @@ type DungeonRunDTO struct {
 	Loot         int       `json:"loot"`
 }
 
+// PlaySessionDTO is one period of play on one server. EndedAt is the last game
+// traffic seen, also while the session is active.
+type PlaySessionDTO struct {
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
+	Active    bool      `json:"active"`
+	Server    string    `json:"server"`
+	StatValuesDTO
+}
+
 // LogDTO is one session diagnostic delivered to the frontend.
 type LogDTO struct {
 	Level     string    `json:"level"`
@@ -96,23 +107,25 @@ type LogDTO struct {
 // before the frontend was ready. Session counts
 // gains since launch, Totals is cumulative across launches, and Today is
 // the local-calendar-day bucket.
-// RecentRuns, Logs, and DebugFilter are always non-nil so the frontend
+// PlaySessions holds the newest play sessions of all servers, newest first.
+// RecentRuns, PlaySessions, Logs, and DebugFilter are always non-nil so the frontend
 // never sees JSON null for them.
 type Snapshot struct {
-	Player        string          `json:"player"`
-	Online        bool            `json:"online"`
-	Debug         bool            `json:"debug"`
-	Discovery     bool            `json:"discovery"`
-	Server        ServerDTO       `json:"server"`
-	Zone          ZoneDTO         `json:"zone"`
-	Session       StatValuesDTO   `json:"session"`
-	Totals        StatValuesDTO   `json:"totals"`
-	Today         StatValuesDTO   `json:"today"`
-	Parser        ParserDTO       `json:"parser"`
-	ActiveDungeon *DungeonRunDTO  `json:"active_dungeon,omitempty"`
-	RecentRuns    []DungeonRunDTO `json:"recent_runs"`
-	Logs          []LogDTO        `json:"logs"`
-	DebugFilter   []DebugCodeDTO  `json:"debug_filter"`
+	Player        string           `json:"player"`
+	Online        bool             `json:"online"`
+	Debug         bool             `json:"debug"`
+	Discovery     bool             `json:"discovery"`
+	Server        ServerDTO        `json:"server"`
+	Zone          ZoneDTO          `json:"zone"`
+	Session       StatValuesDTO    `json:"session"`
+	Totals        StatValuesDTO    `json:"totals"`
+	Today         StatValuesDTO    `json:"today"`
+	Parser        ParserDTO        `json:"parser"`
+	ActiveDungeon *DungeonRunDTO   `json:"active_dungeon,omitempty"`
+	RecentRuns    []DungeonRunDTO  `json:"recent_runs"`
+	PlaySessions  []PlaySessionDTO `json:"play_sessions"`
+	Logs          []LogDTO         `json:"logs"`
+	DebugFilter   []DebugCodeDTO   `json:"debug_filter"`
 }
 
 // DebugCodeDTO is one counted debug event code with its filter state
@@ -208,9 +221,10 @@ type ZoneDataDTO struct {
 // the corresponding zero values.
 func BuildSnapshot(svc snapshotSource) Snapshot {
 	snap := Snapshot{
-		RecentRuns:  []DungeonRunDTO{},
-		Logs:        []LogDTO{},
-		DebugFilter: []DebugCodeDTO{},
+		RecentRuns:   []DungeonRunDTO{},
+		PlaySessions: []PlaySessionDTO{},
+		Logs:         []LogDTO{},
+		DebugFilter:  []DebugCodeDTO{},
 	}
 	if svc == nil {
 		return snap
@@ -264,6 +278,20 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 		snap.RecentRuns = append(snap.RecentRuns, toDungeonRunDTO(r))
 	}
 	return snap
+}
+
+func toPlaySessionDTOs(sessions []session.PlaySessionInfo) []PlaySessionDTO {
+	dtos := make([]PlaySessionDTO, 0, len(sessions))
+	for _, s := range sessions {
+		dtos = append(dtos, PlaySessionDTO{
+			StartedAt:     s.StartedAt,
+			EndedAt:       s.EndedAt,
+			Active:        s.Active,
+			Server:        s.Server.String(),
+			StatValuesDTO: StatValuesDTO(s.StatValues),
+		})
+	}
+	return dtos
 }
 
 func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {

@@ -38,6 +38,7 @@ Looking for an older version? See all [releases](https://github.com/cantalupo555
 - Protocol18 decoding
 - Fame (XP) tracking with session counting
 - Silver tracking
+- History of past play sessions in the desktop app, with duration, server and fame per hour. Sessions are detected from the game traffic, or you can start one yourself
 - Loot events with item names (via ao-bin-dumps)
 - Discovery Mode - Discover unknown event codes
 - Cross-platform (Linux, Windows, macOS)

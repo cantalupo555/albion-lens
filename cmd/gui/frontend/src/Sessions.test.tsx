@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlaySessionDTO } from "./api";
+
+let store: typeof import("./store");
+let render: () => string;
+
+beforeEach(async () => {
+  vi.resetModules();
+  const { createComponent, renderToString } = await import("@solidjs/web");
+  store = await import("./store");
+  const Sessions = (await import("./views/Sessions")).default;
+  render = () => renderToString(() => createComponent(Sessions, {}));
+});
+
+function session(partial: Partial<PlaySessionDTO>): PlaySessionDTO {
+  return {
+    started_at: "2026-12-06T15:00:00Z",
+    ended_at: "2026-12-06T17:00:00Z",
+    active: false,
+    server: "Americas",
+    fame: 0,
+    silver: 0,
+    respec: 0,
+    respec_silver: 0,
+    kills: 0,
+    deaths: 0,
+    loot: 0,
+    ...partial,
+  };
+}
+
+describe("Sessions view", () => {
+  it("shows an empty state with the manual start", () => {
+    const html = render();
+    expect(html).toContain("No sessions yet.");
+    expect(html).toContain("Start new session");
+  });
+
+  it("lists sessions in the given order with every column", () => {
+    store.applySnapshot({
+      ...store.emptySnapshot(),
+      play_sessions: [
+        session({ server: "Europe", active: true, ended_at: "2026-12-06T15:00:30Z", fame: 777 }),
+        session({ fame: 8000, silver: 9100, loot: 14, kills: 5, deaths: 3 }),
+      ],
+    });
+    const rows = render()
+      .split("<tr")
+      .slice(2)
+      .map((row) => row.replace(/<!--.*?-->/g, ""));
+    expect(rows).toHaveLength(2);
+    const cells = rows.map((row) =>
+      [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((m) => m[1].replace(/<[^>]*>/g, "").trim()),
+    );
+    expect(cells[0][0]).toContain("Active");
+    expect(cells[0].slice(1, 5)).toEqual(["30s", "Europe", "777", "—"]);
+    expect(cells[1][0]).toMatch(/^2026-12-0\d \d\d:\d\d$/);
+    expect(cells[1].slice(1)).toEqual([
+      "2h 0m 0s",
+      "Americas",
+      "8,000",
+      "4,000",
+      "9,100",
+      "14",
+      "5",
+      "3",
+    ]);
+  });
+});

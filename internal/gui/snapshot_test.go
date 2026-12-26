@@ -579,6 +579,10 @@ func literalSnapshot() Snapshot {
 			Mode: "Solo", Status: "Done", Tier: 3, Level: -1,
 			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7,
 		}},
+		PlaySessions: []PlaySessionDTO{{
+			StartedAt: entered, EndedAt: entered.Add(2 * time.Hour), Active: true, Server: "Europe",
+			StatValuesDTO: StatValuesDTO{Fame: 8000, Silver: 900, Respec: 11, RespecSilver: 13, Kills: 4, Deaths: 1, Loot: 14},
+		}},
 		Logs: []LogDTO{{Level: "warning", Message: "could not load persisted state: corrupt", Timestamp: entered}},
 		DebugFilter: []DebugCodeDTO{
 			{Code: 1, Name: "Leave", Count: 42, Hidden: true},

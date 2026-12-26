@@ -36,12 +36,14 @@ export function emptySnapshot(): Snapshot {
       uptime_seconds: 0,
     },
     recent_runs: [],
+    play_sessions: [],
     logs: [],
     debug_filter: [],
   };
 }
 
-export type ViewName = "dashboard" | "eventlog" | "settings" | "zone" | "dungeons" | "debugfilter";
+export type ViewName =
+  "dashboard" | "eventlog" | "settings" | "zone" | "dungeons" | "debugfilter" | "sessions";
 
 const [snapshot, setSnapshot] = createSignal<Snapshot>(emptySnapshot());
 const [events, setEvents] = createSignal<EventDTO[]>([]);
@@ -85,6 +87,7 @@ export function applySnapshot(next: Snapshot): void {
   const normalized: Snapshot = {
     ...next,
     recent_runs: Array.isArray(next.recent_runs) ? next.recent_runs : [],
+    play_sessions: Array.isArray(next.play_sessions) ? next.play_sessions : [],
     logs: Array.isArray(next.logs) ? next.logs : [],
     debug_filter: Array.isArray(next.debug_filter) ? next.debug_filter : [],
   };
@@ -198,7 +201,7 @@ export interface ViewKeyEvent {
   altKey?: boolean;
 }
 
-// viewKeyAction maps a keydown event to a navigation action: "1"-"6"
+// viewKeyAction maps a keydown event to a navigation action: "1"-"7"
 // switch views (TUI tab parity), while modifier chords and keystrokes
 // aimed at form fields are ignored. Structural shape so it stays
 // testable without a DOM.
@@ -232,6 +235,8 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
       return "dungeons";
     case "6":
       return "debugfilter";
+    case "7":
+      return "sessions";
     default:
       return undefined;
   }

@@ -209,3 +209,22 @@ func TestMigrateLegacyDataConcurrentRegions(t *testing.T) {
 		t.Errorf("MigrationDone after concurrent run = (%v, %v), want (true, nil)", done, err)
 	}
 }
+
+// Play sessions belong to one server already; a copy would list them twice.
+func TestMigrateLegacyDataLeavesPlaySessions(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	src, err := DataFileFor("", PlaySessionsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateLegacyData("UserData-ASIA"); err != nil {
+		t.Fatal(err)
+	}
+	dst, _ := DataFileFor("UserData-ASIA", PlaySessionsFile)
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Errorf("play sessions were copied (%v), want them left in the root", err)
+	}
+}

@@ -76,15 +76,17 @@ func (f *fakeSource) setSnap(snap Snapshot) {
 }
 
 type fakeSession struct {
-	src       *fakeSource
-	order     *[]string
-	startErr  error
-	startGate chan struct{}
-	exportDir string
-	started   atomic.Bool
-	stopped   atomic.Bool
-	debug     atomic.Bool
-	exportErr error
+	src        *fakeSource
+	order      *[]string
+	startErr   error
+	startGate  chan struct{}
+	exportDir  string
+	started    atomic.Bool
+	stopped    atomic.Bool
+	debug      atomic.Bool
+	exportErr  error
+	playStarts atomic.Int32
+	playErr    error
 }
 
 func (f *fakeSession) Start() error {
@@ -103,7 +105,8 @@ func (f *fakeSession) Source() Source {
 	return f.src
 }
 
-func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
+func (f *fakeSession) StartPlaySession() error { f.playStarts.Add(1); return f.playErr }
+func (f *fakeSession) SetDebug(enabled bool)   { f.debug.Store(enabled) }
 
 func (f *fakeSession) ExportDiscoveredEvents(dir string) (string, error) {
 	f.exportDir = dir
@@ -1094,10 +1097,11 @@ func TestServiceLogFallbackBeforeReady(t *testing.T) {
 // factory-result guard in Start.
 type nilSourceSession struct{}
 
-func (nilSourceSession) Start() error   { return nil }
-func (nilSourceSession) Stop()          {}
-func (nilSourceSession) Source() Source { return nil }
-func (nilSourceSession) SetDebug(bool)  {}
+func (nilSourceSession) Start() error            { return nil }
+func (nilSourceSession) Stop()                   {}
+func (nilSourceSession) Source() Source          { return nil }
+func (nilSourceSession) StartPlaySession() error { return nil }
+func (nilSourceSession) SetDebug(bool)           {}
 func (nilSourceSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -1565,8 +1569,9 @@ func (s *closingSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *closingSession) Source() Source { return s.src }
-func (s *closingSession) SetDebug(bool)  {}
+func (s *closingSession) Source() Source          { return s.src }
+func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) SetDebug(bool)           {}
 func (s *closingSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -1625,8 +1630,9 @@ func (s *stopEnqueueSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *stopEnqueueSession) Source() Source { return s.src }
-func (s *stopEnqueueSession) SetDebug(bool)  {}
+func (s *stopEnqueueSession) Source() Source          { return s.src }
+func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) SetDebug(bool)           {}
 func (s *stopEnqueueSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -2179,5 +2185,34 @@ func TestServiceDebugFilterStateIsPerService(t *testing.T) {
 			t.Fatalf("entries = %#v, want Move counted with default-hidden preserved", entries)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestServiceStartPlaySession(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, emitter, _ := newTestService(t, sess)
+	if err := svc.StartPlaySession(); err == nil {
+		t.Error("StartPlaySession before Start = nil, want an error")
+	}
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if snap := svc.GetSnapshot(); snap.PlaySessions == nil {
+		t.Error("GetSnapshot().PlaySessions = nil, want an empty slice")
+	}
+	if err := svc.StartPlaySession(); err != nil {
+		t.Fatal(err)
+	}
+	if got := sess.playStarts.Load(); got != 1 {
+		t.Errorf("session starts = %d, want 1", got)
+	}
+	if got := len(emitter.byName(EventNameSnapshot)); got != 1 {
+		t.Errorf("snapshots after the start = %d, want 1", got)
+	}
+	sess.playErr = errors.New("boom")
+	if err := svc.StartPlaySession(); !errors.Is(err, sess.playErr) {
+		t.Errorf("StartPlaySession = %v, want the session error", err)
 	}
 }
