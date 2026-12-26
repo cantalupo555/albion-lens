@@ -759,7 +759,7 @@ func newServiceWithStatsUpdater(t *testing.T) *Service {
 // retry path relies on: a failed session is discarded and a fresh Service is
 // created for the next attempt.
 func TestServiceStartFailureCleansUp(t *testing.T) {
-	s := New()
+	s := New(withItemList(t))
 	s.captureStarter = func() error {
 		return errors.New("simulated capture failure")
 	}
@@ -977,7 +977,7 @@ func TestServiceStopNoPanicOnRapidTeardown(t *testing.T) {
 // service (closing channels before capture launches) and Start then runs
 // goroutines on closed channels.
 func TestServiceStopWaitsForStart(t *testing.T) {
-	s := New()
+	s := New(withItemList(t))
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	released := false
@@ -1076,7 +1076,7 @@ func TestServicePreCaptureHookRunsBeforeCapture(t *testing.T) {
 // hook fails Start through the normal teardown path instead of leaving the
 // service running with no goroutines started.
 func TestServicePreCaptureHookPanicFailsStart(t *testing.T) {
-	s := New(WithPreCaptureHook(func(*handlers.AlbionHandler) {
+	s := New(withItemList(t), WithPreCaptureHook(func(*handlers.AlbionHandler) {
 		panic("boom")
 	}))
 
@@ -1104,7 +1104,7 @@ func TestServicePreCaptureHookPanicFailsStart(t *testing.T) {
 // running service reaches the published handler immediately (observable as
 // the handler debug event), and SetDebug(false) stops it again.
 func TestServiceSetDebugAfterPublishPropagates(t *testing.T) {
-	s := New()
+	s := New(withItemList(t))
 	s.captureStarter = func() error { return nil }
 	if err := s.Start(); err != nil {
 		t.Fatalf("Start: %v", err)

@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -445,7 +446,7 @@ func (s *Service) loadItemDatabase(h *handlers.AlbionHandler) error {
 		}
 	}
 
-	return nil
+	return errors.New("no ao-bin-dumps folder with formatted/items.json was found; give one with -items")
 }
 
 // loadMobDatabase attempts to load the mob database into h for dungeon tier

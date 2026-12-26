@@ -1,8 +1,10 @@
 package backend
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,25 +27,55 @@ func writeGameData(t *testing.T, path, content string) {
 	}
 }
 
-// The nearest dump has no formatted list, so the search must go on to the next.
-func TestLoadItemDatabaseFindsFormattedList(t *testing.T) {
-	root := t.TempDir()
+// withItemList gives the service a valid item list, so that Start does not send
+// the warning about item names.
+func withItemList(t *testing.T) Option {
+	t.Helper()
+	dir := t.TempDir()
+	writeGameData(t, filepath.Join(dir, "formatted", "items.json"), formattedItems)
+	return WithItemDatabasePath(dir)
+}
+
+// inEmptyFolder moves the test to a folder with no dump in any default place.
+// It returns the folder two levels up and the home folder.
+func inEmptyFolder(t *testing.T) (root, home string) {
+	t.Helper()
+	root, home = t.TempDir(), t.TempDir()
 	work := filepath.Join(root, "a", "b")
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(work)
-	t.Setenv("HOME", t.TempDir())
-	writeGameData(t, filepath.Join(root, "a", "ao-bin-dumps", "items.json"), groupedItems)
-	writeGameData(t, filepath.Join(root, "ao-bin-dumps", "formatted", "items.json"),
-		`[{"Index": "7", "UniqueName": "T6_CAPE"}]`) // no other test loads this item: the database is global
+	t.Setenv("HOME", home)
+	return root, home
+}
 
-	if err := New().loadItemDatabase(handlers.NewAlbionHandler()); err != nil {
-		t.Fatal(err)
+// The item database is global, so each case looks for an item no other loads.
+func TestLoadItemDatabaseFindsFormattedList(t *testing.T) {
+	load := func(t *testing.T, dump, index, unique, want string) {
+		t.Helper()
+		writeGameData(t, filepath.Join(dump, "formatted", "items.json"),
+			fmt.Sprintf(`[{"Index": %q, "UniqueName": %q}]`, index, unique))
+		if err := New().loadItemDatabase(handlers.NewAlbionHandler()); err != nil {
+			t.Fatal(err)
+		}
+		id, err := strconv.Atoi(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := items.GetDatabase().GetItemName(id); got != want {
+			t.Errorf("item %d = %q, want %q", id, got, want)
+		}
 	}
-	if got, want := items.GetDatabase().GetItemName(7), "T6 Cape"; got != want {
-		t.Errorf("item 7 = %q, want %q", got, want)
-	}
+	t.Run("skips a nearer dump without the list", func(t *testing.T) {
+		root, _ := inEmptyFolder(t)
+		writeGameData(t, filepath.Join(root, "a", "ao-bin-dumps", "items.json"), groupedItems)
+		load(t, filepath.Join(root, "ao-bin-dumps"), "7", "T6_CAPE", "T6 Cape")
+	})
+	t.Run("home folder", func(t *testing.T) {
+		_, home := inEmptyFolder(t)
+		load(t, filepath.Join(home, "Documents", "albion", "ao-bin-dumps"), "8", "T7_CAPE", "T7 Cape")
+	})
 }
 
 func TestStartWarnsWhenItemsCannotLoad(t *testing.T) {
@@ -51,13 +83,18 @@ func TestStartWarnsWhenItemsCannotLoad(t *testing.T) {
 		file, content string
 		warns         bool
 	}{
+		"no dump at all":        {"", "", true},
 		"only the grouped list": {"items.json", groupedItems, true},
 		"formatted list":        {"formatted/items.json", formattedItems, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			writeGameData(t, filepath.Join(dir, tc.file), tc.content)
-			s := New(WithItemDatabasePath(dir))
+			inEmptyFolder(t)
+			s := New()
+			if tc.file != "" {
+				dir := t.TempDir()
+				writeGameData(t, filepath.Join(dir, tc.file), tc.content)
+				s = New(WithItemDatabasePath(dir))
+			}
 			s.captureStarter = func() error { return nil }
 			if err := s.Start(); err != nil {
 				t.Fatal(err)
@@ -83,5 +120,13 @@ func TestLoadMobDatabaseUsesGivenFolder(t *testing.T) {
 	writeGameData(t, filepath.Join(dir, "mobs.json"), "broken")
 	if err := New(WithItemDatabasePath(dir)).loadMobDatabase(handlers.NewAlbionHandler()); err == nil {
 		t.Error("mobs.json of the given folder was not read")
+	}
+}
+
+func TestLoadMobDatabaseSearchesDefaultFolders(t *testing.T) {
+	root, _ := inEmptyFolder(t)
+	writeGameData(t, filepath.Join(root, "a", "ao-bin-dumps", "mobs.json"), "broken")
+	if err := New().loadMobDatabase(handlers.NewAlbionHandler()); err == nil {
+		t.Error("mobs.json of the default folder was not read")
 	}
 }
