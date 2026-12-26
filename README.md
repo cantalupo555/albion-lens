@@ -44,10 +44,7 @@ Then follow the steps for your system under [Installation](#installation). The L
 ## Prerequisites
 
 ### Linux
-```bash
-sudo apt-get install libcap2-bin
-```
-(Capture is pure Go — no libpcap development package needed.)
+Nothing to install first: the packages bring what they need. Only the program without a package and source builds need `setcap`, from `libcap2-bin` on Debian/Ubuntu or `libcap` on Fedora and Arch.
 
 ### Windows
 Install [Npcap](https://npcap.com/) with WinPcap compatibility mode.
