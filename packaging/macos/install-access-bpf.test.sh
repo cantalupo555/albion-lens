@@ -241,7 +241,6 @@ want = {
     "Label": "io.github.cantalupo555.albionlens.bpf",
     "ProgramArguments": ["/bin/sh", sys.argv[2]],
     "RunAtLoad": True,
-    "KeepAlive": {"SuccessfulExit": False},
 }
 if got != want:
     sys.exit(f"FAIL service: daemon is {got}")
@@ -254,15 +253,20 @@ mkdir -p "$TMP/dev" "$TMP/devbin"
 for i in $(seq 0 98); do echo x > "$TMP/dev/bpf$i"; done
 sed "s|/dev/bpf|$TMP/dev/bpf|g" "$SUPPORT/allow-capture.sh" > "$TMP/allow.sh"
 printf '#!/bin/sh\necho "$*" >> "%s/chgrp.log"\ncase "$2" in */"${FAIL_DEVICE:-none}") exit 1 ;; esac\n' "$TMP" > "$TMP/devbin/chgrp"
-chmod +x "$TMP/devbin/chgrp"
+printf '#!/bin/sh\necho "$*" >> "%s/sleep.log"\n' "$TMP" > "$TMP/devbin/sleep"
+printf '#!/bin/sh\necho "$*" >> "%s/logger.log"\n' "$TMP" > "$TMP/devbin/logger"
+chmod +x "$TMP"/devbin/*
 chmod 600 "$TMP"/dev/*; : > "$TMP/chgrp.log"
 PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || { echo "FAIL allow-capture: exit $?" >&2; exit 1; }
+[ ! -e "$TMP/sleep.log" ] || { echo "FAIL allow-capture: tried again after it worked" >&2; exit 1; }
 [ "$(grep -c "^access_bpf $TMP/dev/bpf" "$TMP/chgrp.log")" -eq 99 ] || { echo "FAIL allow-capture: not every device got the group" >&2; exit 1; }
 [ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 99 ] || { echo "FAIL allow-capture: not every device is open to the group" >&2; exit 1; }
 grep -qF 'while [ "$i" -le 98 ]' "$TMP/allow.sh" || { echo "FAIL allow-capture: it must open devices up to bpf98" >&2; exit 1; }
 chmod 600 "$TMP"/dev/*; rc=0
 FAIL_DEVICE=bpf0 PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || rc=$?
-[ "$rc" -eq 1 ] || { echo "FAIL allow-capture: a failed device was not reported" >&2; exit 1; }
+[ "$rc" -eq 1 ] || { echo "FAIL allow-capture: exit $rc with a failed device" >&2; exit 1; }
+[ "$(cat "$TMP/logger.log")" = "-t albion-lens could not allow capture on: $TMP/dev/bpf0" ] || { echo "FAIL allow-capture: the failed device was not logged once" >&2; exit 1; }
+[ "$(wc -l < "$TMP/sleep.log")" -eq 4 ] || { echo "FAIL allow-capture: want four tries" >&2; exit 1; }
 [ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 98 ] || { echo "FAIL allow-capture: one failure stopped the others" >&2; exit 1; }
 echo "ok (devices given to the group)"
 

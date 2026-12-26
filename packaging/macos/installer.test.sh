@@ -11,7 +11,8 @@ tui=/usr/local/bin/albion-lens
 support="/Library/Application Support/AlbionLens"
 daemon="/Library/LaunchDaemons/$id.bpf.plist"
 tmp="$(mktemp -d)"
-trap 'rm -rf "${tmp:?}"' EXIT
+# Lets the program that holds /dev/bpf0 end before its folder goes away.
+trap 'touch "$tmp/release"; wait; rm -rf "${tmp:?}"' EXIT
 fail() { echo "FAIL $*" >&2; ls -l /dev/bpf* | head -5 >&2; exit 1; }
 folders() { stat -f '%N %Su:%Sg %Lp' / /Applications /Library "/Library/Application Support" /Library/LaunchDaemons /usr/local /usr/local/bin; }
 # What a Mac without Wireshark has after it starts.
@@ -62,7 +63,7 @@ echo "ok (permission given again at start)"
 
 # Another program, such as Wireshark, may already hold the first device.
 reset_devices
-sudo bash -c 'exec 3<>/dev/bpf0; echo held; while [ ! -e "$1" ]; do sleep 1; done' _ "$tmp/release" >"$tmp/held" & holder=$!
+sudo bash -c 'exec 3<>/dev/bpf0; echo held; for _ in $(seq 120); do [ ! -e "$1" ] || exit 0; sleep 1; done' _ "$tmp/release" >"$tmp/held" & holder=$!
 for _ in $(seq 20); do [ ! -s "$tmp/held" ] || break; sleep 0.5; done
 [ -s "$tmp/held" ] || fail "could not hold /dev/bpf0"
 sudo launchctl kickstart -k "system/$id.bpf"

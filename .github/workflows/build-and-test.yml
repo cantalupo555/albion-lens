@@ -499,6 +499,7 @@ jobs:
         run: |
           # Other linker flags make other files, so the test sees an upgrade that keeps the old ones.
           old="$RUNNER_TEMP/old"
+          mkdir -p "$old"
           go build -ldflags="-w" -o "$old/albion-lens" ./cmd/tui
           CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-w" -o "$old/albion-lens-gui" ./cmd/gui
           pkg="$RUNNER_TEMP/pkg"

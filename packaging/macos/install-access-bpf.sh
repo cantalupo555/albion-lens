@@ -74,17 +74,25 @@ sudo tee "$support/allow-capture.sh" >/dev/null <<'EOF'
 # launchd at every start.
 # macOS creates each device only when the one before it is opened, and Albion
 # Lens uses one per network interface, up to /dev/bpf98.
-i=0
-while [ "$i" -le 98 ]; do
-  (: <"/dev/bpf$i") 2>/dev/null
-  i=$((i + 1))
+allow() {
+  i=0
+  while [ "$i" -le 98 ]; do
+    (: <"/dev/bpf$i") 2>/dev/null
+    i=$((i + 1))
+  done
+  # One device that fails does not stop the others.
+  failed=
+  for device in /dev/bpf*; do
+    { chgrp access_bpf "$device" && chmod g+rw "$device"; } || failed="$failed $device"
+  done
+  [ -z "$failed" ]
+}
+for wait in 5 10 20 0; do
+  allow && exit 0
+  sleep "$wait"
 done
-# One device that fails does not stop the others, and launchd tries again.
-status=0
-for device in /dev/bpf*; do
-  { chgrp access_bpf "$device" && chmod g+rw "$device"; } || status=1
-done
-exit "$status"
+logger -t albion-lens "could not allow capture on:$failed"
+exit 1
 EOF
 sudo tee "$daemon" >/dev/null <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -100,11 +108,6 @@ sudo tee "$daemon" >/dev/null <<EOF
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
-	<key>KeepAlive</key>
-	<dict>
-		<key>SuccessfulExit</key>
-		<false/>
-	</dict>
 </dict>
 </plist>
 EOF
