@@ -58,7 +58,7 @@ sudo setcap cap_net_raw+ep ./bin/albion-lens
 
 ## Windows
 
-Only **amd64** is supported. WinPcap/Npcap do not publish ARM64 binaries.
+Only **amd64** is built, since the WinPcap SDK has no ARM64 libraries. Windows on ARM can run these programs through emulation, and Npcap supports that, but nobody has tested Albion Lens there.
 
 ### 1. Install the WinPcap SDK (WpdPack)
 
@@ -160,7 +160,7 @@ go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w -H win
 
 `packaging/windows/package.sh <tui-exe> <gui-exe> <output-zip>` puts both programs in the release zip. Run it from Git Bash with 7-Zip on the PATH.
 
-`packaging/windows/installer.sh <tui-exe> <gui-exe> <version> <output-exe>` builds the installer. Run it from Git Bash with [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed; set `ISCC` if `ISCC.exe` is not in the default folder. Give `<version>` without the leading v, e.g. `1.2.3`.
+`packaging/windows/installer.sh <tui-exe> <gui-exe> <version> <output-exe>` builds the installer. Run it from Git Bash with [Inno Setup 6.3 or newer](https://jrsoftware.org/isinfo.php) installed; set `ISCC` if `ISCC.exe` is not in the default folder. Give `<version>` without the leading v, e.g. `1.2.3`.
 
 On macOS, assemble the unsigned app bundle and run the one-time `access_bpf` setup shipped in `packaging/macos/` (log out/in or reboot afterwards if capture still fails):
 

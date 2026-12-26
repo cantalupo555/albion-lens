@@ -130,6 +130,7 @@ function Assert-Npcap($step, $found) {
 # System32\Npcap is not added either: the programs look there by themselves.
 $originalPath = $env:PATH
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'wpcap.dll')) }) -join ';'
+Assert (($env:PATH -split ';').TrimEnd('\') -notcontains "$system\Npcap") 'Npcap is in PATH, which would hide where the programs look'
 try {
   Assert-Npcap 'without Npcap' $false
   New-Item -ItemType Directory "$system\Npcap" | Out-Null
@@ -204,6 +205,10 @@ try {
 
 # The installer adds its folder at the end, but others may move it.
 Set-ItemProperty $environment Path "$app;$original" -Type ExpandString
+# Everything must be there, or its removal would prove nothing.
+Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
+Assert (Test-Path $desktop) 'before uninstall: no desktop shortcut'
+Assert ((Get-RawPath) -eq "$app;$original") "before uninstall: PATH is $(Get-RawPath)"
 
 # The uninstaller continues in a copy of itself, so wait for the folder to go.
 Invoke-Silently "$app\unins000.exe" @()

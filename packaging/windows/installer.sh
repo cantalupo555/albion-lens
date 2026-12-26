@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Windows installer with the TUI and the GUI. Run it from Git Bash;
-# it needs Inno Setup 6.
+# it needs Inno Setup 6.3 or newer.
 # Usage: installer.sh <tui-exe> <gui-exe> <version> <output-exe>
 set -euo pipefail
 if [ "$#" -ne 4 ]; then

@@ -17,6 +17,7 @@ DefaultDirName={autopf}\Albion Lens
 DisableProgramGroupPage=yes
 ; Both programs need administrator rights to capture, so all users share them.
 PrivilegesRequired=admin
+; Includes Windows on ARM: it emulates amd64 programs, and Npcap serves them.
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
