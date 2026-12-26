@@ -51,6 +51,7 @@ grep -q '<os-version min="11.0"/>' "$tmp/expanded/Distribution" || fail "the pac
 for domain in anywhere:false currentUserHome:false localSystem:true; do
   [ "$(xmllint --xpath "string(//domains/@enable_${domain%:*})" "$tmp/expanded/Distribution")" = "${domain#*:}" ] || fail "the package can be installed outside the system disk"
 done
+[ "$(xmllint --xpath 'string(//options/@customize)' "$tmp/expanded/Distribution")" = never ] || fail "the programs can be left out of the installation"
 echo "ok (only for this architecture, macOS 11 or later and the system disk)"
 [ "$(xmllint --xpath 'count(//relocate/bundle)' "$tmp/expanded/component.pkg/PackageInfo")" = 0 ] || fail "macOS could update a copy of the app found elsewhere"
 echo "ok (always installed in /Applications)"
@@ -124,11 +125,11 @@ check_path postinstall
 dseditgroup -o checkmember -m "$person" access_bpf || fail "Finder: $person did not get the permission"
 echo "ok (opened from Finder)"
 
-# A failure to allow capture must not stop the installation, only warn.
-sudo env ACCESS_BPF_PATH="$tmp/poison" "$postinstall" 2>"$tmp/stderr" || fail "a failed setup stopped the installation: $(cat "$tmp/stderr")"
-[ -s "$tmp/poisoned" ] || fail "the setup did not fail as planned"
+# A failure to allow capture must not stop the installation, only warn. The
+# setup refuses the root account.
+sudo env SUDO_USER=root "$postinstall" 2>"$tmp/stderr" || fail "a failed setup stopped the installation: $(cat "$tmp/stderr")"
+grep -q "refusing to modify access_bpf for root" "$tmp/stderr" || fail "the setup did not fail as planned: $(cat "$tmp/stderr")"
 grep -q "warning: capture is not allowed yet" "$tmp/stderr" || fail "a failed setup gave no warning: $(cat "$tmp/stderr")"
-rm -f "$tmp/poisoned"
 echo "ok (a failed setup only warns)"
 
 direct_status=0; direct="$("$app/Contents/MacOS/albion-lens-gui" -list 2>&1)" || direct_status=$?

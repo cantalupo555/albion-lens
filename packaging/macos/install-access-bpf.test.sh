@@ -8,9 +8,19 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$SCRIPT_DIR/install-access-bpf.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# The script reads no test setting from the environment, since it runs as root.
+# The cases use copies instead: PINNED writes under $TMP/root, and SCRIPT also
+# finds the stand-ins below. Copying first keeps the permissions of the file.
+PINNED="$TMP/pinned.sh"
+SCRIPT="$TMP/install-access-bpf.sh"
+cp "$SCRIPT_DIR/install-access-bpf.sh" "$PINNED"
+cp "$SCRIPT_DIR/install-access-bpf.sh" "$SCRIPT"
+sed "s|^support=\"/Library/|support=\"$TMP/root/Library/|; s|^daemon=\"/Library/|daemon=\"$TMP/root/Library/|" "$SCRIPT_DIR/install-access-bpf.sh" > "$PINNED"
+sed "s|^export PATH=/usr/bin:/bin:/usr/sbin:/sbin\$|export PATH=\"$TMP/fakebin:$PATH\"|" "$PINNED" > "$SCRIPT"
+[ "$(grep -cE "^(support|daemon)=\"$TMP/root/Library/" "$PINNED")" -eq 2 ] || { echo "FAIL: the script no longer has both fixed folders" >&2; exit 1; }
+! cmp -s "$PINNED" "$SCRIPT" || { echo "FAIL: the script no longer has a fixed PATH" >&2; exit 1; }
 mkdir -p "$TMP/fakebin"
 
 # Stub sudo: log the invocation, then execute the wrapped command.
@@ -60,11 +70,9 @@ echo "launchctl \$*" >> "$TMP/service.log"
 [ "\${FAKE_FAIL_BOOTSTRAP:-0}" != 1 ] || exit 5
 STUB
 chmod +x "$TMP/fakebin/chown" "$TMP/fakebin/launchctl"
-export ACCESS_BPF_ROOT="$TMP/root"
 SUPPORT="$TMP/root/Library/Application Support/AlbionLens"
 DAEMON="$TMP/root/Library/LaunchDaemons/io.github.cantalupo555.albionlens.bpf.plist"
 chmod +x "$TMP/fakebin/sudo" "$TMP/fakebin/uname" "$TMP/fakebin/id" "$TMP/fakebin/dseditgroup"
-export ACCESS_BPF_PATH="$TMP/fakebin:$PATH"  # script pins PATH; harness injects stubs via its override
 
 # Case 1: stubbed non-Darwin uname -> guard exits 1 with guidance,
 # before any dseditgroup/sudo invocation.
@@ -205,14 +213,14 @@ echo "$out" | grep -q "READ-MARKER" && { echo "FAIL race-create: READ-MARKER lea
 grep -q -- "-o read" "$TMP/sudo.log" && { echo "FAIL race-create: recheck read ran via sudo" >&2; exit 1; } || true
 echo "ok (create race recheck proceeds to edit)"
 
-# Case 15: PATH pin — with fakebin first in the inherited PATH but no
-# ACCESS_BPF_PATH override, the script must ignore the stubs entirely
-# (system tools only), so neither stub log may be written.
+# Case 15: PATH pin — with fakebin first in the inherited PATH, the script
+# must ignore the stubs entirely (system tools only), so neither stub log
+# may be written.
 : > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"; rm -f "$TMP/group_exists"
-env -u ACCESS_BPF_PATH -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" >/dev/null 2>&1 || true
+env -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$PINNED" >/dev/null 2>&1 || true
 [ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL pin: fake dseditgroup invoked despite PATH pin" >&2; exit 1; }
 [ ! -s "$TMP/sudo.log" ] || { echo "FAIL pin: fake sudo invoked despite PATH pin" >&2; exit 1; }
-echo "ok (PATH pin ignores inherited fakebin without override)"
+echo "ok (PATH pin ignores inherited fakebin)"
 
 # Case 16: the service is installed for the system, even when it was not loaded.
 rm -rf "${TMP:?}/root"; : > "$TMP/service.log"; : > "$TMP/sudo.log"

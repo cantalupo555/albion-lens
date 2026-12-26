@@ -12,10 +12,8 @@ set -euo pipefail
 
 # Resolve tools from system dirs only: an inherited PATH with a
 # writable early entry could fake id/uname/sudo/dseditgroup and steer
-# the grant to a wrong account. ACCESS_BPF_PATH exists solely so the
-# committed test harness can inject stubs; sudo's env_reset strips it
-# for the privileged run, and a direct run only affects the caller.
-export PATH="${ACCESS_BPF_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+# the grant to a wrong account.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: this script is for macOS only" >&2
@@ -23,9 +21,9 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 label="io.github.cantalupo555.albionlens.bpf"
-# ACCESS_BPF_ROOT is for the test harness too: it moves the files elsewhere.
-support="${ACCESS_BPF_ROOT:-}/Library/Application Support/AlbionLens"
-daemon="${ACCESS_BPF_ROOT:-}/Library/LaunchDaemons/$label.plist"
+# These run as root at every start, so nothing in the environment moves them.
+support="/Library/Application Support/AlbionLens"
+daemon="/Library/LaunchDaemons/$label.plist"
 
 if [ "${1:-}" = "--remove" ]; then
   sudo launchctl bootout "system/$label" 2>/dev/null || true

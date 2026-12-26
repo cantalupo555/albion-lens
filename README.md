@@ -75,7 +75,7 @@ If you prefer not to install, get the .zip for [Apple Silicon](https://github.co
 
 ```bash
 unzip albion-lens_macOS_arm64.zip   # albion-lens_macOS_amd64.zip on Intel Macs
-./install-access-bpf.sh   # once: lets your user capture without sudo; --remove undoes it
+./install-access-bpf.sh   # once: lets your user capture without sudo; --remove ends that at the next restart
 ./albion-lens -gui        # desktop app, the same as opening AlbionLens.app
 ./albion-lens             # terminal version
 ```
