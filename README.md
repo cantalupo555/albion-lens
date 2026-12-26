@@ -7,9 +7,9 @@
 
 Tracks your fame, silver and loot in Albion Online while you play, by reading the game's network traffic. It works on Windows, macOS and Linux, as a desktop app or in the terminal.
 
-## Download
+[![Total downloads](https://img.shields.io/github/downloads/cantalupo555/albion-lens/total?style=for-the-badge&label=total%20downloads&color=blue)](https://github.com/cantalupo555/albion-lens/releases)
 
-[![Downloads](https://img.shields.io/github/downloads/cantalupo555/albion-lens/total?style=for-the-badge&label=downloads&color=brightgreen)](https://github.com/cantalupo555/albion-lens/releases)
+## Download
 
 Every file has both the desktop app and the terminal version.
 
