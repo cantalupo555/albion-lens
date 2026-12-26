@@ -1253,3 +1253,17 @@ func TestLastPacketTime_FollowsGameTraffic(t *testing.T) {
 		}
 	})
 }
+
+// Closing the program must not wait for the next online check, up to 5s away.
+func TestStop_DoesNotWaitForTheOnlineCheck(t *testing.T) {
+	c := newCaptureWithOpener(noopHandler, fakeOpener(newFakeSource(layers.LinkTypeRaw)))
+	if err := c.StartOnDevice("fake0"); err != nil {
+		t.Fatalf("StartOnDevice: %v", err)
+	}
+	start := time.Now()
+	c.Stop()
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("Stop took %v", took)
+	}
+	c.Stop() // again, as the program may do on exit
+}

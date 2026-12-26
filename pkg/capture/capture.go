@@ -98,6 +98,10 @@ type Capture struct {
 	// Handles slice protection (append at startup, read at shutdown)
 	handlesMu sync.Mutex
 
+	// stopCheck ends checkOnlineStatus at once; nil when it is not running.
+	// Protected by handlesMu.
+	stopCheck chan struct{}
+
 	// WaitGroup for all goroutines
 	wg sync.WaitGroup
 
@@ -280,8 +284,7 @@ func (s *Capture) Start() error {
 	}
 
 	// Start online status checker only when at least one device is capturing.
-	s.wg.Add(1)
-	go s.checkOnlineStatus()
+	s.startOnlineCheck()
 
 	return nil
 }
@@ -308,8 +311,7 @@ func (s *Capture) StartOnDevice(deviceName string) error {
 
 	s.launchDevice(handle, deviceName)
 
-	s.wg.Add(1)
-	go s.checkOnlineStatus()
+	s.startOnlineCheck()
 
 	return nil
 }
@@ -497,16 +499,29 @@ func (s *Capture) processPacket(packet gopacket.Packet) {
 	}
 }
 
+// startOnlineCheck runs checkOnlineStatus until Stop.
+func (s *Capture) startOnlineCheck() {
+	stop := make(chan struct{})
+	s.handlesMu.Lock()
+	s.stopCheck = stop
+	s.handlesMu.Unlock()
+
+	s.wg.Add(1)
+	go s.checkOnlineStatus(stop)
+}
+
 // checkOnlineStatus periodically checks if the game is still sending packets
-func (s *Capture) checkOnlineStatus() {
+func (s *Capture) checkOnlineStatus(stop <-chan struct{}) {
 	defer s.wg.Done()
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		if !s.running.Load() {
+	for {
+		select {
+		case <-stop:
 			return
+		case <-ticker.C:
 		}
 
 		s.mu.Lock()
@@ -529,6 +544,10 @@ func (s *Capture) Stop() {
 	s.handlesMu.Lock()
 	for _, handle := range s.handles {
 		handle.Close()
+	}
+	if s.stopCheck != nil {
+		close(s.stopCheck)
+		s.stopCheck = nil
 	}
 	s.handlesMu.Unlock()
 
