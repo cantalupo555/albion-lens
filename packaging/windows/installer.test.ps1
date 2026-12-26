@@ -1,12 +1,15 @@
 # Installs, upgrades and uninstalls the Windows installer silently. Run it as
 # administrator on a disposable machine: it changes Program Files and PATH.
-# Usage: installer.test.ps1 <setup-exe> <newer-setup-exe> <newer-version> <tui-exe> <gui-exe>
+# The programs of the two installers must differ, to tell an upgrade apart.
+# Usage: installer.test.ps1 <setup> <tui> <gui> <newer-setup> <newer-tui> <newer-gui> <newer-version>
 param(
   [Parameter(Mandatory)][string]$Setup,
-  [Parameter(Mandatory)][string]$NewerSetup,
-  [Parameter(Mandatory)][string]$NewerVersion,
   [Parameter(Mandatory)][string]$Tui,
-  [Parameter(Mandatory)][string]$Gui
+  [Parameter(Mandatory)][string]$Gui,
+  [Parameter(Mandatory)][string]$NewerSetup,
+  [Parameter(Mandatory)][string]$NewerTui,
+  [Parameter(Mandatory)][string]$NewerGui,
+  [Parameter(Mandatory)][string]$NewerVersion
 )
 $ErrorActionPreference = 'Stop'
 
@@ -29,8 +32,14 @@ function Invoke-Silently($file, $options) {
   $process = Start-Process $file -ArgumentList $all -Wait -PassThru
   if ($process.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "FAIL: $file exited with $($process.ExitCode)" }
 }
-function Assert-Installed($step) {
-  foreach ($pair in @(@($Tui, 'albion-lens.exe'), @($Gui, 'albion-lens-gui.exe'))) {
+function Invoke-Program($file, $options) {
+  # Windows PowerShell 5.1 turns what a program writes to stderr into an error.
+  $ErrorActionPreference = 'Continue'
+  $output = & $file @options 2>&1 | ForEach-Object { "$_" } | Out-String
+  [pscustomobject]@{ Output = $output.Trim(); Status = $LASTEXITCODE }
+}
+function Assert-Installed($step, $expectedTui, $expectedGui) {
+  foreach ($pair in @(@($expectedTui, 'albion-lens.exe'), @($expectedGui, 'albion-lens-gui.exe'))) {
     $installed = Join-Path $app $pair[1]
     Assert (Test-Path $installed) "${step}: $installed is missing"
     Assert ((Get-FileHash $installed).Hash -eq (Get-FileHash $pair[0]).Hash) "${step}: $installed is not $($pair[0])"
@@ -48,15 +57,17 @@ function Assert-Installed($step) {
 
 $original = Get-RawPath
 Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
+Assert ((Get-FileHash $Tui).Hash -ne (Get-FileHash $NewerTui).Hash) 'both installers have the same TUI'
+Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both installers have the same GUI'
 
 Invoke-Silently $Setup @()
-Assert-Installed 'install'
+Assert-Installed 'install' $Tui $Gui
 Assert ((Get-RawPath) -eq "$original;$app") "install: PATH is $(Get-RawPath)"
 Assert (Test-Path $desktop) 'install: no desktop shortcut'
 'ok (install)'
 
 Invoke-Silently $NewerSetup @()
-Assert-Installed 'upgrade'
+Assert-Installed 'upgrade' $NewerTui $NewerGui
 Assert ((Get-Entry)[0].DisplayVersion -eq $NewerVersion) "upgrade: version is $((Get-Entry)[0].DisplayVersion)"
 Assert ((Get-RawPath) -eq "$original;$app") "upgrade: PATH is $(Get-RawPath)"
 'ok (upgrade)'
@@ -64,15 +75,20 @@ Assert ((Get-RawPath) -eq "$original;$app") "upgrade: PATH is $(Get-RawPath)"
 # Installing again without the options must undo them.
 Invoke-Silently $NewerSetup @('/TASKS=""')
 Assert ((Get-RawPath) -eq $original) "no options: PATH is $(Get-RawPath)"
+Assert (-not (Test-Path $desktop)) 'no options: the desktop shortcut is still there'
 'ok (no options)'
 Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
+Assert ((Get-RawPath) -eq "$original;$app") "options again: PATH is $(Get-RawPath)"
+Assert (Test-Path $desktop) 'options again: no desktop shortcut'
+'ok (options again)'
 
 # Without the Npcap driver -list may fail, so compare what the GUI says when it
 # is started directly and through the TUI.
-$direct = & "$app\albion-lens-gui.exe" -list 2>&1 | Out-String
-$through = & "$app\albion-lens.exe" -gui -list 2>&1 | Out-String
-Assert ($direct.Trim() -ne '') 'the installed GUI printed nothing'
-Assert ($direct -eq $through) "albion-lens -gui did not run the GUI: $through"
+$direct = Invoke-Program "$app\albion-lens-gui.exe" @('-list')
+$through = Invoke-Program "$app\albion-lens.exe" @('-gui', '-list')
+Assert ($direct.Output -ne '') 'the installed GUI printed nothing'
+Assert ($direct.Output -eq $through.Output) "albion-lens -gui did not run the GUI: $($through.Output)"
+Assert ($direct.Status -eq $through.Status) "albion-lens -gui exited with $($through.Status), the GUI with $($direct.Status)"
 'ok (both programs run)'
 
 # The uninstaller continues in a copy of itself, so wait for the folder to go.

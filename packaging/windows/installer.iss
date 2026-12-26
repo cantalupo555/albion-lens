@@ -52,6 +52,10 @@ Name: "addtopath"; Description: "{cm:AddToPath}"
 Source: "{#SourceDir}\albion-lens.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\albion-lens-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; Inno Setup keeps the shortcut of an earlier installation by itself.
+Type: files; Name: "{autodesktop}\Albion Lens.lnk"; Tasks: not desktopicon
+
 [Icons]
 ; Windows expands %USERPROFILE% for whoever opens the shortcut. Program Files is
 ; no place for the files that -discover writes to the current folder.
@@ -71,7 +75,8 @@ const
 
 function NpcapMissing: Boolean;
 begin
-  { The second path is where the WinPcap-compatible mode puts it. }
+  { gopacket loads the first one, which every Npcap installation has. The
+    second one comes from the WinPcap-compatible mode or from WinPcap. }
   Result := not FileExists(ExpandConstant('{sys}\Npcap\wpcap.dll')) and
     not FileExists(ExpandConstant('{sys}\wpcap.dll'));
 end;

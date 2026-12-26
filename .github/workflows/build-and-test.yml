@@ -402,17 +402,22 @@ jobs:
       - name: Build the installer
         shell: bash
         run: |
-          for version in 0.0.1-rc.1 0.0.1; do
-            bash packaging/windows/installer.sh /tmp/albion-lens.exe /tmp/albion-lens-gui.exe "$version" "$RUNNER_TEMP/setup/$version.exe"
-          done
-          # Windows PowerShell does not know the /tmp of Git Bash.
-          cp /tmp/albion-lens.exe /tmp/albion-lens-gui.exe "$RUNNER_TEMP/setup/"
+          # Not /tmp: PowerShell does not know the one of Git Bash.
+          dir="$RUNNER_TEMP/setup"
+          mkdir -p "$dir/old" "$dir/new"
+          cp /tmp/albion-lens.exe /tmp/albion-lens-gui.exe "$dir/new/"
+          # Other linker flags make other files, so the test sees an upgrade that keeps the old ones.
+          go build -ldflags="-w" -o "$dir/old/albion-lens.exe" ./cmd/tui
+          go build -tags production,gui -trimpath -buildvcs=false -ldflags="-w -H windowsgui" -o "$dir/old/albion-lens-gui.exe" ./cmd/gui
+          bash packaging/windows/installer.sh "$dir/old/albion-lens.exe" "$dir/old/albion-lens-gui.exe" 0.0.1-rc.1 "$dir/old/setup.exe"
+          bash packaging/windows/installer.sh "$dir/new/albion-lens.exe" "$dir/new/albion-lens-gui.exe" 0.0.1 "$dir/new/setup.exe"
 
       - name: Install, upgrade and uninstall
         shell: pwsh
         run: |
-          $setup = "$env:RUNNER_TEMP\setup"
-          ./packaging/windows/installer.test.ps1 "$setup\0.0.1-rc.1.exe" "$setup\0.0.1.exe" 0.0.1 "$setup\albion-lens.exe" "$setup\albion-lens-gui.exe"
+          $old = "$env:RUNNER_TEMP\setup\old"
+          $new = "$env:RUNNER_TEMP\setup\new"
+          ./packaging/windows/installer.test.ps1 "$old\setup.exe" "$old\albion-lens.exe" "$old\albion-lens-gui.exe" "$new\setup.exe" "$new\albion-lens.exe" "$new\albion-lens-gui.exe" 0.0.1
 
       - name: Test GUI package
         shell: bash
