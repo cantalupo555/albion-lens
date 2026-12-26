@@ -51,6 +51,18 @@ else
   echo "dseditgroup stub: unexpected args: \$*" >&2; exit 9
 fi
 STUB
+# Only root may chown, and only macOS has launchctl.
+printf '#!/bin/sh\necho "chown $*" >> "%s/service.log"\n' "$TMP" > "$TMP/fakebin/chown"
+cat > "$TMP/fakebin/launchctl" <<STUB
+#!/bin/sh
+echo "launchctl \$*" >> "$TMP/service.log"
+[ "\$1" != bootout ] || exit 3
+[ "\${FAKE_FAIL_BOOTSTRAP:-0}" != 1 ] || exit 5
+STUB
+chmod +x "$TMP/fakebin/chown" "$TMP/fakebin/launchctl"
+export ACCESS_BPF_ROOT="$TMP/root"
+SUPPORT="$TMP/root/Library/Application Support/AlbionLens"
+DAEMON="$TMP/root/Library/LaunchDaemons/io.github.cantalupo555.albionlens.bpf.plist"
 chmod +x "$TMP/fakebin/sudo" "$TMP/fakebin/uname" "$TMP/fakebin/id" "$TMP/fakebin/dseditgroup"
 export ACCESS_BPF_PATH="$TMP/fakebin:$PATH"  # script pins PATH; harness injects stubs via its override
 
@@ -201,5 +213,33 @@ env -u ACCESS_BPF_PATH -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" >/d
 [ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL pin: fake dseditgroup invoked despite PATH pin" >&2; exit 1; }
 [ ! -s "$TMP/sudo.log" ] || { echo "FAIL pin: fake sudo invoked despite PATH pin" >&2; exit 1; }
 echo "ok (PATH pin ignores inherited fakebin without override)"
+
+# Case 16: the service is installed for the system, even when it was not loaded.
+rm -rf "$TMP/root"; : > "$TMP/service.log"
+env -u SUDO_USER bash "$SCRIPT" >/dev/null 2>&1 || { echo "FAIL service: exit $?" >&2; exit 1; }
+sh -n "$SUPPORT/allow-capture.sh" || { echo "FAIL service: allow-capture.sh has a syntax error" >&2; exit 1; }
+[ -x "$SUPPORT/allow-capture.sh" ] || { echo "FAIL service: allow-capture.sh is not executable" >&2; exit 1; }
+grep -qF "<string>$SUPPORT/allow-capture.sh</string>" "$DAEMON" || { echo "FAIL service: the daemon does not run allow-capture.sh" >&2; exit 1; }
+[ "$(tail -n 1 "$TMP/service.log")" = "launchctl bootstrap system $DAEMON" ] || { echo "FAIL service: not loaded: $(cat "$TMP/service.log")" >&2; exit 1; }
+grep -qF "chown root:wheel $SUPPORT/allow-capture.sh $DAEMON" "$TMP/service.log" || { echo "FAIL service: files not given to root" >&2; exit 1; }
+echo "ok (service installed and loaded)"
+
+# Case 17: a service that does not load is an error.
+out="$(FAKE_FAIL_BOOTSTRAP=1 env -u SUDO_USER bash "$SCRIPT" 2>&1)" && { echo "FAIL bootstrap: expected nonzero exit" >&2; exit 1; }
+echo "$out" | grep -q "Done\." && { echo "FAIL bootstrap: printed Done" >&2; exit 1; } || true
+echo "ok (service failure propagates)"
+
+# Case 18: --remove works as root without an account and leaves the group alone.
+: > "$TMP/dseditgroup.log"; : > "$TMP/service.log"
+FAKE_UID=0 env -u SUDO_USER bash "$SCRIPT" --remove >/dev/null || { echo "FAIL remove: exit $?" >&2; exit 1; }
+[ ! -e "$DAEMON" ] && [ ! -e "$SUPPORT/allow-capture.sh" ] || { echo "FAIL remove: files left behind" >&2; exit 1; }
+grep -q "launchctl bootout" "$TMP/service.log" || { echo "FAIL remove: service not unloaded" >&2; exit 1; }
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL remove: the group was touched" >&2; exit 1; }
+echo "ok (remove)"
+
+# Case 19: an unknown option changes nothing.
+rc=0; bash "$SCRIPT" --unknown >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$DAEMON" ] || { echo "FAIL unknown option: exit $rc" >&2; exit 1; }
+echo "ok (unknown option)"
 
 echo "install-access-bpf.test.sh: all cases pass"

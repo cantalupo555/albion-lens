@@ -528,6 +528,12 @@ jobs:
             "${{ steps.version.outputs.VERSION }}" \
             "bin/albion-lens_macOS_${{ matrix.arch }}.zip"
 
+      - name: Build the installer
+        run: |
+          bash packaging/macos/installer.sh build-out/albion-lens build-out/albion-lens-gui \
+            "${{ steps.version.outputs.VERSION }}" ${{ matrix.arch }} \
+            "bin/albion-lens_macOS_${{ matrix.arch }}.pkg"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

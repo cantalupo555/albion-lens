@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Albion Lens</title>
+  <options customize="never" require-scripts="false" hostArchitectures="__ARCH__"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <volume-check>
+    <allowed-os-versions>
+      <os-version min="11.0"/>
+    </allowed-os-versions>
+  </volume-check>
+  <choices-outline>
+    <line choice="default"/>
+  </choices-outline>
+  <choice id="default" title="Albion Lens">
+    <pkg-ref id="io.github.cantalupo555.albionlens"/>
+  </choice>
+  <pkg-ref id="io.github.cantalupo555.albionlens">component.pkg</pkg-ref>
+</installer-gui-script>

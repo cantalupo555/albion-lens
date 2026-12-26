@@ -1,0 +1,10 @@
+#!/bin/bash
+# Runs as root after the files are in place. The account is the one that ran
+# sudo, or the one using the screen when the package was opened from Finder.
+# A failure only warns: the programs are installed and can be allowed later.
+account="${SUDO_USER:-$(stat -f %Su /dev/console)}"
+setup="/Library/Application Support/AlbionLens/install-access-bpf.sh"
+if ! SUDO_USER="$account" "$setup"; then
+  echo "warning: capture is not allowed yet; run: \"$setup\"" >&2
+fi
+exit 0

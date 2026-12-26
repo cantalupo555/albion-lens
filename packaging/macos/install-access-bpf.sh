@@ -2,6 +2,12 @@
 # One-time macOS setup: grant the current user capture permission via
 # the system-wide access_bpf group, so both frontends can open /dev/bpf
 # without sudo. Run once; log out/in (or reboot) afterwards if needed.
+#
+# macOS gives /dev/bpf* back to root at every start, so this also installs a
+# launch daemon that hands them to the group again. Wireshark uses the same
+# group, so both can be installed.
+#
+# --remove takes the daemon away. The group stays, since others may use it.
 set -euo pipefail
 
 # Resolve tools from system dirs only: an inherited PATH with a
@@ -14,6 +20,21 @@ export PATH="${ACCESS_BPF_PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: this script is for macOS only" >&2
   exit 1
+fi
+
+label="io.github.cantalupo555.albionlens.bpf"
+# ACCESS_BPF_ROOT is for the test harness too: it moves the files elsewhere.
+support="${ACCESS_BPF_ROOT:-}/Library/Application Support/AlbionLens"
+daemon="${ACCESS_BPF_ROOT:-}/Library/LaunchDaemons/$label.plist"
+
+if [ "${1:-}" = "--remove" ]; then
+  sudo launchctl bootout "system/$label" 2>/dev/null || true
+  sudo rm -f "$daemon" "$support/allow-capture.sh"
+  echo "Removed. The permission ends at the next restart."
+  exit 0
+elif [ "$#" -ne 0 ]; then
+  echo "usage: $0 [--remove]" >&2
+  exit 2
 fi
 
 # Identity policy: only a root process (the sudo-invoked script) may
@@ -44,5 +65,44 @@ fi
 
 echo "Adding $ACCOUNT to access_bpf..."
 sudo dseditgroup -o edit -a "$ACCOUNT" -t user access_bpf
+
+echo "Installing the service that allows capture at every start..."
+sudo mkdir -p "$support" "$(dirname "$daemon")"
+sudo tee "$support/allow-capture.sh" >/dev/null <<'EOF'
+#!/bin/sh
+# Lets the access_bpf group capture. Installed by Albion Lens and run by
+# launchd at every start.
+# macOS creates each device only when the one before it is opened, and Albion
+# Lens uses one per network interface, up to /dev/bpf98.
+i=0
+while [ "$i" -le 98 ]; do
+  (: <"/dev/bpf$i") 2>/dev/null
+  i=$((i + 1))
+done
+chgrp access_bpf /dev/bpf* && chmod g+rw /dev/bpf*
+EOF
+sudo tee "$daemon" >/dev/null <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>$label</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>$support/allow-capture.sh</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>
+EOF
+# launchd refuses files that others could change.
+sudo chown root:wheel "$support/allow-capture.sh" "$daemon"
+sudo chmod 755 "$support/allow-capture.sh"
+sudo chmod 644 "$daemon"
+sudo launchctl bootout "system/$label" 2>/dev/null || true
+sudo launchctl bootstrap system "$daemon"
 
 echo "Done. Log out and back in (or reboot) if capture still fails with permission errors."

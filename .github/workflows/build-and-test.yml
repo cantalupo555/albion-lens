@@ -495,6 +495,13 @@ jobs:
           fi
           grep -q "The GUI is not installed" missing.txt
 
+      - name: Install, upgrade and uninstall the package
+        run: |
+          for version in 0.0.1-rc.1 0.0.1; do
+            bash packaging/macos/installer.sh /tmp/albion-lens /tmp/albion-lens-gui "$version" ${{ matrix.arch }} "$RUNNER_TEMP/pkg/$version.pkg"
+          done
+          bash packaging/macos/installer.test.sh "$RUNNER_TEMP/pkg/0.0.1-rc.1.pkg" "$RUNNER_TEMP/pkg/0.0.1.pkg" 0.0.1 /tmp/albion-lens /tmp/albion-lens-gui
+
       - name: Test macOS packaging scripts
         run: |
           bash packaging/macos/bundle-app.test.sh
