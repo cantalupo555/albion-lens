@@ -40,21 +40,23 @@ var openRawSocket = newRawSocket
 type windowsRawSocket windows.Handle
 
 func newRawSocket(ip net.IP) (rawSocket, error) {
-	// Package net starts Winsock only for its own sockets. Starting it again is
-	// harmless, and a failure is not remembered.
+	// Package net starts Winsock only for its own sockets. Windows counts the
+	// starts, so each one needs a WSACleanup.
 	var data windows.WSAData
 	if err := windows.WSAStartup(0x202, &data); err != nil {
 		return nil, fmt.Errorf("start Winsock: %w", err)
 	}
 	fd, err := windows.Socket(windows.AF_INET, windows.SOCK_RAW, windows.IPPROTO_IP)
 	if err != nil {
+		_ = windows.WSACleanup()
 		return nil, fmt.Errorf("raw socket: %w", err)
 	}
+	socket := windowsRawSocket(fd)
 	if err := receiveAll(fd, ip); err != nil {
-		windows.Closesocket(fd)
+		_ = socket.Close()
 		return nil, err
 	}
-	return windowsRawSocket(fd), nil
+	return socket, nil
 }
 
 // receiveAll makes fd receive all packets of the interface that has ip.
@@ -80,7 +82,9 @@ func (s windowsRawSocket) Recv(buf []byte) (int, error) {
 	return n, err
 }
 
-func (s windowsRawSocket) Close() error { return windows.Closesocket(windows.Handle(s)) }
+func (s windowsRawSocket) Close() error {
+	return errors.Join(windows.Closesocket(windows.Handle(s)), windows.WSACleanup())
+}
 
 // rawSource adapts a raw socket to packetSource. As in pcapSource, mu is held
 // during a read, which the timeout bounds, so Close never runs under one.

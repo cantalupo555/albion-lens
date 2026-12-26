@@ -1,5 +1,5 @@
 ﻿# Goes through the pages of the Windows installer and checks the last one. Run it as administrator on a disposable machine with a
-# desktop. It saves a picture of each page and of both last pages.
+# desktop. It saves a picture of each page.
 # Usage: installer-pages.test.ps1 <setup> <picture folder>
 param(
   [Parameter(Mandatory)][string]$Setup,

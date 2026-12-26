@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,27 +126,63 @@ func TestRawSource_Read(t *testing.T) {
 }
 
 // busySocket always has traffic that is not from the game.
-type busySocket struct{ fakeRawSocket }
+type busySocket struct {
+	reads   atomic.Int32
+	reading atomic.Bool
+	closed  atomic.Int32
+	overlap atomic.Bool // closed during a read
+}
 
-func (*busySocket) Recv(buf []byte) (int, error) {
-	time.Sleep(time.Millisecond)
+func (b *busySocket) Recv(buf []byte) (int, error) {
+	b.reading.Store(true)
+	defer b.reading.Store(false)
+	b.reads.Add(1)
+	time.Sleep(5 * time.Millisecond)
 	return copy(buf, udpPacket(20, 443, 40000, "web")), nil
 }
 
+func (b *busySocket) Close() error {
+	b.closed.Add(1)
+	// Long enough for a read that did not wait to show up.
+	for end := time.Now().Add(20 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		if b.reading.Load() {
+			b.overlap.Store(true)
+		}
+	}
+	return nil
+}
+
 func TestRawSource_OtherTrafficDoesNotBlockClose(t *testing.T) {
-	s := &rawSource{socket: &busySocket{}, buf: make([]byte, SnapshotLen), ports: defaultPortSet()}
+	socket := &busySocket{}
+	s := &rawSource{socket: socket, buf: make([]byte, SnapshotLen), ports: defaultPortSet()}
 	done := make(chan error, 1)
 	go func() {
 		_, _, err := s.ReadPacketData()
 		done <- err
 	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, errReadTimeout) {
-			t.Errorf("err = %v, want errReadTimeout", err)
+	for start := time.Now(); socket.reads.Load() == 0; time.Sleep(time.Millisecond) {
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("the read never started")
 		}
+	}
+	closed := make(chan struct{})
+	go func() {
+		s.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
 	case <-time.After(5 * time.Second):
-		t.Fatal("the read never returned")
+		t.Fatal("Close never returned")
+	}
+	if err := <-done; !errors.Is(err, errReadTimeout) {
+		t.Errorf("err = %v, want errReadTimeout", err)
+	}
+	if socket.overlap.Load() {
+		t.Error("the socket was closed during a read")
+	}
+	if n := socket.closed.Load(); n != 1 {
+		t.Errorf("the socket was closed %d times, want 1", n)
 	}
 }
 
