@@ -185,8 +185,9 @@ func (s *rawSource) Close() {
 	}
 }
 
-// rawDevices lists the interfaces that openRawDevice can open. Windows also
-// reports the ones that are down, and binding to their addresses fails.
+// rawDevices lists the interfaces that openRawDevice can open: the ones with an
+// IPv4 address that are up. Windows also reports the others, and binding to an
+// address of an interface that is down fails.
 func rawDevices() ([]Device, error) {
 	ifaces, err := netInterfacesList()
 	if err != nil {
@@ -202,7 +203,7 @@ func rawDevices() ([]Device, error) {
 	}
 	devices := make([]Device, 0, len(all))
 	for _, device := range all {
-		if up[device.Name] {
+		if up[device.Name] && len(selectDevices([]Device{device})) > 0 {
 			devices = append(devices, device)
 		}
 	}

@@ -37,9 +37,10 @@ func WithItemDatabasePath(path string) Option {
 	}
 }
 
-// WithBPFFilter sets a custom BPF filter for packet capture. On Windows
-// any libpcap BPF expression is accepted; on Linux/macOS (pure-Go capture
-// backends without a BPF compiler) only these exact forms are: "udp";
+// WithBPFFilter sets a custom BPF filter for packet capture. A device that
+// Npcap opens on Windows takes any libpcap BPF expression. All others (Linux,
+// macOS and raw sockets on Windows) have no BPF compiler and take only these
+// exact forms: "udp";
 // "port N [or port M ...]"; "udp port N [or port M ...]";
 // "udp and port N [or port M ...]"; "(port N [or port M ...])" and
 // "udp and (port N [or port M ...])" (the default form) — every port

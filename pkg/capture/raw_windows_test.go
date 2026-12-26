@@ -262,8 +262,13 @@ func TestOpenCaptureDevice_InterfaceNameUsesRawSocket(t *testing.T) {
 		t.Errorf("libpcap was asked to open %q", device)
 		return nil, errors.New("not here")
 	}
-	if _, err := openCaptureDevice(ifaces[0].Name, BPFFilter); err != nil {
+	source, err := openCaptureDevice(ifaces[0].Name, "udp port 5056")
+	if err != nil {
 		t.Fatalf("openCaptureDevice: %v", err)
+	}
+	ports := source.(*rawSource).ports
+	if _, ok := ports[5056]; !ok || len(ports) != 1 {
+		t.Errorf("ports = %v, want only the one of the filter", ports)
 	}
 	if len(*opened) != 1 {
 		t.Errorf("opened %d raw sockets, want 1", len(*opened))
@@ -274,8 +279,9 @@ func TestEnumerateDevices_WithoutNpcap(t *testing.T) {
 	stubInterfaces(t, []net.Interface{
 		{Name: "Ethernet", Flags: net.FlagUp},
 		{Name: "Unplugged"},
+		{Name: "Tunnel", Flags: net.FlagUp},
 		{Name: "Wi-Fi", Flags: net.FlagUp},
-	}, map[string][]string{"Ethernet": {"192.168.1.5"}, "Unplugged": {"169.254.3.4"}, "Wi-Fi": {"10.0.0.9"}})
+	}, map[string][]string{"Ethernet": {"192.168.1.5"}, "Unplugged": {"169.254.3.4"}, "Tunnel": {"fe80::2"}, "Wi-Fi": {"10.0.0.9"}})
 	orig := pcapFindAllDevs
 	defer func() { pcapFindAllDevs = orig }()
 
@@ -294,8 +300,12 @@ func TestEnumerateDevices_WithoutNpcap(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got := strings.Join(selectDevices(devices), " "); got != "Ethernet Wi-Fi" {
-			t.Errorf("%s: devices = %q, want the interfaces that are up", name, got)
+		var names []string
+		for _, device := range devices {
+			names = append(names, device.Name)
+		}
+		if got := strings.Join(names, " "); got != "Ethernet Wi-Fi" {
+			t.Errorf("%s: devices = %q, want the interfaces that are up and have IPv4", name, got)
 		}
 	}
 	interfaceAddrs = func(net.Interface) ([]net.Addr, error) { return nil, errors.New("no addresses") }
