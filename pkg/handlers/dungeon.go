@@ -1,9 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -18,7 +15,7 @@ const maxDungeonRuns = 500
 
 // inGameMobIndexOffset matches the reference MobsData.InGameMobIndexOffset (16).
 // The mob index sent by the server is offset by this amount relative to the
-// mobs.json array position.
+// position in the game's list of mobs.
 const inGameMobIndexOffset = 16
 
 // DungeonMode classifies the type of random dungeon. Matches the reference
@@ -184,46 +181,10 @@ type mobEntry struct {
 }
 
 // MobDatabase maps server mob indices to mob data for tier classification.
-// The index is the position in mobs.json + InGameMobIndexOffset.
+// The index is the position in the game's list + InGameMobIndexOffset.
 type MobDatabase struct {
 	mobs   []mobEntry
 	loaded bool
-}
-
-// LoadMobDatabase loads mobs.json from the ao-bin-dumps directory.
-func LoadMobDatabase(path string) (*MobDatabase, error) {
-	fullPath := filepath.Join(path, "mobs.json")
-	data, err := os.ReadFile(fullPath)
-	if err != nil {
-		return nil, err
-	}
-
-	var raw struct {
-		Mobs struct {
-			Mob []map[string]interface{} `json:"Mob"`
-		} `json:"Mobs"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, err
-	}
-
-	db := &MobDatabase{
-		mobs:   make([]mobEntry, len(raw.Mobs.Mob)),
-		loaded: true,
-	}
-	for i, m := range raw.Mobs.Mob {
-		entry := mobEntry{}
-		if v, ok := m["@uniquename"].(string); ok {
-			entry.UniqueName = v
-		}
-		if v, ok := m["@tier"].(string); ok {
-			entry.Tier = atoiSafe(v)
-		} else if v, ok := m["@tier"].(float64); ok {
-			entry.Tier = int(v)
-		}
-		db.mobs[i] = entry
-	}
-	return db, nil
 }
 
 // GetRandomDungeonMobTier looks up a mob by server index and returns its
@@ -259,18 +220,6 @@ func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 		!strings.Contains(upper, "_SUMMON") &&
 		!strings.Contains(upper, "_UNATTACKABLE") &&
 		!strings.Contains(upper, "_TRAP")
-}
-
-// atoiSafe parses a decimal string to int, returning 0 on failure.
-func atoiSafe(s string) int {
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n
 }
 
 // --- Dungeon run lifecycle (Phase 1) ---

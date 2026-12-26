@@ -23,6 +23,7 @@ type snapshotSource interface {
 	CurrentServer() serverdetect.ServerLocation
 	CurrentZone() handlers.ZoneInfo
 	LocalPlayerName() string
+	GameData() backend.GameDataStatus
 }
 
 // StatValuesDTO carries one stats bucket on the wire. Field names mirror
@@ -50,6 +51,12 @@ type ZoneDTO struct {
 	ClusterIndex   string `json:"cluster_index"`
 	IslandName     string `json:"island_name"`
 	HasDungeonInfo bool   `json:"has_dungeon_info"`
+}
+
+// GameDataDTO tells where item names come from. Folder is empty without any.
+type GameDataDTO struct {
+	Folder string `json:"folder"`
+	Items  int    `json:"items"`
 }
 
 // ParserDTO summarizes photon parser counters.
@@ -117,6 +124,7 @@ type Snapshot struct {
 	Discovery     bool             `json:"discovery"`
 	Server        ServerDTO        `json:"server"`
 	Zone          ZoneDTO          `json:"zone"`
+	GameData      GameDataDTO      `json:"game_data"`
 	Session       StatValuesDTO    `json:"session"`
 	Totals        StatValuesDTO    `json:"totals"`
 	Today         StatValuesDTO    `json:"today"`
@@ -237,6 +245,9 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 
 	loc := svc.CurrentServer()
 	snap.Server = ServerDTO{Name: loc.String(), Known: loc.IsKnown()}
+
+	data := svc.GameData()
+	snap.GameData = GameDataDTO{Folder: data.Folder, Items: data.Items}
 
 	zone := svc.CurrentZone()
 	snap.Zone = ZoneDTO{

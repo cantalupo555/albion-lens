@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
+
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 )
 
 //go:embed data/world.json
@@ -35,6 +38,9 @@ var clusterOverrides = map[string]string{
 // alone does not determine the label (in the snapshot, T5 open-PvP zones
 // are Yellow or Black). All other types, and entries missing from the
 // snapshot, keep the area+tier heuristic below.
+//
+// The snapshot is only the starting point: useGameZones renews names and types
+// from the installed game.
 func zoneType(area, tier, typ string) string {
 	switch {
 	case strings.Contains(typ, "OPENPVP_BLACK"):
@@ -92,10 +98,48 @@ func init() {
 	}
 }
 
+// gameZones holds the zones of the installed game, nil when it was not read.
+var gameZones atomic.Pointer[map[string]worldEntry]
+
+// useGameZones takes names and types from the installed game, which knows zones
+// newer than the embedded ones. Area and tier stay as embedded where the game's
+// files do not tell them.
+func useGameZones(zones []gamedata.Zone) {
+	entries := make(map[string]worldEntry, len(zones))
+	for _, zone := range zones {
+		entry := clusterData[zone.Index]
+		entry.Index = zone.Index
+		if name, ok := clusterOverrides[zone.Index]; ok {
+			entry.Name = name // the zone may be missing from the embedded ones
+		} else if zone.Name != "" {
+			entry.Name = zone.Name
+		}
+		if zone.Type != "" {
+			entry.Type = zone.Type
+		}
+		if zone.Area != "" {
+			entry.Area, entry.Tier = zone.Area, zone.Tier
+		}
+		entries[zone.Index] = entry
+	}
+	gameZones.Store(&entries)
+}
+
+// findCluster returns the zone of a cluster index.
+func findCluster(index string) (worldEntry, bool) {
+	if zones := gameZones.Load(); zones != nil {
+		if entry, ok := (*zones)[index]; ok {
+			return entry, true
+		}
+	}
+	entry, ok := clusterData[index]
+	return entry, ok
+}
+
 // ClusterName returns the human-readable name for a cluster index, or the raw
 // index if no mapping is known.
 func ClusterName(index string) string {
-	if e, ok := clusterData[index]; ok && e.Name != "" {
+	if e, ok := findCluster(index); ok && e.Name != "" {
 		return e.Name
 	}
 	return index
@@ -105,7 +149,7 @@ func ClusterName(index string) string {
 // type for display in the UI. For cities only the name is shown; for open-world
 // zones the tier and area type are appended (e.g. "Battlebrae Grassland · T7 · Black").
 func ClusterDisplay(index string) string {
-	e, ok := clusterData[index]
+	e, ok := findCluster(index)
 	if !ok || e.Name == "" {
 		return index
 	}

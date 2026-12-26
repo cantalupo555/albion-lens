@@ -1859,12 +1859,12 @@ func TestOnEventNewLootChestClassifiesRun(t *testing.T) {
 
 func TestOnEventNewMobClassifiesTier(t *testing.T) {
 	h := enterDungeonHelper(t)
-	h.mobDB = &MobDatabase{
+	h.mobDB.Store(&MobDatabase{
 		mobs: []mobEntry{
 			{UniqueName: "T4_MOB_RD_UNDEAD_SKELLETTON", Tier: 4},
 		},
 		loaded: true,
-	}
+	})
 
 	h.OnEvent(0, photon.MapParams{
 		byte(252): int16(events.EventNewMob),

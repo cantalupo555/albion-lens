@@ -26,6 +26,7 @@ vi.mock("@wailsio/runtime", () => ({
 }));
 
 import {
+  chooseGameFolder,
   getSnapshot,
   onEvents,
   onLog,
@@ -99,6 +100,18 @@ describe("api runtime wrappers", () => {
     expect(h.byNameCalls).toEqual([
       ["github.com/cantalupo555/albion-lens/internal/gui.Service.StartPlaySession"],
     ]);
+  });
+
+  it("chooseGameFolder calls ByName with the full FQN", async () => {
+    await chooseGameFolder();
+    expect(h.byNameCalls).toEqual([
+      ["github.com/cantalupo555/albion-lens/internal/gui.Service.ChooseGameFolder"],
+    ]);
+  });
+
+  it("chooseGameFolder propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(chooseGameFolder()).rejects.toThrow("boom");
   });
 
   it("startPlaySession propagates ByName rejection", async () => {

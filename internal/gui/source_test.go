@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/gametest"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
@@ -166,5 +167,24 @@ func TestManagerHandlePlaySessions(t *testing.T) {
 	}
 	if err := handle.StartPlaySession(); err == nil || !strings.Contains(err.Error(), "capture is not running") {
 		t.Errorf("StartPlaySession = %v, want the Manager's not-running error", err)
+	}
+}
+
+func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
+	gametest.Isolate(t)
+	game := t.TempDir()
+	gametest.Write(t, game, nil)
+	handle := NewManagerHandle(session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	}))
+	_ = handle.Start() // the capture fails, after the handler is ready
+	if err := handle.ChooseGameFolder(t.TempDir()); err == nil {
+		t.Error("a folder without the game gave no error")
+	}
+	if err := handle.ChooseGameFolder(game); err != nil {
+		t.Fatal(err)
+	}
+	if got := handle.Source().Snapshot().GameData; got.Folder != game || got.Items == 0 {
+		t.Errorf("got %+v", got)
 	}
 }

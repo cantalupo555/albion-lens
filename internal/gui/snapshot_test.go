@@ -31,10 +31,12 @@ type fakeSnapshotSource struct {
 	server    serverdetect.ServerLocation
 	zone      handlers.ZoneInfo
 	player    string
+	gameData  backend.GameDataStatus
 }
 
 func (f *fakeSnapshotSource) Handler() *handlers.AlbionHandler { return f.handler }
 func (f *fakeSnapshotSource) ParserStats() *photon.Stats       { return f.parser }
+func (f *fakeSnapshotSource) GameData() backend.GameDataStatus { return f.gameData }
 func (f *fakeSnapshotSource) IsOnline() bool                   { return f.online }
 func (f *fakeSnapshotSource) IsDebug() bool                    { return f.debug }
 func (f *fakeSnapshotSource) IsDiscovery() bool                { return f.discovery }
@@ -117,6 +119,7 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 		server:    serverdetect.ServerLocationEurope,
 		zone:      zone,
 		player:    "Tester",
+		gameData:  backend.GameDataStatus{Folder: "/games/albion", Items: 12255},
 	}
 
 	snap := BuildSnapshot(src)
@@ -133,6 +136,17 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 	}
 	if !snap.Server.Known || snap.Server.Name != "Europe" {
 		t.Errorf("Server = %#v, want known Europe", snap.Server)
+	}
+	if snapPair.GameData != (GameDataDTO{}) {
+		t.Errorf("GameData = %+v without a game, want nothing", snapPair.GameData)
+	}
+	// The game is read before the player is online, and shown at once.
+	early := BuildSnapshot(&fakeSnapshotSource{gameData: backend.GameDataStatus{Folder: "/other", Items: 7}})
+	if want := (GameDataDTO{Folder: "/other", Items: 7}); early.GameData != want {
+		t.Errorf("GameData = %+v before the handler, want %+v", early.GameData, want)
+	}
+	if want := (GameDataDTO{Folder: "/games/albion", Items: 12255}); snap.GameData != want {
+		t.Errorf("GameData = %+v, want %+v", snap.GameData, want)
 	}
 	if snap.Zone.ClusterIndex != "4000" || snap.Zone.Display != zone.DisplayString() || snap.Zone.MapType != "Random Dungeon" || snap.Zone.IslandName != "Test Island" || !snap.Zone.HasDungeonInfo {
 		t.Errorf("Zone = %#v, want cluster 4000, display %q, island and dungeon-info", snap.Zone, zone.DisplayString())
@@ -567,6 +581,7 @@ func literalSnapshot() Snapshot {
 		Discovery: true,
 		Server:    ServerDTO{Name: "Europe", Known: true},
 		Zone:      ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
+		GameData:  GameDataDTO{Folder: "/games/albion", Items: 12255},
 		Session:   StatValuesDTO{Fame: 321, Silver: 432, Respec: 54, RespecSilver: 65, Kills: 6, Deaths: 8, Loot: 9},
 		Totals:    StatValuesDTO{Fame: 1234, Silver: 9999, Respec: 100, RespecSilver: 250, Kills: 7, Deaths: 3, Loot: 2},
 		Today:     StatValuesDTO{Fame: 555, Silver: 500, Respec: 66, RespecSilver: 77, Kills: 1, Deaths: 0, Loot: 1},

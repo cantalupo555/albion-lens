@@ -89,7 +89,7 @@ After installing, run `albion-lens` in a terminal. The most useful options:
 | `-gui` | Opens the desktop app |
 | `-list` | Lists the network devices |
 | `-device <name>` | Captures on one device instead of all |
-| `-items <folder>` | Shows item names and dungeon tiers, from a copy of [ao-bin-dumps](https://github.com/ao-data/ao-bin-dumps) |
+| `-items <folder>` | Folder of the game, when it is not found by itself. Item names, dungeon tiers and maps come from it |
 | `-discover` | Logs every event and saves a list to the `output` folder, to find unknown codes |
 
 Run `albion-lens -help` to see all of them.
@@ -103,7 +103,7 @@ See [BUILD.md](BUILD.md).
 ## References
 
 - [Photon Engine](https://www.photonengine.com/) - The networking middleware used by Albion Online
-- [ao-bin-dumps](https://github.com/ao-data/ao-bin-dumps) - Data extracted from the client
+- [ao-bin-dumps](https://github.com/Albion-Online-OpenRadar/ao-bin-dumps) - Source of the built-in map list
 - [ao-loot-logger](https://github.com/matheussampaio/ao-loot-logger) - Primary inspiration for Photon parsing
 - [AlbionOnline-StatisticsAnalysis](https://github.com/Triky313/AlbionOnline-StatisticsAnalysis) - Reference for some features
 

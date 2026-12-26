@@ -42,7 +42,7 @@ func main() {
 	deviceName := flag.String("device", "", "Specific device to capture on (captures all if not specified)")
 	debug := flag.Bool("debug", false, "Enable debug output")
 	discover := flag.Bool("discover", false, "Enable discovery mode to log all events (dumps JSON to output/ on exit)")
-	itemsPath := flag.String("items", "", "Path to ao-bin-dumps directory for item names and dungeon tiers")
+	itemsPath := flag.String("items", "", "Folder of the game, for item names, dungeon tiers and maps (default: found by itself)")
 	gui := flag.Bool(guiFlagName, false, "Open the desktop GUI instead of the terminal UI")
 	flag.Parse()
 
@@ -63,12 +63,13 @@ func main() {
 	// Create backend options from the CLI flags.
 	opts := []backend.Option{
 		backend.WithDebug(*debug),
+		backend.WithInstalledGame(),
 	}
 	if *deviceName != "" {
 		opts = append(opts, backend.WithDevice(*deviceName))
 	}
 	if *itemsPath != "" {
-		opts = append(opts, backend.WithItemDatabasePath(*itemsPath))
+		opts = append(opts, backend.WithGameFolder(*itemsPath))
 	}
 
 	// Channels for TUI communication.

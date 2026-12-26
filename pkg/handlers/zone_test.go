@@ -631,7 +631,7 @@ func TestZoneType_OpenPvPOverride(t *testing.T) {
 // TestWorldDataOpenPvPTypeCounts locks the embedded snapshot's
 // index-to-type pairing: flipping any single entry's Type changes a
 // count (or a spot check) and fails here instead of silently
-// mislabeling that zone. Update counts only from a fresh dump merge.
+// mislabeling that zone. Update counts only when renewing it from the game's files.
 func TestWorldDataOpenPvPTypeCounts(t *testing.T) {
 	counts := map[string]int{"BLACK": 0, "RED": 0, "YELLOW": 0}
 	for _, e := range clusterData {
@@ -652,7 +652,7 @@ func TestWorldDataOpenPvPTypeCounts(t *testing.T) {
 	// Full pairing lock: counts+spots cannot catch a swap of Type values
 	// between two unspotted entries (counts preserved, labels wrong).
 	// The hash over every index=Type pair catches any assignment change;
-	// recompute it only from a fresh dump merge (sorted "index=Type\n" lines).
+	// recompute it only when renewing it (sorted "index=Type\n" lines).
 	indexes := make([]string, 0, len(clusterData))
 	for idx := range clusterData {
 		indexes = append(indexes, idx)

@@ -4,6 +4,7 @@ import type { Snapshot } from "./api";
 const h = vi.hoisted(() => ({ setDebugCalls: [] as boolean[] }));
 
 vi.mock("./api", () => ({
+  chooseGameFolder: async () => {},
   setDebug: async (b: boolean) => {
     h.setDebugCalls.push(b);
   },

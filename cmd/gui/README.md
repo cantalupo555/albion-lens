@@ -65,7 +65,8 @@ if capture still fails (see `packaging/macos/`).
 `albion-lens -gui` opens this program and passes the other flags on.
 Mirrors the TUI flags: `-list` (devices, exits before the GUI),
 `-device`, `-debug`, `-discover` (dumps discovered events to
-`output/` on exit), `-items` (item database directory).
+`output/` on exit), `-items` (folder of the game; by default it is found by itself, and the
+Settings view can choose it).
 
 On Windows the program has no console window. Started from a terminal, it
 prints there. Started with no output at all, as from the Explorer, it

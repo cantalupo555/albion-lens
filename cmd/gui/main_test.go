@@ -20,6 +20,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/cantalupo555/albion-lens/internal/gametest"
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -125,10 +126,10 @@ func TestBackendOptionsCounts(t *testing.T) {
 		device, items string
 		want          int
 	}{
-		{"", "", 1},
-		{"eth0", "", 2},
-		{"", "/items", 2},
-		{"eth0", "/items", 3},
+		{"", "", 2},
+		{"eth0", "", 3},
+		{"", "/items", 3},
+		{"eth0", "/items", 4},
 	}
 	for _, tc := range cases {
 		if got := len(backendOptions(true, tc.device, tc.items)); got != tc.want {
@@ -199,8 +200,11 @@ func TestBackendOptionsDeviceItemsApplied(t *testing.T) {
 		if got := backendField[string](svc, "device"); got != tc.wantDevice {
 			t.Errorf("device=%q items=%q: device field = %q, want %q", tc.device, tc.items, got, tc.wantDevice)
 		}
-		if got := backendField[string](svc, "itemDBPath"); got != tc.wantItems {
-			t.Errorf("device=%q items=%q: itemDBPath = %q, want %q", tc.device, tc.items, got, tc.wantItems)
+		if got := backendField[string](svc, "gameFolder"); got != tc.wantItems {
+			t.Errorf("device=%q items=%q: gameFolder = %q, want %q", tc.device, tc.items, got, tc.wantItems)
+		}
+		if !backendField[bool](svc, "installedGame") {
+			t.Error("the installed game is not read")
 		}
 	}
 }
@@ -481,6 +485,7 @@ func TestMainAsProgram(t *testing.T) {
 // TestMainUsesTheTerminal verifies main joins the terminal, reports errors in a
 // dialog too, and keeps a quit request made while the capture starts.
 func TestMainUsesTheTerminal(t *testing.T) {
+	gametest.Isolate(t) // the program looks for the game and stores what it reads
 	for _, tc := range []struct {
 		args string
 		exit int
@@ -511,5 +516,22 @@ func TestMainUsesTheTerminal(t *testing.T) {
 				rest = after
 			}
 		})
+	}
+}
+
+func TestWithoutCancelError(t *testing.T) {
+	failed := errors.New("no dialog")
+	for _, tc := range []struct {
+		folder       string
+		err, wantErr error
+	}{
+		{"/games", nil, nil},
+		{"", nil, nil},
+		{"", errors.New("cancelled by user"), nil},
+		{"", failed, failed},
+	} {
+		if folder, err := withoutCancelError(tc.folder, tc.err); folder != tc.folder || err != tc.wantErr {
+			t.Errorf("%q, %v: got %q, %v", tc.folder, tc.err, folder, err)
+		}
 	}
 }

@@ -1,0 +1,234 @@
+// Package gamedata reads items, mobs and zones from the files of an installed
+// Albion Online. It never writes to the game's folder.
+package gamedata
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/cantalupo555/albion-lens/internal/storage"
+)
+
+// Item is one item, with the number the game uses for it in network events.
+type Item struct {
+	Index      int    `json:"i"`
+	UniqueName string `json:"u"`
+	Name       string `json:"n,omitempty"` // English name, empty when the game has none
+}
+
+// Mob is one mob. Its position in the list is what network events refer to.
+type Mob struct {
+	UniqueName string `json:"u"`
+	Tier       int    `json:"t"`
+}
+
+// Zone is one map. Tier and Area are empty when its file name does not tell them.
+type Zone struct {
+	Index string `json:"i"`
+	Name  string `json:"n"`
+	Tier  string `json:"t,omitempty"`
+	Area  string `json:"a,omitempty"` // CTY, OUT, ROY or empty
+	Type  string `json:"y,omitempty"`
+}
+
+// Data is what the app uses from the game's files.
+type Data struct {
+	Items []Item `json:"items"`
+	Mobs  []Mob  `json:"mobs"`
+	Zones []Zone `json:"zones"`
+}
+
+// ErrNotFound means that no folder has the game's data files.
+var ErrNotFound = errors.New("Albion Online was not found")
+
+// cacheVersion must change whenever the extracted data does.
+const cacheVersion = 1
+
+// cache is what is stored after an extraction. Files tells whether the game was
+// updated since then.
+type cache struct {
+	Version int         `json:"version"`
+	Folder  string      `json:"folder"`
+	Files   []fileStamp `json:"files"`
+	Data    Data        `json:"data"`
+}
+
+type fileStamp struct {
+	Size     int64     `json:"size"`
+	Modified time.Time `json:"modified"`
+}
+
+// Folders the package uses, replaced in tests.
+var (
+	installFolders = defaultFolders
+	cacheFile      = func() (string, error) {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(dir, "albion-lens", "game-data.json"), nil
+	}
+	choiceFile = func() (string, error) { return storage.DataFile("game-folder.json") }
+)
+
+// LoadInstalled loads the data of the installed game: the folder the user chose,
+// or else the usual ones. It also returns the folder it used. An installation
+// that cannot be read, such as a partial copy, does not hide the next ones.
+func LoadInstalled() (*Data, string, error) {
+	folders := installFolders()
+	if chosen := chosenFolder(); chosen != "" {
+		folders = append([]string{chosen}, folders...)
+	}
+	var firstErr error
+	for _, folder := range withoutRepeats(folders) {
+		found, ok := Find(folder)
+		if !ok {
+			continue
+		}
+		data, err := Load(found)
+		if err == nil {
+			return data, found, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		return nil, "", firstErr
+	}
+	return nil, "", ErrNotFound
+}
+
+// LoadFrom loads the game at or below folder. It also returns the folder with its
+// data.
+func LoadFrom(folder string) (*Data, string, error) {
+	found, ok := Find(folder)
+	if !ok {
+		return nil, "", fmt.Errorf("%w in %s", ErrNotFound, folder)
+	}
+	data, err := Load(found)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, found, nil
+}
+
+// Choose is LoadFrom that also remembers folder for the next start, unless the
+// game cannot be loaded.
+func Choose(folder string) (*Data, string, error) {
+	data, found, err := LoadFrom(folder)
+	if err != nil {
+		return nil, "", err
+	}
+	path, err := choiceFile()
+	if err == nil {
+		err = storage.Save(path, folder)
+	}
+	if err != nil {
+		return data, found, fmt.Errorf("the folder is in use but could not be remembered: %w", err)
+	}
+	return data, found, nil
+}
+
+func chosenFolder() string {
+	path, err := choiceFile()
+	if err != nil {
+		return ""
+	}
+	folder, _ := storage.Load[string](path) // the game may still be in a usual place
+	return folder
+}
+
+// withoutRepeats keeps the first of each folder: several places may point to the
+// same one, and searching it is slow.
+func withoutRepeats(folders []string) []string {
+	seen := make(map[string]bool, len(folders))
+	return slices.DeleteFunc(slices.Clone(folders), func(folder string) bool {
+		key := folderKey(folder)
+		repeated := seen[key]
+		seen[key] = true
+		return repeated
+	})
+}
+
+// folderKey is the same for two spellings of a folder and for a link to it:
+// Steam on Linux has one to its own folder.
+func folderKey(folder string) string {
+	if real, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = real
+	}
+	folder = filepath.Clean(folder)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(folder)
+	}
+	return folder
+}
+
+// Load returns the data in a folder that Find returned. Reading the game's files
+// takes seconds, so the result is stored and reused until they change.
+func Load(folder string) (*Data, error) {
+	files, err := stampFiles(folder)
+	if err != nil {
+		return nil, err
+	}
+	path, cacheErr := cacheFile()
+	if cacheErr == nil {
+		// A cache that cannot be read is simply made again.
+		if stored, err := storage.Load[cache](path); err == nil && stored.Version == cacheVersion &&
+			folderKey(stored.Folder) == folderKey(folder) && slices.EqualFunc(stored.Files, files, fileStamp.equal) {
+			return &stored.Data, nil
+		}
+	}
+	data, err := extract(folder)
+	if err != nil {
+		return nil, fmt.Errorf("could not read the game files in %s: %w", folder, err)
+	}
+	if cacheErr == nil {
+		// Without a cache the next start only takes longer.
+		_ = storage.Save(path, cache{Version: cacheVersion, Folder: folder, Files: files, Data: *data})
+	}
+	return data, nil
+}
+
+func (s fileStamp) equal(other fileStamp) bool {
+	return s.Size == other.Size && s.Modified.Equal(other.Modified)
+}
+
+func stampFiles(folder string) ([]fileStamp, error) {
+	stamps := make([]fileStamp, 0, len(dataFiles))
+	for _, name := range dataFiles {
+		info, err := os.Stat(filepath.Join(folder, name))
+		if err != nil {
+			return nil, err
+		}
+		stamps = append(stamps, fileStamp{Size: info.Size(), Modified: info.ModTime()})
+	}
+	return stamps, nil
+}
+
+func extract(folder string) (*Data, error) {
+	var data Data
+	var group errgroup.Group
+	group.Go(func() error {
+		items, names, err := readItems(folder)
+		if err != nil {
+			return err
+		}
+		data.Items = items
+		return readNames(folder, items, names)
+	})
+	group.Go(func() (err error) { data.Mobs, err = readMobs(folder); return err })
+	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	return &data, nil
+}

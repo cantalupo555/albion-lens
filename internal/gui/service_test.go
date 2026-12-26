@@ -86,6 +86,8 @@ type fakeSession struct {
 	debug     atomic.Bool
 	exportErr error
 	playErr   error
+	folder    string
+	folderErr error
 }
 
 func (f *fakeSession) Start() error {
@@ -110,6 +112,12 @@ func (f *fakeSession) StartPlaySession() error {
 	}
 	f.src.setSnap(Snapshot{PlaySessions: []PlaySessionDTO{{Server: "Asia", Active: true}}})
 	return nil
+}
+
+func (f *fakeSession) ChooseGameFolder(folder string) error {
+	f.folder = folder
+	f.src.setSnap(Snapshot{GameData: GameDataDTO{Folder: folder, Items: 3}})
+	return f.folderErr
 }
 
 func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
@@ -1103,11 +1111,12 @@ func TestServiceLogFallbackBeforeReady(t *testing.T) {
 // factory-result guard in Start.
 type nilSourceSession struct{}
 
-func (nilSourceSession) Start() error            { return nil }
-func (nilSourceSession) Stop()                   {}
-func (nilSourceSession) Source() Source          { return nil }
-func (nilSourceSession) StartPlaySession() error { return nil }
-func (nilSourceSession) SetDebug(bool)           {}
+func (nilSourceSession) Start() error                  { return nil }
+func (nilSourceSession) Stop()                         {}
+func (nilSourceSession) Source() Source                { return nil }
+func (nilSourceSession) StartPlaySession() error       { return nil }
+func (nilSourceSession) ChooseGameFolder(string) error { return nil }
+func (nilSourceSession) SetDebug(bool)                 {}
 func (nilSourceSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -1575,9 +1584,10 @@ func (s *closingSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *closingSession) Source() Source          { return s.src }
-func (s *closingSession) StartPlaySession() error { return nil }
-func (s *closingSession) SetDebug(bool)           {}
+func (s *closingSession) Source() Source                { return s.src }
+func (s *closingSession) StartPlaySession() error       { return nil }
+func (s *closingSession) ChooseGameFolder(string) error { return nil }
+func (s *closingSession) SetDebug(bool)                 {}
 func (s *closingSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -1636,9 +1646,10 @@ func (s *stopEnqueueSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *stopEnqueueSession) Source() Source          { return s.src }
-func (s *stopEnqueueSession) StartPlaySession() error { return nil }
-func (s *stopEnqueueSession) SetDebug(bool)           {}
+func (s *stopEnqueueSession) Source() Source                { return s.src }
+func (s *stopEnqueueSession) StartPlaySession() error       { return nil }
+func (s *stopEnqueueSession) ChooseGameFolder(string) error { return nil }
+func (s *stopEnqueueSession) SetDebug(bool)                 {}
 func (s *stopEnqueueSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -2257,5 +2268,69 @@ func TestServiceStartPlaySessionDuringStart(t *testing.T) {
 		}
 		<-done
 		svc.Stop()
+	}
+}
+
+func TestChooseGameFolder(t *testing.T) {
+	failed := errors.New("no game there")
+	for _, tc := range []struct {
+		name               string
+		picked             string
+		pickErr, folderErr error
+		wantFolder         string
+		wantErr            error
+	}{
+		{name: "used", picked: "/games/albion", wantFolder: "/games/albion"},
+		{name: "given up"},
+		{name: "dialog failed", pickErr: failed, wantErr: failed},
+		{name: "not the game", picked: "/tmp", folderErr: failed, wantFolder: "/tmp", wantErr: failed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var order []string
+			sess := newFakeSession(&order)
+			sess.folderErr = tc.folderErr
+			asked := 0
+			emitter := &fakeEmitter{}
+			svc := NewService(ServiceOptions{
+				NewSession: func(func(string, string)) SessionHandle { return sess },
+				Emitter:    emitter,
+				PickFolder: func() (string, error) { asked++; return tc.picked, tc.pickErr },
+			})
+			if err := svc.ChooseGameFolder(); err == nil || asked != 0 {
+				t.Errorf("before Start: error = %v, asked %d times", err, asked)
+			}
+			if err := svc.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer svc.Stop()
+			svc.GetSnapshot()
+			before := emitter.count(EventNameSnapshot)
+
+			if err := svc.ChooseGameFolder(); !errors.Is(err, tc.wantErr) {
+				t.Errorf("error = %v, want %v", err, tc.wantErr)
+			}
+			if sess.folder != tc.wantFolder {
+				t.Errorf("folder = %q, want %q", sess.folder, tc.wantFolder)
+			}
+			sent := emitter.byName(EventNameSnapshot)[before:]
+			if (len(sent) > 0) != (tc.wantFolder != "") {
+				t.Fatalf("%d snapshots sent", len(sent))
+			}
+			if len(sent) > 0 && sent[len(sent)-1].data.(Snapshot).GameData.Folder != tc.wantFolder {
+				t.Errorf("sent %+v", sent[len(sent)-1].data)
+			}
+		})
+	}
+}
+
+func TestChooseGameFolderWithoutADialog(t *testing.T) {
+	var order []string
+	svc, _, _ := newTestService(t, newFakeSession(&order))
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if err := svc.ChooseGameFolder(); err == nil {
+		t.Error("no error")
 	}
 }

@@ -30,10 +30,18 @@ func WithDiscovery(discovery bool) Option {
 	}
 }
 
-// WithItemDatabasePath sets the path to the ao-bin-dumps item database
-func WithItemDatabasePath(path string) Option {
+// WithInstalledGame reads items, mobs and zones from the installed game when
+// WithGameFolder is not given.
+func WithInstalledGame() Option {
 	return func(s *Service) {
-		s.itemDBPath = path
+		s.installedGame = true
+	}
+}
+
+// WithGameFolder sets the folder of the game to read items, mobs and zones from.
+func WithGameFolder(folder string) Option {
+	return func(s *Service) {
+		s.gameFolder = folder
 	}
 }
 

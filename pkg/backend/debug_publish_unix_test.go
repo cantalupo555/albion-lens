@@ -10,24 +10,34 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/gametest"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
-// runDebugPublishScenario blocks Start inside the item database load on a
+// runDebugPublishScenario blocks Start inside the game data load on a
 // FIFO, calls SetDebug(during) while the handler is still unpublished, then
 // releases the load. It reports whether the published handler ended up in
 // debug mode (observed via its Join debug event).
 func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
 	t.Helper()
 
+	gametest.Isolate(t)
 	dir := t.TempDir()
-	fifo := filepath.Join(dir, "items.json")
+	gametest.Write(t, dir, nil)
+	fifo := filepath.Join(dir, "mobs.bin")
+	content, err := os.ReadFile(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(fifo); err != nil {
+		t.Fatal(err)
+	}
 	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
 		t.Skipf("Mkfifo unavailable: %v", err)
 	}
 
-	s := New(WithItemDatabasePath(dir), WithDebug(initial))
+	s := New(WithGameFolder(dir), WithDebug(initial))
 	s.captureStarter = func() error { return nil }
 
 	opened := make(chan struct{})
@@ -40,7 +50,7 @@ func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
 		defer f.Close()
 		close(opened)
 		<-release
-		_, _ = f.WriteString(formattedItems)
+		_, _ = f.Write(content)
 	}()
 
 	startDone := make(chan error, 1)
@@ -51,7 +61,7 @@ func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
 	select {
 	case <-opened:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Start never opened the item database FIFO")
+		t.Fatal("Start never opened the game data FIFO")
 	}
 	s.SetDebug(during)
 	close(release)
@@ -80,12 +90,12 @@ func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
 }
 
 // TestServiceSetDebugDuringStartAppliesAtPublish verifies a SetDebug call
-// made while Start is still preparing (item database load, handler not yet
+// made while Start is still preparing (game data load, handler not yet
 // published) is applied to the handler at publish time instead of being
 // lost to the snapshot taken at Start entry, in both directions. The load
-// is blocked deterministically on a FIFO: LoadFromFile's open unblocks only
-// when the test writer opens the other end, by which point SetDebug has
-// landed.
+// is blocked deterministically on a FIFO in place of mobs.bin: the writer opens
+// it, which shows that the load has begun, and writes only after SetDebug has
+// returned, so the handler is always published later.
 func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
 	t.Run("false snapshot turned true during load reaches handler", func(t *testing.T) {
 		if !runDebugPublishScenario(t, false, true) {

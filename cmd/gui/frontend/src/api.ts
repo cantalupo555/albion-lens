@@ -68,6 +68,12 @@ export interface LogDTO {
   timestamp: string;
 }
 
+// GameDataDTO tells where item names come from. folder is empty without any.
+export interface GameDataDTO {
+  folder: string;
+  items: number;
+}
+
 export interface Snapshot {
   player: string;
   online: boolean;
@@ -75,6 +81,7 @@ export interface Snapshot {
   discovery: boolean;
   server: ServerDTO;
   zone: ZoneDTO;
+  game_data: GameDataDTO;
   session: StatValues;
   totals: StatValues;
   today: StatValues;
@@ -196,4 +203,13 @@ export function onEvents(handler: (batch: EventDTO[]) => void): () => void {
 
 export function onLog(handler: (log: LogDTO) => void): () => void {
   return Events.On("albion:log", (ev) => handler(ev.data as LogDTO));
+}
+
+export const METHOD_CHOOSE_GAME_FOLDER =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.ChooseGameFolder";
+
+// chooseGameFolder opens the folder dialog. It also resolves when the user
+// gives up.
+export function chooseGameFolder(): Promise<void> {
+  return Call.ByName(METHOD_CHOOSE_GAME_FOLDER) as Promise<void>;
 }

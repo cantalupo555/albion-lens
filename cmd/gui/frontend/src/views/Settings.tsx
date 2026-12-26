@@ -1,7 +1,13 @@
 import { createSignal, Show } from "solid-js";
-import { setDebug } from "../api";
+import { chooseGameFolder, setDebug } from "../api";
 import { saveDebugPreference } from "../settingsStorage";
 import { applyDebugToggle, createPendingToggle, snapshot, toggleRevertValue } from "../store";
+
+// The folder dialog stays open while the user looks at other views, so its state
+// and error outlive this one. It has its own, to not block the other controls meanwhile.
+let choosing = false;
+const [choosingShown, setChoosingShown] = createSignal(false);
+const [folderError, setFolderError] = createSignal("");
 
 export default function Settings() {
   const [error, setError] = createSignal("");
@@ -27,8 +33,65 @@ export default function Settings() {
     }
   };
 
+  const onChooseFolder = async () => {
+    if (choosing) {
+      return;
+    }
+    choosing = true;
+    setChoosingShown(true);
+    setFolderError("");
+    try {
+      await chooseGameFolder();
+    } catch (err: unknown) {
+      setFolderError(err instanceof Error ? err.message : String(err));
+    } finally {
+      choosing = false;
+      setChoosingShown(false);
+    }
+  };
+
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
+      <section aria-labelledby="settings-game-heading" class="mb-6">
+        <h2
+          id="settings-game-heading"
+          class="text-sm font-semibold uppercase tracking-wider text-mist"
+        >
+          Game data
+        </h2>
+        <Show
+          when={snapshot().game_data.folder}
+          fallback={
+            <p class="mt-3 text-sm">
+              Albion Online was not found, so loot shows item numbers. Choose the folder where the
+              game is installed.
+            </p>
+          }
+        >
+          <p class="mt-3 text-sm">
+            {snapshot().game_data.items.toLocaleString("en-US")} items read from
+          </p>
+          <p class="mt-1 break-all font-mono text-xs text-mist">{snapshot().game_data.folder}</p>
+        </Show>
+        <button
+          type="button"
+          onClick={onChooseFolder}
+          aria-disabled={choosingShown() ? "true" : undefined}
+          aria-busy={choosingShown() ? "true" : undefined}
+          class="mt-3 rounded-full border border-gold px-3 py-1 text-xs text-gold-bright focus-visible:outline-2 focus-visible:outline-gold-bright"
+        >
+          Choose folder…
+        </button>
+        <Show when={folderError()}>
+          <p
+            role="alert"
+            class="mt-3 rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
+          >
+            {folderError()}
+          </p>
+        </Show>
+      </section>
+
       <section aria-labelledby="settings-debug-heading">
         <h2
           id="settings-debug-heading"
