@@ -3,6 +3,7 @@ package icons
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -33,9 +35,9 @@ func ok(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(png)) }
 
 func TestGetDownloadsOnceAndStores(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "icons")
-	var asked string
+	asked := make(chan string, 10)
 	store, requests := serve(t, folder, func(w http.ResponseWriter, r *http.Request) {
-		asked = r.URL.String()
+		asked <- r.URL.String()
 		ok(w, r)
 	})
 	for range 2 {
@@ -43,8 +45,8 @@ func TestGetDownloadsOnceAndStores(t *testing.T) {
 			t.Fatalf("got %q, %v", icon, err)
 		}
 	}
-	if asked != "/v1/item/T4_BAG@1.png?size=64" {
-		t.Errorf("asked for %q", asked)
+	if got := <-asked; got != "/v1/item/T4_BAG@1.png?size=64" {
+		t.Errorf("asked for %q", got)
 	}
 	// The next start reads the stored copy.
 	next := newStore(folder, "http://127.0.0.1:0/")
@@ -90,6 +92,31 @@ func TestGetWorksWithoutAFolder(t *testing.T) {
 	}
 }
 
+func TestGetLeavesNoPartOfAnIcon(t *testing.T) {
+	for _, taken := range []string{"T4_BAG.png", "T4_BAG.png.tmp"} {
+		folder := t.TempDir()
+		// A folder that is not empty cannot be replaced by a file.
+		if err := os.MkdirAll(filepath.Join(folder, taken, "inside"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		store, _ := serve(t, folder, ok)
+		if icon, err := store.Get(t.Context(), "T4_BAG"); err != nil || string(icon) != png {
+			t.Errorf("%s: %q, %v", taken, icon, err)
+		}
+		if files, err := os.ReadDir(folder); err != nil || len(files) != 1 {
+			t.Errorf("%s: left %v, %v", taken, files, err)
+		}
+	}
+}
+
+func TestGetAcceptsLongNames(t *testing.T) {
+	store, _ := serve(t, t.TempDir(), ok)
+	name := strings.Repeat("T", 74) + "@3" // the longest of the game has 74 in all
+	if _, err := store.Get(t.Context(), name); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestGetRefusesOtherNames(t *testing.T) {
 	store, requests := serve(t, t.TempDir(), ok)
 	for _, name := range []string{
@@ -129,6 +156,47 @@ func TestGetWaitsBeforeTryingAgain(t *testing.T) {
 	now = now.Add(time.Second)
 	if _, err := store.Get(t.Context(), "T4_BAG"); err != nil || requests.Load() != 2 {
 		t.Errorf("not tried again: %v, %d requests", err, requests.Load())
+	}
+}
+
+func TestGetWithoutAConnection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(ok))
+	server.Close()
+	store := newStore(t.TempDir(), server.URL+"/")
+	if _, err := store.Get(t.Context(), "T4_BAG"); err == nil || errors.Is(err, ErrUnknown) {
+		t.Fatalf("got %v", err)
+	}
+	if store.failed("T4_BAG") == nil {
+		t.Error("it would be tried again at once")
+	}
+}
+
+// transport answers without a network.
+type transport func(*http.Request) (*http.Response, error)
+
+func (answer transport) RoundTrip(r *http.Request) (*http.Response, error) { return answer(r) }
+
+type body struct {
+	io.Reader
+	closed *atomic.Int32
+}
+
+func (b body) Close() error {
+	b.closed.Add(1)
+	return nil
+}
+
+func TestGetClosesEveryAnswer(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusNotFound, http.StatusFound, http.StatusBadGateway} {
+		var closed atomic.Int32
+		store := newStore("", "http://icons.test/")
+		store.client.Transport = transport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: body{strings.NewReader(png), &closed}}, nil
+		})
+		_, _ = store.Get(t.Context(), "T4_BAG")
+		if closed.Load() == 0 {
+			t.Errorf("status %d: the answer was left open", status)
+		}
 	}
 }
 
@@ -181,47 +249,46 @@ func TestGetDoesNotFollowRedirects(t *testing.T) {
 }
 
 func TestGetSharesAndLimitsDownloads(t *testing.T) {
-	var running, most atomic.Int32
-	release := make(chan struct{})
-	started := make(chan struct{}, 100)
-	store, requests := serve(t, t.TempDir(), func(w http.ResponseWriter, r *http.Request) {
-		now := running.Add(1)
-		defer running.Add(-1)
-		for old := most.Load(); now > old && !most.CompareAndSwap(old, now); old = most.Load() {
+	folder := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		var running, requests atomic.Int32
+		release := make(chan struct{})
+		store := newStore(folder, "http://icons.test/")
+		store.client.Transport = transport(func(*http.Request) (*http.Response, error) {
+			running.Add(1)
+			defer running.Add(-1)
+			requests.Add(1)
+			<-release
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(png))}, nil
+		})
+		names := []string{"A", "B", "C", "D", "E", "F", "G", "H"}
+		var group sync.WaitGroup
+		for _, name := range names {
+			for range 3 {
+				group.Go(func() {
+					if _, err := store.Get(t.Context(), name); err != nil {
+						t.Errorf("%s: %v", name, err)
+					}
+				})
+			}
 		}
-		started <- struct{}{}
-		<-release
-		ok(w, r)
+		synctest.Wait() // until every call waits for an answer or for its turn
+		if got := running.Load(); got != maxDownloads {
+			t.Errorf("%d downloads at once, want %d", got, maxDownloads)
+		}
+		close(release)
+		group.Wait()
+		if got := requests.Load(); int(got) != len(names) {
+			t.Errorf("%d requests, want %d", got, len(names))
+		}
 	})
-	names := []string{"A", "B", "C", "D", "E", "F", "G", "H"}
-	var group sync.WaitGroup
-	for _, name := range names {
-		for range 3 {
-			group.Go(func() {
-				if _, err := store.Get(context.Background(), name); err != nil {
-					t.Errorf("%s: %v", name, err)
-				}
-			})
-		}
-	}
-	for range maxDownloads {
-		<-started
-	}
-	time.Sleep(50 * time.Millisecond) // time for one too many to arrive
-	close(release)
-	group.Wait()
-	if most.Load() != maxDownloads {
-		t.Errorf("%d downloads at once, want %d", most.Load(), maxDownloads)
-	}
-	if got := requests.Load(); int(got) != len(names) {
-		t.Errorf("%d requests, want %d", got, len(names))
-	}
 }
 
 func TestGetStoresAnIconNobodyWaitsFor(t *testing.T) {
 	folder := t.TempDir()
-	release := make(chan struct{})
-	store, _ := serve(t, folder, func(w http.ResponseWriter, r *http.Request) {
+	started, release := make(chan struct{}, 10), make(chan struct{})
+	store, requests := serve(t, folder, func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
 		<-release
 		ok(w, r)
 	})
@@ -230,9 +297,21 @@ func TestGetStoresAnIconNobodyWaitsFor(t *testing.T) {
 	if _, err := store.Get(ctx, "T4_BAG"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("the download did not go on")
+	}
 	close(release)
 	if icon, err := store.Get(t.Context(), "T4_BAG"); err != nil || string(icon) != png {
 		t.Errorf("got %q, %v", icon, err)
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("%d requests, want 1", got)
+	}
+	if stored, err := os.ReadFile(filepath.Join(folder, "T4_BAG.png")); err != nil || string(stored) != png {
+		t.Errorf("stored %q, %v", stored, err)
 	}
 }
 
