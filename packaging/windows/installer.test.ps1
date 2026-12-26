@@ -38,15 +38,26 @@ function Invoke-Program($file, $options) {
   $output = & $file @options 2>&1 | ForEach-Object { "$_" } | Out-String
   [pscustomobject]@{ Output = $output.Trim(); Status = $LASTEXITCODE }
 }
-function Assert-Installed($step, $expectedTui, $expectedGui) {
+function Assert-Installed($step, $expectedTui, $expectedGui, [switch]$WithoutOptions) {
   foreach ($pair in @(@($expectedTui, 'albion-lens.exe'), @($expectedGui, 'albion-lens-gui.exe'))) {
     $installed = Join-Path $app $pair[1]
     Assert (Test-Path $installed) "${step}: $installed is missing"
     Assert ((Get-FileHash $installed).Hash -eq (Get-FileHash $pair[0]).Hash) "${step}: $installed is not $($pair[0])"
   }
   $shell = New-Object -ComObject WScript.Shell
-  foreach ($pair in @(@('Albion Lens', 'albion-lens-gui.exe'), @('Albion Lens (terminal)', 'albion-lens.exe'))) {
-    $file = "$menu\$($pair[0]).lnk"
+  $links = @(@("$menu\Albion Lens.lnk", 'albion-lens-gui.exe'), @("$menu\Albion Lens (terminal).lnk", 'albion-lens.exe'))
+  $path = $original
+  if ($WithoutOptions) {
+    Assert (-not (Test-Path $desktop)) "${step}: the desktop shortcut is still there"
+  } else {
+    $links += , @($desktop, 'albion-lens-gui.exe')
+    $path = "$original;$app"
+  }
+  Assert ((Get-RawPath) -eq $path) "${step}: PATH is $(Get-RawPath)"
+  # The Windows default. As plain text, entries such as %SystemRoot% would break.
+  Assert ((Get-Item $environment).GetValueKind('Path') -eq 'ExpandString') "${step}: PATH is not an expandable string"
+  foreach ($pair in $links) {
+    $file = $pair[0]
     Assert (Test-Path $file) "${step}: no $file"
     $link = $shell.CreateShortcut($file)
     Assert ($link.TargetPath -eq (Join-Path $app $pair[1])) "${step}: $file opens $($link.TargetPath)"
@@ -60,26 +71,29 @@ Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
 Assert ((Get-FileHash $Tui).Hash -ne (Get-FileHash $NewerTui).Hash) 'both installers have the same TUI'
 Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both installers have the same GUI'
 
+# A silent installation shows no page and tells nobody about the new PATH, so
+# these are read from the script.
+$script = Get-Content "$PSScriptRoot\installer.iss"
+Assert ($script -contains 'ChangesEnvironment=yes') 'open programs would not learn about the new PATH'
+Assert (@($script -match '^Filename: "https://npcap\.com/.*; Check: NpcapMissing$').Count -eq 1) 'the Npcap page must be offered only when it is missing'
+Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Check: not NpcapMissing$').Count -eq 1) 'the program must be offered only when Npcap is there'
+'ok (options for the last page)'
+
 Invoke-Silently $Setup @()
 Assert-Installed 'install' $Tui $Gui
-Assert ((Get-RawPath) -eq "$original;$app") "install: PATH is $(Get-RawPath)"
-Assert (Test-Path $desktop) 'install: no desktop shortcut'
 'ok (install)'
 
 Invoke-Silently $NewerSetup @()
 Assert-Installed 'upgrade' $NewerTui $NewerGui
 Assert ((Get-Entry)[0].DisplayVersion -eq $NewerVersion) "upgrade: version is $((Get-Entry)[0].DisplayVersion)"
-Assert ((Get-RawPath) -eq "$original;$app") "upgrade: PATH is $(Get-RawPath)"
 'ok (upgrade)'
 
 # Installing again without the options must undo them.
 Invoke-Silently $NewerSetup @('/TASKS=""')
-Assert ((Get-RawPath) -eq $original) "no options: PATH is $(Get-RawPath)"
-Assert (-not (Test-Path $desktop)) 'no options: the desktop shortcut is still there'
+Assert-Installed 'no options' $NewerTui $NewerGui -WithoutOptions
 'ok (no options)'
 Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
-Assert ((Get-RawPath) -eq "$original;$app") "options again: PATH is $(Get-RawPath)"
-Assert (Test-Path $desktop) 'options again: no desktop shortcut'
+Assert-Installed 'options again' $NewerTui $NewerGui
 'ok (options again)'
 
 # Without the Npcap driver -list may fail, so compare what the GUI says when it
@@ -99,7 +113,6 @@ Assert ((Get-Entry).Count -eq 0) 'uninstall: still in the installed apps'
 Assert (-not (Get-ChildItem $menu -Filter 'Albion Lens*')) 'uninstall: a Start menu shortcut is still there'
 Assert (-not (Test-Path $desktop)) 'uninstall: the desktop shortcut is still there'
 Assert ((Get-RawPath) -eq $original) "uninstall: PATH is $(Get-RawPath)"
-# The Windows default. As plain text, entries such as %SystemRoot% would break.
 Assert ((Get-Item $environment).GetValueKind('Path') -eq 'ExpandString') 'uninstall: PATH is no longer an expandable string'
 'ok (uninstall)'
 # Without Npcap -list fails, and its status would become the one of this script.

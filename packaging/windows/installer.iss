@@ -42,6 +42,8 @@ en.GetNpcap=Open the Npcap download page
 ptbr.GetNpcap=Abrir a página de download do Npcap
 en.NpcapMissing=Albion Lens is installed, but it still needs Npcap to read the game traffic.%n%nDownload Npcap, and in its installer check "Install Npcap in WinPcap API-compatible Mode".
 ptbr.NpcapMissing=O Albion Lens foi instalado, mas ainda precisa do Npcap para ler os dados do jogo.%n%nBaixe o Npcap e, no instalador dele, marque a opção "Install Npcap in WinPcap API-compatible Mode".
+en.PathFailed=Windows did not allow changing the PATH variable, so the "albion-lens" command was not added to the terminal or removed from it. Everything else was completed.
+ptbr.PathFailed=O Windows não permitiu alterar a variável PATH, então o comando "albion-lens" não foi adicionado ao terminal nem removido dele. O restante foi concluído.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -66,8 +68,9 @@ Name: "{autodesktop}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; Workin
 [Run]
 ; The free Npcap may not be bundled or installed silently.
 Filename: "https://npcap.com/#download"; Description: "{cm:GetNpcap}"; Flags: shellexec postinstall skipifsilent nowait; Check: NpcapMissing
-; shellexec, because the program asks for administrator rights by itself.
-Filename: "{app}\albion-lens-gui.exe"; Description: "{cm:LaunchProgram,Albion Lens}"; WorkingDir: "{%USERPROFILE}"; Flags: shellexec postinstall skipifsilent nowait; Check: not NpcapMissing
+; The shortcut starts in the folder of the person at the screen, even when
+; another account gave the administrator rights.
+Filename: "{autoprograms}\Albion Lens.lnk"; Description: "{cm:LaunchProgram,Albion Lens}"; Flags: shellexec postinstall skipifsilent nowait; Check: not NpcapMissing
 
 [Code]
 const
@@ -82,18 +85,28 @@ begin
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
+var
+  OldHeight: Integer;
 begin
   if (CurPageID <> wpFinished) or not NpcapMissing then
     exit;
+  OldHeight := WizardForm.FinishedLabel.Height;
   WizardForm.FinishedLabel.Caption := CustomMessage('NpcapMissing');
+  WizardForm.FinishedLabel.AdjustHeight;
   { The text is longer than the default one, so the options below move down. }
-  WizardForm.RunList.Top := WizardForm.RunList.Top + WizardForm.FinishedLabel.AdjustHeight;
+  WizardForm.RunList.Top := WizardForm.RunList.Top + WizardForm.FinishedLabel.Height - OldHeight;
 end;
 
 { Returns where Dir starts in the list of folders, or 0. }
 function FindInPath(Dir, Paths: String): Integer;
 begin
   Result := Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Paths) + ';');
+end;
+
+procedure WritePath(Paths: String);
+begin
+  if not RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
+    SuppressibleMsgBox(CustomMessage('PathFailed'), mbError, MB_OK, IDOK);
 end;
 
 procedure RemoveFromPath(Dir: String);
@@ -110,7 +123,7 @@ begin
   if Start > 1 then
     Start := Start - 1;
   Delete(Paths, Start, Length(Dir) + 1);
-  RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Paths);
+  WritePath(Paths);
 end;
 
 procedure AddToPath(Dir: String);
@@ -121,7 +134,7 @@ begin
   if not RegQueryStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
     exit;
   if FindInPath(Dir, Paths) = 0 then
-    RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Paths + ';' + Dir);
+    WritePath(Paths + ';' + Dir);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
