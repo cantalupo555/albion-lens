@@ -78,8 +78,8 @@ Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both instal
 # these are read from the script.
 $script = Get-Content "$PSScriptRoot\installer.iss"
 Assert ($script -contains 'ChangesEnvironment=yes') 'open programs would not learn about the new PATH'
-Assert (@($script -match '^Filename: "https://npcap\.com/.*; Flags: shellexec postinstall skipifsilent nowait; Check: NpcapMissing$').Count -eq 1) 'the Npcap page must be offered only when it is missing'
-Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Flags: shellexec postinstall skipifsilent nowait; Check: not NpcapMissing$').Count -eq 1) 'the program must be offered only when Npcap is there'
+Assert (@($script -match '^Filename: "https://npcap\.com/.*; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: NpcapMissing$').Count -eq 1) 'the Npcap page must be offered only when it is missing'
+Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: not NpcapMissing$').Count -eq 1) 'the program must be offered only when Npcap is there'
 Assert ($script -contains '  if (CurPageID <> wpFinished) or not NpcapMissing then') 'the last page must ask for Npcap only when it is missing'
 'ok (options for the last page)'
 
@@ -138,6 +138,20 @@ Assert ((Get-RawPath) -eq $similar) "other case: PATH is $(Get-RawPath)"
 Invoke-Silently $NewerSetup @('/TASKS=""')
 Assert ((Get-RawPath) -eq "$original;$app Old") "similar folder: PATH is $(Get-RawPath)"
 'ok (other case and similar folder in PATH)'
+
+# A PATH that cannot be read must stay as it is, with a warning.
+Set-ItemProperty $environment Path ([byte[]](1, 2, 3)) -Type Binary
+try {
+  foreach ($options in '/TASKS="addtopath"', '/TASKS=""') {
+    Invoke-Silently $NewerSetup @($options)
+    Assert ((Get-Item $environment).GetValueKind('Path') -eq 'Binary') "unreadable PATH, ${options}: it was replaced"
+    Assert (((Get-Item $environment).GetValue('Path') -join ',') -eq '1,2,3') "unreadable PATH, ${options}: it was changed"
+    Assert (@(Select-String -Path $log -Pattern 'PATH: could not be read' -SimpleMatch).Count -eq 1) "unreadable PATH, ${options}: no warning"
+  }
+} finally {
+  Set-ItemProperty $environment Path $original -Type ExpandString
+}
+'ok (unreadable PATH)'
 
 # The installer adds its folder at the end, but others may move it.
 Set-ItemProperty $environment Path "$app;$original" -Type ExpandString

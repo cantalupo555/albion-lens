@@ -42,8 +42,8 @@ en.GetNpcap=Open the Npcap download page
 ptbr.GetNpcap=Abrir a página de download do Npcap
 en.NpcapMissing=Albion Lens is installed, but it still needs Npcap to read the game traffic.%n%nDownload Npcap, and in its installer check "Install Npcap in WinPcap API-compatible Mode".
 ptbr.NpcapMissing=O Albion Lens foi instalado, mas ainda precisa do Npcap para ler os dados do jogo.%n%nBaixe o Npcap e, no instalador dele, marque a opção "Install Npcap in WinPcap API-compatible Mode".
-en.PathFailed=Windows did not allow changing the PATH variable, so the "albion-lens" command was not added to the terminal or removed from it. Everything else was completed.
-ptbr.PathFailed=O Windows não permitiu alterar a variável PATH, então o comando "albion-lens" não foi adicionado ao terminal nem removido dele. O restante foi concluído.
+en.PathFailed=Windows did not allow reading or changing the PATH variable, so the "albion-lens" command was not added to the terminal or removed from it. Everything else was completed.
+ptbr.PathFailed=O Windows não permitiu ler ou alterar a variável PATH, então o comando "albion-lens" não foi adicionado ao terminal nem removido dele. O restante foi concluído.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -67,10 +67,10 @@ Name: "{autodesktop}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; Workin
 
 [Run]
 ; The free Npcap may not be bundled or installed silently.
-Filename: "https://npcap.com/#download"; Description: "{cm:GetNpcap}"; Flags: shellexec postinstall skipifsilent nowait; Check: NpcapMissing
-; The shortcut starts in the folder of the person at the screen, even when
-; another account gave the administrator rights.
-Filename: "{autoprograms}\Albion Lens.lnk"; Description: "{cm:LaunchProgram,Albion Lens}"; Flags: shellexec postinstall skipifsilent nowait; Check: not NpcapMissing
+Filename: "https://npcap.com/#download"; Description: "{cm:GetNpcap}"; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: NpcapMissing
+; runasoriginaluser opens the shortcut as the person at the screen, so it starts
+; in their folder even when another account gave the administrator rights.
+Filename: "{autoprograms}\Albion Lens.lnk"; Description: "{cm:LaunchProgram,Albion Lens}"; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: not NpcapMissing
 
 [Code]
 const
@@ -103,10 +103,24 @@ begin
   Result := Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Paths) + ';');
 end;
 
+procedure WarnPathFailed(Reason: String);
+begin
+  Log('PATH: ' + Reason);
+  SuppressibleMsgBox(CustomMessage('PathFailed'), mbError, MB_OK, IDOK);
+end;
+
+{ Without the current value, writing would erase everyone else's folders. }
+function ReadPath(var Paths: String): Boolean;
+begin
+  Result := RegQueryStringValue(HKLM, EnvironmentKey, 'Path', Paths);
+  if not Result then
+    WarnPathFailed('could not be read');
+end;
+
 procedure WritePath(Paths: String);
 begin
   if not RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
-    SuppressibleMsgBox(CustomMessage('PathFailed'), mbError, MB_OK, IDOK);
+    WarnPathFailed('could not be written');
 end;
 
 procedure RemoveFromPath(Dir: String);
@@ -114,7 +128,7 @@ var
   Paths: String;
   Start: Integer;
 begin
-  if not RegQueryStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
+  if not ReadPath(Paths) then
     exit;
   Start := FindInPath(Dir, Paths);
   if Start = 0 then
@@ -130,8 +144,7 @@ procedure AddToPath(Dir: String);
 var
   Paths: String;
 begin
-  { Without the current value, writing would erase everyone else's folders. }
-  if not RegQueryStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
+  if not ReadPath(Paths) then
     exit;
   if FindInPath(Dir, Paths) = 0 then
     WritePath(Paths + ';' + Dir);

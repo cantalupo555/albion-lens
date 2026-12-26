@@ -8,7 +8,7 @@ param(
   [Parameter(Mandatory)][string]$Pictures
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
 using System;
 using System.Collections.Generic;
@@ -82,11 +82,29 @@ function Close-Setup {
   Get-Process | Where-Object { $_.Path -and ($_.Path -eq $Setup -or $_.Path -like '*\is-*.tmp\*.tmp') } | Stop-Process -Force
   Start-Sleep 1
 }
-function Assert-LastPage($name, $wizard, $wantNpcap) {
+# The message in the script, with one space between words.
+function Get-Message($language) {
+  $line = Get-Content "$PSScriptRoot\installer.iss" -Encoding UTF8 | Where-Object { $_.StartsWith("$language.NpcapMissing=") }
+  Assert $line "no Npcap message in $language"
+  ($line.Substring("$language.NpcapMissing=".Length) -replace '%n', ' ' -replace '\s+', ' ').Trim()
+}
+function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   $labels = [Win]::Children($wizard, 'TNewStaticText')
   $texts = $labels | ForEach-Object { [Win]::Text($_) }
   $label = $labels | Where-Object { [Win]::Text($_) -match 'Npcap' } | Select-Object -First 1
   Assert ([bool]$label -eq $wantNpcap) "${name}: want the Npcap text: $wantNpcap, got: $($texts -join ' | ')"
+  if ($wantNpcap) {
+    $text = [Win]::Text($label)
+    Assert (($text -replace '\s+', ' ').Trim() -ceq (Get-Message $language)) "${name}: wrong Npcap text: $text"
+    # The modern style uses this font. A label too short cuts the last lines.
+    $rect = Get-Rect $label
+    $font = New-Object Drawing.Font 'Segoe UI', 9
+    $area = New-Object Drawing.Size ($rect.Right - $rect.Left), 10000
+    $needed = [Windows.Forms.TextRenderer]::MeasureText($text, $font, $area, 'WordBreak, NoPadding').Height
+    $height = $rect.Bottom - $rect.Top
+    "${name}: the text needs $needed pixels and has $height"
+    Assert ($height -ge $needed - $font.Height / 2) "${name}: the text is cut"
+  }
   $lists = @([Win]::Children($wizard, 'TNewCheckListBox'))
   Assert ($lists.Count -eq 1) "${name}: want one list of options, got $($lists.Count)"
   $list = Get-Rect $lists[0]
@@ -102,22 +120,27 @@ function Assert-LastPage($name, $wizard, $wantNpcap) {
 Assert (-not (Test-Path $app)) 'Albion Lens is already installed'
 Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'Npcap or WinPcap is already installed'
 $Setup = (Resolve-Path $Setup).Path
+$dllFolder = $false
 try {
   foreach ($language in 'en', 'ptbr') {
     $wizard = Open-LastPage "without-npcap-$language" $language
-    Assert-LastPage "without Npcap, $language" $wizard $true
+    Assert-LastPage "without Npcap, $language" $wizard $language $true
     Close-Setup
   }
   New-Item -ItemType Directory "$system\Npcap" | Out-Null
+  $dllFolder = $true
   Copy-Item "$NpcapDlls\wpcap.dll" "$system\Npcap"
   $wizard = Open-LastPage 'with-npcap-en' 'en'
-  Assert-LastPage 'with Npcap' $wizard $false
+  Assert-LastPage 'with Npcap' $wizard 'en' $false
 } catch {
   $screen = [Win]::Top('TWizardForm') | Select-Object -First 1
   if ($screen) { Save-Picture $screen 'failure' }
   throw
 } finally {
   Close-Setup
-  if (Test-Path "$system\Npcap\wpcap.dll") { Remove-Item "$system\Npcap\wpcap.dll", "$system\Npcap" }
+  if ($dllFolder) { Remove-Item "$system\Npcap" -Recurse }
   if (Test-Path "$app\unins000.exe") { Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
+  # The uninstaller continues in a copy of itself, so wait for the folder to go.
+  for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
 }
+Assert (-not (Test-Path $app)) "$app is still there after uninstalling"
