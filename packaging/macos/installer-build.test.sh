@@ -63,6 +63,10 @@ echo "ok (both architectures, output in a new folder)"
 
 cmp "$TMP/tui" "$SEEN/root/usr/local/bin/albion-lens" || fail "the TUI is not in the package"
 cmp "$TMP/gui" "$SEEN/root/Applications/AlbionLens.app/Contents/MacOS/albion-lens-gui" || fail "the GUI is not in the package"
+info="$SEEN/root/Applications/AlbionLens.app/Contents/Info.plist"
+for key in CFBundleShortVersionString CFBundleVersion; do
+  grep -A1 "<key>$key</key>" "$info" | grep -q "<string>1.2.3</string>" || fail "the app has the wrong $key"
+done
 here="$(dirname "$SCRIPT")"
 support="$SEEN/root/Library/Application Support/AlbionLens"
 cmp "$here/installer/postinstall" "$SEEN/scripts/postinstall" || fail "wrong postinstall"

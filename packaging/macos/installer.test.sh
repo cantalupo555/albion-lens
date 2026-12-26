@@ -124,6 +124,13 @@ check_path postinstall
 dseditgroup -o checkmember -m "$person" access_bpf || fail "Finder: $person did not get the permission"
 echo "ok (opened from Finder)"
 
+# A failure to allow capture must not stop the installation, only warn.
+sudo env ACCESS_BPF_PATH="$tmp/poison" "$postinstall" 2>"$tmp/stderr" || fail "a failed setup stopped the installation: $(cat "$tmp/stderr")"
+[ -s "$tmp/poisoned" ] || fail "the setup did not fail as planned"
+grep -q "warning: capture is not allowed yet" "$tmp/stderr" || fail "a failed setup gave no warning: $(cat "$tmp/stderr")"
+rm -f "$tmp/poisoned"
+echo "ok (a failed setup only warns)"
+
 direct_status=0; direct="$("$app/Contents/MacOS/albion-lens-gui" -list 2>&1)" || direct_status=$?
 through_status=0; through="$(cd / && albion-lens -gui -list 2>&1)" || through_status=$?
 [ -n "$direct" ] && [ "$direct" = "$through" ] && [ "$direct_status" = "$through_status" ] ||
