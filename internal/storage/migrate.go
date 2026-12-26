@@ -5,7 +5,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// PlaySessionsFile is the per-region play session history.
+const PlaySessionsFile = "play-sessions.json"
 
 // migrationMarker is a sentinel file created in the legacy root after the
 // first legacy→region migration completes. Its presence makes subsequent
@@ -31,6 +35,8 @@ const migrationMarker = ".region-migration-done"
 //     seed is never overwritten).
 //
 // The copy (rather than rename) keeps the legacy root intact as a safety net.
+// PlaySessionsFile is left out: its records already belong to one server, and
+// a copy would list the same session twice.
 // Region subdirectories themselves under the root are never treated as data
 // files and are skipped by the *.json glob.
 func MigrateLegacyData(region string) error {
@@ -75,7 +81,7 @@ func MigrateLegacyData(region string) error {
 			continue
 		}
 		name := e.Name()
-		if !isJSONFile(name) {
+		if !isJSONFile(name) || strings.EqualFold(name, PlaySessionsFile) {
 			continue
 		}
 		src := filepath.Join(root, name)

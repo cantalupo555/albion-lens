@@ -94,6 +94,21 @@ describe("wire fixture", () => {
           loot: 7,
         },
       ],
+      play_sessions: [
+        {
+          started_at: "2026-12-06T15:00:00Z",
+          ended_at: "2026-12-06T17:00:00Z",
+          active: true,
+          server: "Europe",
+          fame: 8000,
+          silver: 900,
+          respec: 11,
+          respec_silver: 13,
+          kills: 4,
+          deaths: 1,
+          loot: 14,
+        },
+      ],
       debug_filter: [
         { code: 1, name: "Leave", count: 42, hidden: true },
         { code: 231, name: "PartyDisbanded", count: 7, hidden: false },

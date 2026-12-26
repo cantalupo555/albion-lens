@@ -64,6 +64,7 @@ type Manager struct {
 	svc         *backend.Service
 	paths       *persistPaths
 	coordinator *clusterSaveCoordinator
+	history     *playHistory
 	saveCancel  context.CancelFunc
 	saveWg      sync.WaitGroup
 	watchWg     sync.WaitGroup
@@ -114,6 +115,7 @@ func New(opts Options) *Manager {
 		svc:          svc,
 		startService: svc.Start,
 	}
+	m.history = newPlayHistory(m.samplePlay)
 	return m
 }
 
@@ -147,6 +149,11 @@ func (m *Manager) Start() error {
 	// callback from inside backend Start, before any packet is
 	// processed, so no early event is overwritten by the load.
 	hint, paths := m.resolvePersistence()
+	if paths.Enabled() {
+		if err := m.history.Load(); err != nil {
+			m.warnf("Warning: could not load the session history: %v", err)
+		}
+	}
 	coordinator := m.newClusterCoordinator(svc, paths)
 	m.mu.Lock()
 	m.paths = paths
@@ -253,12 +260,17 @@ func (m *Manager) startRegionWatcher(svc *backend.Service, hint serverdetect.Ser
 	}
 }
 
-// startPeriodicSave starts the periodic flush and returns its cancel function.
+// startPeriodicSave starts the periodic flush and the play session tracking,
+// and returns the function that cancels both.
 // The dropped-region warning stays here so the saveState helper remains a pure
 // error return.
 func (m *Manager) startPeriodicSave(svc *backend.Service, paths *persistPaths, watcherActive bool) context.CancelFunc {
 	saveCtx, saveCancel := context.WithCancel(context.Background())
-	m.saveWg.Add(1)
+	m.saveWg.Add(2)
+	go func() {
+		defer m.saveWg.Done()
+		m.trackPlay(saveCtx)
+	}()
 	go func() {
 		defer m.saveWg.Done()
 		var lastDropped int64
@@ -294,7 +306,8 @@ func (m *Manager) newClusterCoordinator(svc *backend.Service, paths *persistPath
 	}, m.notifyf)
 }
 
-// saveState writes the handler's persisted surfaces. It returns the error and
+// saveState writes the handler's persisted surfaces and the play session
+// history. It returns the error and
 // leaves the caller-specific diagnostics ("periodic save failed",
 // "cluster-change save failed", "final save failed") to the callers.
 func (m *Manager) saveState(svc *backend.Service, paths *persistPaths) error {
@@ -305,7 +318,64 @@ func (m *Manager) saveState(svc *backend.Service, paths *persistPaths) error {
 	if h == nil {
 		return nil
 	}
-	return paths.Save(h)
+	return errors.Join(paths.Save(h), m.history.Save())
+}
+
+// samplePlay reads what the play history needs from the running capture.
+func (m *Manager) samplePlay() playSample {
+	m.mu.RLock()
+	svc, paths := m.svc, m.paths
+	m.mu.RUnlock()
+
+	var s playSample
+	if paths != nil {
+		s.region = paths.Region()
+	}
+	if h := svc.Handler(); h != nil {
+		s.gains = h.CurrentStats(time.Now()).Session
+	}
+	s.traffic = svc.LastTraffic()
+	return s
+}
+
+// trackPlay keeps the running play session up to date until ctx is cancelled.
+func (m *Manager) trackPlay(ctx context.Context) {
+	ticker := time.NewTicker(playSessionPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.history.Update()
+		}
+	}
+}
+
+// PlaySessions returns up to limit play sessions of all servers, newest first.
+func (m *Manager) PlaySessions(limit int) []PlaySessionInfo {
+	return m.history.Recent(limit)
+}
+
+// StartPlaySession ends the current play session and starts a new one now,
+// whether or not the game is sending traffic. It is serialized with Start and
+// Stop, so the final save of Stop never misses the new session.
+func (m *Manager) StartPlaySession() error {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+
+	m.mu.RLock()
+	running := m.running
+	m.mu.RUnlock()
+	if !running {
+		return errors.New("session: capture is not running")
+	}
+	m.history.StartNew()
+	// The session did start; a failed write is retried by the next save.
+	if err := m.history.Save(); err != nil {
+		m.warnf("Warning: could not save the session history: %v", err)
+	}
+	return nil
 }
 
 // Stop tears the session down. It is idempotent and follows the TUI's original

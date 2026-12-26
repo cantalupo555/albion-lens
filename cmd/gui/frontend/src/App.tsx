@@ -13,6 +13,7 @@ import Dashboard from "./views/Dashboard";
 import DebugFilter from "./views/DebugFilter";
 import Dungeons from "./views/Dungeons";
 import EventLog from "./views/EventLog";
+import Sessions from "./views/Sessions";
 import Settings from "./views/Settings";
 import Zone from "./views/Zone";
 
@@ -23,6 +24,7 @@ const NAV_ITEMS: { view: ViewName; label: string; shortcut: string }[] = [
   { view: "zone", label: "Zone", shortcut: "4" },
   { view: "dungeons", label: "Dungeons", shortcut: "5" },
   { view: "debugfilter", label: "Debug Filter", shortcut: "6" },
+  { view: "sessions", label: "Sessions", shortcut: "7" },
 ];
 
 export default function App() {
@@ -126,6 +128,11 @@ export default function App() {
         <Show when={activeView() === "debugfilter"}>
           <Errored fallback={viewFallback}>
             <DebugFilter />
+          </Errored>
+        </Show>
+        <Show when={activeView() === "sessions"}>
+          <Errored fallback={viewFallback}>
+            <Sessions />
           </Errored>
         </Show>
       </main>

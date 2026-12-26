@@ -209,3 +209,45 @@ func TestMigrateLegacyDataConcurrentRegions(t *testing.T) {
 		t.Errorf("MigrationDone after concurrent run = (%v, %v), want (true, nil)", done, err)
 	}
 }
+
+// Play sessions belong to one server already; a copy would list them twice.
+func TestMigrateLegacyDataLeavesPlaySessions(t *testing.T) {
+	// Case does not matter: some file systems treat both names as one file.
+	for _, name := range []string{PlaySessionsFile, "Play-Sessions.JSON"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			src, err := DataFileFor("", name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(src, []byte("[]"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			// The first is read after the play sessions; the second shows that an
+			// uppercase extension alone does not leave a file behind.
+			others := []string{"session-stats.json", "Settings.JSON"}
+			for _, other := range others {
+				path, _ := DataFileFor("", other)
+				if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := MigrateLegacyData("UserData-ASIA"); err != nil {
+				t.Fatal(err)
+			}
+			dst, _ := DataFileFor("UserData-ASIA", name)
+			if _, err := os.Stat(dst); !os.IsNotExist(err) {
+				t.Errorf("play sessions were copied (%v), want them left in the root", err)
+			}
+			if _, err := os.Stat(src); err != nil {
+				t.Errorf("play sessions left the root: %v", err)
+			}
+			for _, other := range others {
+				copied, _ := DataFileFor("UserData-ASIA", other)
+				if _, err := os.Stat(copied); err != nil {
+					t.Errorf("%s was not copied: %v", other, err)
+				}
+			}
+		})
+	}
+}

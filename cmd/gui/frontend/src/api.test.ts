@@ -25,7 +25,15 @@ vi.mock("@wailsio/runtime", () => ({
   },
 }));
 
-import { getSnapshot, onEvents, onLog, onSnapshot, setDebug, setDebugHidden } from "./api";
+import {
+  getSnapshot,
+  onEvents,
+  onLog,
+  onSnapshot,
+  setDebug,
+  setDebugHidden,
+  startPlaySession,
+} from "./api";
 
 const GET_SNAPSHOT_FQN = "github.com/cantalupo555/albion-lens/internal/gui.Service.GetSnapshot";
 const SET_DEBUG_FQN = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebug";
@@ -84,6 +92,18 @@ describe("api runtime wrappers", () => {
   it("setDebugHidden propagates ByName rejection", async () => {
     h.nextError = new Error("boom");
     await expect(setDebugHidden(3, true)).rejects.toThrow("boom");
+  });
+
+  it("startPlaySession calls ByName with the full FQN", async () => {
+    await startPlaySession();
+    expect(h.byNameCalls).toEqual([
+      ["github.com/cantalupo555/albion-lens/internal/gui.Service.StartPlaySession"],
+    ]);
+  });
+
+  it("startPlaySession propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(startPlaySession()).rejects.toThrow("boom");
   });
 
   it("subscribes with literal event names and unwraps ev.data", () => {

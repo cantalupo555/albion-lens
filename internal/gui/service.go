@@ -248,6 +248,9 @@ func (s *Service) GetSnapshot() Snapshot {
 	if snap.RecentRuns == nil {
 		snap.RecentRuns = []DungeonRunDTO{}
 	}
+	if snap.PlaySessions == nil {
+		snap.PlaySessions = []PlaySessionDTO{}
+	}
 	if snap.Logs == nil {
 		snap.Logs = []LogDTO{}
 	}
@@ -307,6 +310,22 @@ func (s *Service) SetDebug(enabled bool) {
 	if sess != nil {
 		sess.SetDebug(enabled)
 	}
+}
+
+// StartPlaySession ends the current play session and starts a new one, then
+// sends a snapshot so the frontend shows it at once.
+func (s *Service) StartPlaySession() error {
+	s.mu.Lock()
+	sess, src := s.session, s.src
+	s.mu.Unlock()
+	if sess == nil {
+		return errors.New("gui: session not started")
+	}
+	if err := sess.StartPlaySession(); err != nil {
+		return err
+	}
+	s.emitSnapshot(src)
+	return nil
 }
 
 // ExportDiscoveredEvents delegates to the session's discovery export,

@@ -54,6 +54,7 @@ describe("store", () => {
         uptime_seconds: 0,
       },
       recent_runs: [],
+      play_sessions: [],
       logs: [],
       debug_filter: [],
     });
@@ -394,22 +395,28 @@ describe("store", () => {
     const malformed = {
       ...store.emptySnapshot(),
       recent_runs: undefined,
+      play_sessions: undefined,
       logs: undefined,
       debug_filter: undefined,
     } as unknown as Snapshot;
     store.applySnapshot(malformed);
     expect(store.snapshot().recent_runs).toEqual([]);
+    expect(store.snapshot().play_sessions).toEqual([]);
     expect(store.logs()).toEqual([]);
     expect(store.snapshot().debug_filter).toEqual([]);
     store.applySnapshot({
       ...store.emptySnapshot(),
+      play_sessions: null,
       debug_filter: null,
     } as unknown as Snapshot);
+    expect(store.snapshot().play_sessions).toEqual([]);
     expect(store.snapshot().debug_filter).toEqual([]);
     store.applySnapshot({
       ...store.emptySnapshot(),
+      play_sessions: {},
       debug_filter: {},
     } as unknown as Snapshot);
+    expect(store.snapshot().play_sessions).toEqual([]);
     expect(store.snapshot().debug_filter).toEqual([]);
   });
 
@@ -703,14 +710,15 @@ describe("store", () => {
     expect(activated).toEqual(["dungeons", "dungeons"]);
   });
 
-  it("viewKeyAction maps 1-6 and ignores modifiers and form fields", () => {
+  it("viewKeyAction maps 1-7 and ignores modifiers and form fields", () => {
     expect(store.viewKeyAction({ key: "1" })).toBe("dashboard");
     expect(store.viewKeyAction({ key: "2" })).toBe("eventlog");
     expect(store.viewKeyAction({ key: "3" })).toBe("settings");
     expect(store.viewKeyAction({ key: "4" })).toBe("zone");
     expect(store.viewKeyAction({ key: "5" })).toBe("dungeons");
     expect(store.viewKeyAction({ key: "6" })).toBe("debugfilter");
-    expect(store.viewKeyAction({ key: "7" })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "7" })).toBe("sessions");
+    expect(store.viewKeyAction({ key: "8" })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", ctrlKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", metaKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", altKey: true })).toBeUndefined();
@@ -720,6 +728,42 @@ describe("store", () => {
     expect(store.viewKeyAction({ key: "2", target: { isContentEditable: true } })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", target: { tagName: "DIV" } })).toBe("eventlog");
     expect(store.viewKeyAction({ key: "2", target: null })).toBe("eventlog");
+  });
+
+  it("createStartSessionHandler ignores clicks while pending and recovers", async () => {
+    const errors: string[] = [];
+    const pending = store.createPendingToggle();
+    let calls = 0;
+    let settle: { resolve: () => void; reject: (err: Error) => void } | undefined;
+    const start = store.createStartSessionHandler({
+      begin: () => pending.begin(),
+      finish: () => pending.finish(),
+      startPlaySession: () => {
+        calls++;
+        return new Promise<void>((resolve, reject) => {
+          settle = { resolve, reject };
+        });
+      },
+      onError: (message) => errors.push(message),
+    });
+    const first = start();
+    await start();
+    await start(); // the ignored click must not clear the pending state
+    expect(calls).toBe(1);
+    settle?.reject(new Error("boom"));
+    await first;
+    expect(errors).toEqual(["", "Could not start a new session: Error: boom"]);
+    expect(store.logs().map((l) => [l.level, l.message])).toEqual([
+      ["error", "Could not start a new session: Error: boom"],
+    ]);
+    expect(Number.isNaN(Date.parse(store.logs()[0].timestamp))).toBe(false);
+    const second = start();
+    expect(calls).toBe(2);
+    settle?.resolve();
+    await second;
+    expect(errors.slice(2)).toEqual([""]);
+    expect(pending.begin()).toBe(true);
+    pending.finish();
   });
 
   it("applyDebugToggle saves only after setDebug resolves and routes errors", async () => {
