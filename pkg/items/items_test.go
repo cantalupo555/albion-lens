@@ -3,6 +3,7 @@ package items
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -302,11 +303,11 @@ func TestLoadFromFileErrors(t *testing.T) {
 			if err := db.LoadFromFile(good); err != nil {
 				t.Fatal(err)
 			}
-			if err := db.LoadFromFile(bad); err == nil {
-				t.Fatal("expected an error")
+			if err := db.LoadFromFile(bad); err == nil || !strings.Contains(err.Error(), bad) {
+				t.Fatalf("err = %v; want one that names %s", err, bad)
 			}
-			if db.ItemCount() != 5 {
-				t.Errorf("a failed load left %d items, want 5", db.ItemCount())
+			if got := db.GetItemName(1501); db.ItemCount() != 5 || got != "T5 Artefact 2h Knuckles Hell" {
+				t.Errorf("a failed load left %d items and item 1501 = %q", db.ItemCount(), got)
 			}
 		})
 	}

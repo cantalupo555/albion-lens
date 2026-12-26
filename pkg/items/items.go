@@ -79,8 +79,7 @@ func (d *ItemDatabase) LoadFromPath(basePath string) error {
 }
 
 // parseItemsJSON parses the item list. It needs the formatted file because the
-// other items.json groups items by category, which loses the order that gives
-// each item its number.
+// items.json at the root of the dump does not carry the Index of each item.
 func (d *ItemDatabase) parseItemsJSON(data []byte) error {
 	var list []struct {
 		Index      string
