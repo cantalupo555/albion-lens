@@ -175,6 +175,7 @@ Albion Lens also attempts to auto-detect ao-bin-dumps in common locations.
 - [Photon Engine](https://www.photonengine.com/) - The networking middleware used by Albion Online
 - [ao-bin-dumps](https://github.com/ao-data/ao-bin-dumps) - Data extracted from the client
 - [ao-loot-logger](https://github.com/matheussampaio/ao-loot-logger) - Primary inspiration for Photon parsing
+- [AlbionOnline-StatisticsAnalysis](https://github.com/Triky313/AlbionOnline-StatisticsAnalysis) - Reference for event codes, map types and server detection
 
 
 ## Disclaimer
