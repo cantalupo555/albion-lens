@@ -588,6 +588,7 @@ func withZones(t *testing.T) {
 		{Index: "3348", Name: "Battlebrae Grassland", Tier: "7", Area: "OUT", Type: "OPENPVP_BLACK_5"},
 		{Index: "0201", Name: "Sleetwater Basin", Tier: "5", Area: "ROY", Type: "OPENPVP_YELLOW"},
 		{Index: "0202", Name: "Chillhag", Tier: "3", Area: "ROY", Type: "SAFEAREA"},
+		{Index: "START", Name: "First Steps", Tier: "1", Area: "ROY", Type: "SAFEAREA"},
 		{Index: "HELL", Name: "The Hill", Type: "DUNGEON_HELL_2V2_NON_LETHAL"},
 		{Index: "NAMELESS"},
 	})
@@ -603,7 +604,8 @@ func TestClusterDisplay(t *testing.T) {
 		{"3348", "Battlebrae Grassland", "Battlebrae Grassland · T7 · Black"},
 		{"0201", "Sleetwater Basin", "Sleetwater Basin · T5 · Yellow"}, // the type wins over the tier
 		{"0202", "Chillhag", "Chillhag · T3 · Yellow"},
-		{"HELL", "The Hill", "The Hill"}, // nothing tells its risk
+		{"START", "First Steps", "First Steps · Blue"}, // tier 1 is not shown
+		{"HELL", "The Hill", "The Hill"},               // nothing tells its risk
 		{"NAMELESS", "NAMELESS", "NAMELESS"},
 		{"9999", "9999", "9999"},
 		{"", "", ""},
@@ -628,6 +630,12 @@ func TestZoneType_OpenPvPOverride(t *testing.T) {
 		{"ROY", "5", "", "Red"},                  // fallback heuristic (no recorded type)
 		{"ROY", "5", "SAFEAREA", "Red"},          // fallback heuristic (non-OPENPVP type)
 		{"ROY", "1", "", "Blue"},
+		{"ROY", "2", "SAFEAREA", "Yellow"},
+		{"ROY", "3", "SAFEAREA", "Yellow"},
+		{"ROY", "4", "SAFEAREA", "Yellow"},
+		{"ROY", "6", "SAFEAREA", "Red"},
+		{"ROY", "7", "SAFEAREA", "Red"},
+		{"ROY", "8", "SAFEAREA", "Red"},
 		{"OUT", "5", "", "Black"},
 		{"CTY", "7", "PLAYERCITY", ""},
 		{"", "6", "ARENA_CUSTOM", ""}, // the tier alone tells nothing
