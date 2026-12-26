@@ -12,7 +12,9 @@ import (
 
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 const (
@@ -207,6 +209,30 @@ func TestPlayHistoryStartNewWithoutTraffic(t *testing.T) {
 	r.expect(t, wantSession{"Americas", 20, 25, 10, true})
 }
 
+// A packet from before the manual start can be seen only after it.
+func TestPlayHistoryStartNewIgnoresOlderTraffic(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.clock = playStart.Add(5 * time.Minute)
+	r.StartNew()
+	r.in.traffic = playStart.Add(3 * time.Minute)
+	r.Update()
+	r.expect(t, wantSession{"Americas", 5, 5, 0, true})
+}
+
+func TestPlayHistoryIdleUpdateChangesNothing(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(10, 100)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	r.idle(11)
+	if len(r.dirty) != 0 {
+		t.Errorf("regions to save after an idle update = %v, want none", r.dirty)
+	}
+}
+
 func TestPlayHistorySaveAndLoad(t *testing.T) {
 	r := newPlayRig(t)
 	r.play(0, 0)
@@ -375,6 +401,22 @@ func TestPlayHistorySplitsBriefSessionWithGains(t *testing.T) {
 		wantSession{"Americas", 0, 0.5, 10, false})
 }
 
+func TestPlayHistoryBriefSessionLimit(t *testing.T) {
+	for played, sessions := range map[time.Duration]int{briefSession - time.Second: 1, briefSession: 2} {
+		r := newPlayRig(t)
+		r.play(0, 0)
+		r.play(played.Minutes(), 0)
+		r.in.region = europe
+		r.Update()
+		if got := r.Recent(10); len(got) != sessions {
+			t.Errorf("server change after %v = %+v, want %d session(s)", played, got, sessions)
+		}
+	}
+	if briefSession != time.Minute {
+		t.Errorf("briefSession = %v, want 1m", briefSession)
+	}
+}
+
 func TestPlayHistoryMovesLongSessionFromUnknownServer(t *testing.T) {
 	r := newPlayRig(t)
 	r.in.region = ""
@@ -484,6 +526,17 @@ func TestPlayHistoryRecentIsNewestFirstAcrossServers(t *testing.T) {
 	}
 }
 
+// A clock set back leaves finished sessions with a later start.
+func TestPlayHistoryRecentPutsActiveFirst(t *testing.T) {
+	r := newPlayRig(t)
+	later := playStart.Add(24 * time.Hour)
+	r.ended[europe] = []PlaySession{{StartedAt: later, EndedAt: later.Add(time.Minute)}}
+	r.play(0, 0)
+	if got := r.Recent(10); len(got) != 2 || !got[0].Active {
+		t.Errorf("sessions = %+v, want the active one first", got)
+	}
+}
+
 // Without a data directory the history stays in memory: an empty root would
 // otherwise resolve to the working directory.
 func TestPlayHistorySaveWithoutDataDirectory(t *testing.T) {
@@ -515,6 +568,75 @@ func TestManagerSamplePlay(t *testing.T) {
 	want := playSample{region: america, gains: handlers.StatValues{Fame: 7}, traffic: playStart}
 	if got := m.samplePlay(); got != want {
 		t.Errorf("sample = %+v, want %+v", got, want)
+	}
+}
+
+// A gain must never be sampled with a traffic time older than its packet, or
+// it could be filed under the session before a gap.
+func TestManagerSamplePlayReadsGainsBeforeTraffic(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := New(Options{BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")}})
+	_ = m.Service().Start() // creates the handler, then fails to capture
+	h := m.Service().Handler()
+	h.SetEventCallback(nil)
+
+	// Like the capture: packet n sets the time, then adds one fame.
+	const packets = 20000
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for n := int64(1); n <= packets; n++ {
+			m.Service().SetLastTrafficForTest(playStart.Add(time.Duration(n)))
+			h.OnEvent(0, photon.MapParams{
+				1:                     50_000_000_000 + n*10_000,
+				2:                     int64(10_000),
+				events.ParamEventCode: int16(events.EventUpdateFame),
+			})
+		}
+	})
+	for fame := int64(0); fame < packets; {
+		s := m.samplePlay()
+		fame = s.gains.Fame
+		if fame > 0 && s.traffic.Sub(playStart) < time.Duration(fame) {
+			t.Errorf("gain of packet %d sampled with the time of packet %d", fame, s.traffic.Sub(playStart))
+			break
+		}
+		if t.Context().Err() != nil {
+			break
+		}
+	}
+	wg.Wait()
+}
+
+func TestManagerWarnsWhenOnlyTheHistoryFails(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var notes []string
+	m := New(Options{
+		SaveInterval:   24 * time.Hour,
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+		Notify:         func(level, message string) { notes = append(notes, level+": "+message) },
+	})
+	m.startService = func() error {
+		_ = m.Service().Start()
+		return nil
+	}
+	m.history.sample = func() playSample {
+		return playSample{region: america, gains: gainsOf(1), traffic: playStart}
+	}
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(m.history.path(america), 0o755); err != nil { // blocks the file
+		t.Fatal(err)
+	}
+	m.history.StartNew()
+	m.history.mu.Lock()
+	m.history.base = handlers.StatValues{} // gives the session something to save
+	m.history.mu.Unlock()
+	m.Stop()
+	if !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.HasPrefix(n, "warning: ") && strings.Contains(n, "final save failed")
+	}) {
+		t.Errorf("notes = %v, want the failed final save", notes)
 	}
 }
 

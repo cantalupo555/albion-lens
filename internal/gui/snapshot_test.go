@@ -1009,3 +1009,9 @@ func TestToPlaySessionDTOs(t *testing.T) {
 		t.Errorf("DTOs = %+v, want %+v", got, want)
 	}
 }
+
+func TestToPlaySessionDTOsIsNeverNil(t *testing.T) {
+	if got := toPlaySessionDTOs(nil); got == nil || len(got) != 0 {
+		t.Errorf("DTOs of nil = %#v, want an empty non-nil slice", got)
+	}
+}
