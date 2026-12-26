@@ -28,6 +28,9 @@ release nightly
 release v0.3.0
 release v0.4.0-beta.1
 git tag v0.4.0 # the pre-release commit published unchanged
+release v0.5.0-alpha.1
+release v0.5.0-beta.1
+release v0.5.0
 
 expect v0.1.0 ""
 expect v0.2.0 v0.1.0
@@ -35,6 +38,8 @@ expect v0.3.0-rc.1 v0.2.0
 expect v0.3.0-rc.2 v0.2.0
 expect v0.3.0 v0.2.0
 expect v0.4.0 v0.3.0
+expect v0.5.0-beta.1 v0.4.0
+expect v0.5.0 v0.4.0
 
 refuse() { # <exit status> <stderr> [argument...]
   want="$1" message="$2" rc=0
