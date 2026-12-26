@@ -53,6 +53,7 @@ const (
   </cluster>
   <cluster id="9999" file="9999_WRL_MN_AUTO_T6_KPR_ROY.cluster.xml" displayname="New Peak" type="OPENPVP_RED" />
   <cluster id="9998" file="9998_WRL_FR_AUTO_T5_KPR_OUT_Q1.cluster.xml" displayname="New Forest" type="OPENPVP_BLACK_1" />
+  <cluster id="9997" file="9997_WRL_FR_AUTO_T5_KPR_ROY.cluster.xml" displayname="Calm Forest" type="OPENPVP_YELLOW" />
   <cluster id="TNL-001" file="TNL-001_RDS_RO_AUTO_T4_AVA_AVA.cluster.xml" displayname="Renamed Road" type="TUNNEL" />
   <cluster id="NEW-MIST" file="NEW-MIST_WRL_MI_GREEN_T6_UND_MIS.cluster.xml" displayname="New Mist" type="MISTS" />
   <cluster id="NEW-EXP" file="NEW-EXP_EXP_FR_GREEN_T6_KPR.cluster.xml" displayname="New Expedition" type="EXPEDITION" />
@@ -86,6 +87,7 @@ func Isolate(t testing.TB) {
 	for _, name := range []string{"HOME", "USERPROFILE", "XDG_DATA_HOME", "XDG_CACHE_HOME", "LocalAppData"} {
 		t.Setenv(name, home)
 	}
+	t.Setenv("SUDO_USER", "") // whose home is searched too
 }
 
 func encrypt(t testing.TB, content string) []byte {

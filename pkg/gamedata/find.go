@@ -14,7 +14,7 @@ import (
 const maxDepth = 8
 
 // maxFolders stops the search when someone picks a folder such as the disk root.
-const maxFolders = 20_000
+var maxFolders = 20_000 // lower in tests
 
 // Find returns the folder with the game's data files at or below folder. The
 // layout differs between systems and launchers, so it searches instead of

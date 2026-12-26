@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -75,7 +76,7 @@ var (
 		}
 		return filepath.Join(dir, "albion-lens", "game-data.json"), nil
 	}
-	choiceFile = func() (string, error) { return storage.DataFile("game-folder.txt") }
+	choiceFile = func() (string, error) { return storage.DataFile("game-folder.json") }
 )
 
 // LoadInstalled loads the data of the installed game: the folder the user chose,
@@ -87,7 +88,14 @@ func LoadInstalled() (*Data, string, error) {
 		folders = append([]string{chosen}, folders...)
 	}
 	var firstErr error
+	tried := map[string]bool{}
 	for _, folder := range folders {
+		// Several places may point to the same folder, and searching it is slow.
+		key := folderKey(folder)
+		if tried[key] {
+			continue
+		}
+		tried[key] = true
 		found, ok := Find(folder)
 		if !ok {
 			continue
@@ -129,7 +137,7 @@ func Choose(folder string) (*Data, string, error) {
 	}
 	path, err := choiceFile()
 	if err == nil {
-		err = os.WriteFile(path, []byte(folder+"\n"), 0o644)
+		err = storage.Save(path, folder)
 	}
 	if err != nil {
 		return data, found, fmt.Errorf("the folder is in use but could not be remembered: %w", err)
@@ -142,11 +150,17 @@ func chosenFolder() string {
 	if err != nil {
 		return ""
 	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return ""
+	folder, _ := storage.Load[string](path) // the game may still be in a usual place
+	return folder
+}
+
+// folderKey is the same for two spellings of a folder.
+func folderKey(folder string) string {
+	folder = filepath.Clean(folder)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(folder)
 	}
-	return strings.TrimSpace(string(content))
+	return folder
 }
 
 // Load returns the data in a folder that Find returned. Reading the game's files

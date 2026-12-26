@@ -25,6 +25,10 @@ func defaultFolders() []string {
 		}
 	}
 	folders = append(folders, installedFolders()...)
+	// The game's own installer suggests the user's folder.
+	if local := os.Getenv("LocalAppData"); local != "" {
+		folders = append(folders, filepath.Join(local, "AlbionOnline"))
+	}
 	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles"), os.Getenv("SystemDrive") + `\`} {
 		if base != "" && base != `\` {
 			folders = append(folders, filepath.Join(base, "AlbionOnline"), filepath.Join(base, "Albion Online"))
@@ -51,15 +55,33 @@ func installedFolders() []string {
 					continue
 				}
 				title, _, _ := key.GetStringValue("DisplayName")
-				folder, _, _ := key.GetStringValue("InstallLocation")
+				location, _, _ := key.GetStringValue("InstallLocation")
+				uninstaller, _, _ := key.GetStringValue("UninstallString")
 				key.Close()
+				folder := programFolder(location, uninstaller)
 				if folder != "" && strings.HasPrefix(strings.ToLower(strings.ReplaceAll(title, " ", "")), "albiononline") {
-					folders = append(folders, strings.Trim(folder, `"`))
+					folders = append(folders, folder)
 				}
 			}
 		}
 	}
 	return folders
+}
+
+// programFolder returns where a program is. The game's installer does not tell its
+// location, but its uninstaller is in the same folder.
+func programFolder(location, uninstaller string) string {
+	if location = strings.Trim(location, `"`); location != "" {
+		return location
+	}
+	// "C:\path\uninstall.exe" /options
+	if quoted, ok := strings.CutPrefix(uninstaller, `"`); ok {
+		uninstaller, _, _ = strings.Cut(quoted, `"`)
+	}
+	if !filepath.IsAbs(uninstaller) {
+		return ""
+	}
+	return filepath.Dir(uninstaller)
 }
 
 func readString(root registry.Key, path, name string) string {

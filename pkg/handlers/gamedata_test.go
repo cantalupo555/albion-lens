@@ -32,6 +32,7 @@ func TestLoadGameDataZones(t *testing.T) {
 		"3005":    "Caerleon", // our own name wins
 		"9999":    "New Peak · T6 · Red",
 		"9998":    "New Forest · T5 · Black",
+		"9997":    "Calm Forest · T5 · Yellow", // the type wins over the tier
 		road:      "Renamed Road",
 		"NEW-EXP": "New Expedition", // its tier tells nothing about risk
 		"4213":    clusterDataDisplay("4213"),

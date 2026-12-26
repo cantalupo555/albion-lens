@@ -3,8 +3,10 @@ package gamedata
 import (
 	"errors"
 	"os"
+	"os/user"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -65,6 +67,7 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{"3005", "Caerleon Market", "7", "CTY", "PLAYERCITY"},
 			{"9999", "New Peak", "6", "ROY", "OPENPVP_RED"},
 			{"9998", "New Forest", "5", "OUT", "OPENPVP_BLACK_1"},
+			{"9997", "Calm Forest", "5", "ROY", "OPENPVP_YELLOW"},
 			{"TNL-001", "Renamed Road", "", "", "TUNNEL"},
 			{"NEW-MIST", "New Mist", "", "", "MISTS"},
 			{"NEW-EXP", "New Expedition", "", "", "EXPEDITION"},
@@ -99,6 +102,18 @@ func TestLoadReusesTheCacheUntilTheGameChanges(t *testing.T) {
 		t.Errorf("the cache was not used: %v", err)
 	}
 
+	if err := os.WriteFile(path, make([]byte, info.Size()+8), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(folder); err == nil {
+		t.Error("a file with another size was not read again")
+	}
+	if err := os.WriteFile(path, make([]byte, info.Size()), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	later := info.ModTime().Add(time.Minute)
 	if err := os.Chtimes(path, later, later); err != nil {
 		t.Fatal(err)
@@ -241,6 +256,17 @@ func TestFind(t *testing.T) {
 		})
 	}
 
+	deepest := realPath(t, t.TempDir())
+	want := filepath.Join(deepest, "1", "2", "3", "4", "5", "6", "7", "GameData")
+	gametest.Write(t, want, nil)
+	// A branch as deep, seen first, must not end the search.
+	if err := os.MkdirAll(filepath.Join(deepest, "0", "2", "3", "4", "5", "6", "7", "8", "9"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Find(deepest); !ok || got != want {
+		t.Errorf("at the depth limit: %q, %v", got, ok)
+	}
+
 	empty := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(empty, "GameData"), 0o755); err != nil {
 		t.Fatal(err)
@@ -334,5 +360,105 @@ func TestFindFollowsALink(t *testing.T) {
 	}
 	if got, ok := Find(link); !ok || !hasData(got) {
 		t.Errorf("got %q, %v", got, ok)
+	}
+}
+
+func TestFindGivesUpOnHugeFolders(t *testing.T) {
+	original := maxFolders
+	maxFolders = 3
+	t.Cleanup(func() { maxFolders = original })
+	root := t.TempDir()
+	gametest.Write(t, filepath.Join(root, "1", "GameData"), nil)
+	if _, ok := Find(root); !ok {
+		t.Error("not found within the limit")
+	}
+	gametest.Write(t, filepath.Join(root, "0", "a", "b"), nil)
+	if got, ok := Find(root); ok {
+		t.Errorf("found %q after the limit", got)
+	}
+}
+
+// The real list, in the place each system uses. On Windows it is where the game's
+// installer put it on 2026-12-26.
+func TestLoadInstalledFindsTheUsualFolder(t *testing.T) {
+	places := map[string]string{
+		"linux":   ".local/share/Steam/steamapps/common/Albion Online",
+		"darwin":  "Library/Application Support/Steam/steamapps/common/Albion Online",
+		"windows": "AlbionOnline",
+	}
+	place, ok := places[runtime.GOOS]
+	if !ok {
+		t.Skip("the game does not run here")
+	}
+	gametest.Isolate(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(home, filepath.FromSlash(place))
+	if !slices.Contains(defaultFolders(), folder) {
+		t.Errorf("%q is not in %q", folder, defaultFolders())
+	}
+}
+
+func TestFolderKey(t *testing.T) {
+	gametest.Isolate(t)
+	folder := t.TempDir()
+	other := folder + string(filepath.Separator)
+	if folderKey(folder) != folderKey(other) {
+		t.Errorf("%q and %q are not the same", folder, other)
+	}
+	if same := folderKey("Games") == folderKey("games"); same != (runtime.GOOS == "windows") {
+		t.Errorf("case is ignored = %v", same)
+	}
+}
+
+func TestHomesIncludeWhoRanSudo(t *testing.T) {
+	person, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	gametest.Isolate(t)
+	if slices.Contains(homes(), person.HomeDir) {
+		t.Fatal("the home is not isolated")
+	}
+	t.Setenv("SUDO_USER", person.Username)
+	if got := homes(); !slices.Contains(got, person.HomeDir) {
+		t.Errorf("homes = %q, want %q in it", got, person.HomeDir)
+	}
+}
+
+func TestChooseReportsWhatCannotBeRemembered(t *testing.T) {
+	gametest.Isolate(t)
+	game := t.TempDir()
+	want := install(t, game)
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	original := choiceFile
+	t.Cleanup(func() { choiceFile = original })
+	for name, fake := range map[string]func() (string, error){
+		"no folder":  func() (string, error) { return "", errors.New("no folder") },
+		"unwritable": func() (string, error) { return filepath.Join(file, "choice.json"), nil },
+	} {
+		choiceFile = fake
+		if data, folder, err := Choose(game); err == nil || data == nil || folder != want {
+			t.Errorf("%s: got %q, %v; want the data and an error", name, folder, err)
+		}
+	}
+}
+
+func TestLoadWorksWithoutACache(t *testing.T) {
+	gametest.Isolate(t)
+	t.Chdir(t.TempDir())
+	original := cacheFile
+	t.Cleanup(func() { cacheFile = original })
+	cacheFile = func() (string, error) { return "", errors.New("no cache folder") }
+	if data, err := Load(install(t, t.TempDir())); err != nil || len(data.Items) != 11 {
+		t.Errorf("got %+v, %v", data, err)
+	}
+	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+		t.Errorf("left %v, %v", files, err)
 	}
 }
