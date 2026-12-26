@@ -223,12 +223,23 @@ func TestMigrateLegacyDataLeavesPlaySessions(t *testing.T) {
 			if err := os.WriteFile(src, []byte("[]"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+			later, _ := DataFileFor("", "session-stats.json") // read after it
+			if err := os.WriteFile(later, []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			if err := MigrateLegacyData("UserData-ASIA"); err != nil {
 				t.Fatal(err)
 			}
 			dst, _ := DataFileFor("UserData-ASIA", name)
 			if _, err := os.Stat(dst); !os.IsNotExist(err) {
 				t.Errorf("play sessions were copied (%v), want them left in the root", err)
+			}
+			if _, err := os.Stat(src); err != nil {
+				t.Errorf("play sessions left the root: %v", err)
+			}
+			copied, _ := DataFileFor("UserData-ASIA", "session-stats.json")
+			if _, err := os.Stat(copied); err != nil {
+				t.Errorf("the next file was not copied: %v", err)
 			}
 		})
 	}

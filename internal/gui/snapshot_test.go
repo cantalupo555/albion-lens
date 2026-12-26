@@ -227,6 +227,9 @@ func TestBuildSnapshotNilGuards(t *testing.T) {
 			if snap.RecentRuns == nil {
 				t.Error("RecentRuns = nil, want empty non-nil slice")
 			}
+			if snap.PlaySessions == nil {
+				t.Error("PlaySessions = nil, want empty non-nil slice")
+			}
 			if snap.Logs == nil {
 				t.Error("Logs = nil, want empty non-nil slice")
 			}
