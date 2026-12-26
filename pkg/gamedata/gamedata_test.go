@@ -157,11 +157,11 @@ func TestLoadLeavesTheGameUntouched(t *testing.T) {
 	gametest.Isolate(t)
 	root := t.TempDir()
 	list := func() (files []string) {
-		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		_ = filepath.WalkDir(root, func(path string, _ os.DirEntry, err error) error {
 			if err != nil {
 				t.Fatal(err)
 			}
-			info, err := entry.Info()
+			info, err := os.Stat(path) // the entry may have an outdated time on Windows
 			if err != nil {
 				t.Fatal(err)
 			}
