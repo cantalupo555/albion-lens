@@ -109,7 +109,9 @@ func useGameZones(zones []gamedata.Zone) {
 	for _, zone := range zones {
 		entry := clusterData[zone.Index]
 		entry.Index = zone.Index
-		if _, ok := clusterOverrides[zone.Index]; !ok && zone.Name != "" {
+		if name, ok := clusterOverrides[zone.Index]; ok {
+			entry.Name = name // the zone may be missing from the embedded ones
+		} else if zone.Name != "" {
 			entry.Name = zone.Name
 		}
 		if zone.Type != "" {
