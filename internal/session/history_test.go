@@ -333,6 +333,22 @@ func TestPlayHistoryLoadsOtherServersWhenOneIsCorrupt(t *testing.T) {
 	}
 }
 
+func TestPlayHistoryLoadCapsSessions(t *testing.T) {
+	r := newPlayRig(t)
+	stored := make([]PlaySession, maxPlaySessions+1)
+	for i := range stored {
+		at := playStart.Add(time.Duration(i) * time.Hour)
+		stored[i] = PlaySession{StartedAt: at, EndedAt: at.Add(time.Minute)}
+	}
+	if err := storage.Save(r.path(""), stored); err != nil {
+		t.Fatal(err)
+	}
+	got := reload(t)
+	if len(got) != maxPlaySessions || !got[len(got)-1].StartedAt.Equal(stored[1].StartedAt) {
+		t.Errorf("loaded %d sessions, want the newest %d", len(got), maxPlaySessions)
+	}
+}
+
 func TestManagerRecordsPlaySession(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	m := New(Options{BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")}})

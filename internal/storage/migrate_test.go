@@ -223,9 +223,14 @@ func TestMigrateLegacyDataLeavesPlaySessions(t *testing.T) {
 			if err := os.WriteFile(src, []byte("[]"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			later, _ := DataFileFor("", "session-stats.json") // read after it
-			if err := os.WriteFile(later, []byte("{}"), 0o644); err != nil {
-				t.Fatal(err)
+			// The first is read after the play sessions; the second shows that an
+			// uppercase extension alone does not leave a file behind.
+			others := []string{"session-stats.json", "Settings.JSON"}
+			for _, other := range others {
+				path, _ := DataFileFor("", other)
+				if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := MigrateLegacyData("UserData-ASIA"); err != nil {
 				t.Fatal(err)
@@ -237,9 +242,11 @@ func TestMigrateLegacyDataLeavesPlaySessions(t *testing.T) {
 			if _, err := os.Stat(src); err != nil {
 				t.Errorf("play sessions left the root: %v", err)
 			}
-			copied, _ := DataFileFor("UserData-ASIA", "session-stats.json")
-			if _, err := os.Stat(copied); err != nil {
-				t.Errorf("the next file was not copied: %v", err)
+			for _, other := range others {
+				copied, _ := DataFileFor("UserData-ASIA", other)
+				if _, err := os.Stat(copied); err != nil {
+					t.Errorf("%s was not copied: %v", other, err)
+				}
 			}
 		})
 	}
