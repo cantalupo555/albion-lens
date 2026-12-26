@@ -3,13 +3,13 @@
 [![Release Status](https://github.com/cantalupo555/albion-lens/actions/workflows/release.yml/badge.svg)](https://github.com/cantalupo555/albion-lens/actions/workflows/release.yml)
 [![Latest Release](https://img.shields.io/github/v/release/cantalupo555/albion-lens)](https://github.com/cantalupo555/albion-lens/releases)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/cantalupo555/albion-lens)](https://github.com/cantalupo555/albion-lens/blob/master/go.mod)
-[![Go Report Card](https://goreportcard.com/badge/github.com/cantalupo555/albion-lens)](https://goreportcard.com/report/github.com/cantalupo555/albion-lens)
-[![Downloads](https://img.shields.io/github/downloads/cantalupo555/albion-lens/total)](https://github.com/cantalupo555/albion-lens/releases)
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 Tracks your fame, silver and loot in Albion Online while you play, by reading the game's network traffic. It works on Windows, macOS and Linux, as a desktop app or in the terminal.
 
 ## Download
+
+[![Downloads](https://img.shields.io/github/downloads/cantalupo555/albion-lens/total?style=for-the-badge&label=downloads&color=brightgreen)](https://github.com/cantalupo555/albion-lens/releases)
 
 Every file has both the desktop app and the terminal version.
 
