@@ -48,7 +48,10 @@ before="$(folders)"
 pkgutil --expand "$1" "$tmp/expanded"
 grep -q "hostArchitectures=\"$(uname -m)\"" "$tmp/expanded/Distribution" || fail "the package is not limited to $(uname -m)"
 grep -q '<os-version min="11.0"/>' "$tmp/expanded/Distribution" || fail "the package is not limited to macOS 11"
-echo "ok (only for this architecture and macOS 11 or later)"
+for domain in anywhere:false currentUserHome:false localSystem:true; do
+  [ "$(xmllint --xpath "string(//domains/@enable_${domain%:*})" "$tmp/expanded/Distribution")" = "${domain#*:}" ] || fail "the package can be installed outside the system disk"
+done
+echo "ok (only for this architecture, macOS 11 or later and the system disk)"
 [ "$(xmllint --xpath 'count(//relocate/bundle)' "$tmp/expanded/component.pkg/PackageInfo")" = 0 ] || fail "macOS could update a copy of the app found elsewhere"
 echo "ok (always installed in /Applications)"
 
@@ -99,15 +102,25 @@ sudo dseditgroup -o edit -d "$person" -t user access_bpf
 pkgutil --expand "$4" "$tmp/newer"
 postinstall="$(find "$tmp/newer" -name postinstall)"
 
+# The scripts run as root, so they must not take commands from the caller's PATH.
+mkdir "$tmp/poison"
+for command in stat id uname dirname dseditgroup sudo mkdir tee chown chmod rm launchctl pkgutil; do
+  printf '#!/bin/sh\necho "$0" >> "%s"\nexit 1\n' "$tmp/poisoned" >"$tmp/poison/$command"
+done
+chmod +x "$tmp"/poison/*
+check_path() { [ ! -e "$tmp/poisoned" ] || fail "$1: used commands from the caller's PATH: $(xargs <"$tmp/poisoned")"; }
+
 # With sudo, the account that ran it counts, not the one using the screen.
-sudo env SUDO_USER=nobody "$postinstall"
+sudo env PATH="$tmp/poison:$PATH" SUDO_USER=nobody "$postinstall"
+check_path postinstall
 dseditgroup -o checkmember -m nobody access_bpf || fail "sudo: the account did not get the permission"
 ! dseditgroup -o checkmember -m "$person" access_bpf || fail "sudo: $person got the permission instead"
 sudo dseditgroup -o edit -d nobody -t user access_bpf
 echo "ok (installed by another account)"
 
 # From Finder there is no SUDO_USER, so the person using the screen counts.
-sudo env -u SUDO_USER "$postinstall"
+sudo env -u SUDO_USER PATH="$tmp/poison:$PATH" "$postinstall"
+check_path postinstall
 dseditgroup -o checkmember -m "$person" access_bpf || fail "Finder: $person did not get the permission"
 echo "ok (opened from Finder)"
 
@@ -124,7 +137,8 @@ echo "ok (uninstall asks for sudo)"
 
 cp "$support/uninstall.sh" "$tmp/"
 sudo rm "$support/install-access-bpf.sh"
-sudo "$support/uninstall.sh"
+sudo env PATH="$tmp/poison:$PATH" "$support/uninstall.sh"
+check_path uninstall
 check_removed uninstall
 sudo "$tmp/uninstall.sh" || fail "uninstall: it failed with nothing left to remove"
 check_removed "second uninstall"
