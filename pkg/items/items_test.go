@@ -317,3 +317,13 @@ func TestLoadGameWhileReading(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestLoadGameWithoutItemsForgetsTheOldOnes(t *testing.T) {
+	resetDatabase()
+	db := GetDatabase()
+	db.LoadGame([]gamedata.Item{{Index: 3, UniqueName: "T4_BAG", Name: "Adept's Bag"}})
+	db.LoadGame(nil)
+	if !db.IsLoaded() || db.ItemCount() != 0 {
+		t.Errorf("loaded = %v with %d items, want an empty list in use", db.IsLoaded(), db.ItemCount())
+	}
+}

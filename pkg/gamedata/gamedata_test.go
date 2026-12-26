@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -378,17 +379,30 @@ func TestFindGivesUpOnHugeFolders(t *testing.T) {
 	}
 }
 
-// The real list, in the place each system uses. On Windows it is where the game's
-// installer put it on 2026-12-26; on macOS, where the code of launcher 1.0.34.624
-// downloads it.
-func TestLoadInstalledFindsTheUsualFolder(t *testing.T) {
-	places := map[string]string{
-		"linux":   ".local/share/Steam/steamapps/common/Albion Online",
-		"darwin":  "Library/Application Support/Sandbox Interactive GmbH/Albion Online Launcher/game",
-		"windows": "AlbionOnline",
-	}
-	place, ok := places[runtime.GOOS]
-	if !ok {
+// The real list. The folders of the game's own installers were read from them on
+// 2026-12-26 (Windows installed; Linux and macOS from their code), and Steam uses
+// the same folder name on every system.
+func TestDefaultFolders(t *testing.T) {
+	const steamGame = "steamapps/common/Albion Online"
+	places := map[string][]string{
+		"linux": {
+			".local/share/Steam/" + steamGame,
+			".steam/steam/" + steamGame,
+			"snap/steam/common/.local/share/Steam/" + steamGame,
+			".var/app/com.valvesoftware.Steam/.local/share/Steam/" + steamGame,
+			"albiononline",
+			"/opt/albiononline",
+			"/usr/local/games/albiononline",
+		},
+		"darwin": {
+			"Library/Application Support/Sandbox Interactive GmbH/Albion Online Launcher/game",
+			"Library/Application Support/Steam/" + steamGame,
+			"/Applications/Albion-Online.app",
+			"Applications/Albion-Online.app",
+		},
+		"windows": {"AlbionOnline", "Programs/AlbionOnline"},
+	}[runtime.GOOS]
+	if places == nil {
 		t.Skip("the game does not run here")
 	}
 	gametest.Isolate(t)
@@ -396,9 +410,26 @@ func TestLoadInstalledFindsTheUsualFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	folder := filepath.Join(home, filepath.FromSlash(place))
-	if !slices.Contains(defaultFolders(), folder) {
-		t.Errorf("%q is not in %q", folder, defaultFolders())
+	t.Setenv("ProgramFiles", filepath.Join(home, "Programs"))
+	folders := defaultFolders()
+	for _, place := range places {
+		folder := filepath.FromSlash(place)
+		if !strings.HasPrefix(place, "/") {
+			folder = filepath.Join(home, folder)
+		}
+		if !slices.Contains(folders, folder) {
+			t.Errorf("%q is not in %q", folder, folders)
+		}
+	}
+}
+
+func TestFindSkipsAFolderNamedLikeTheItems(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "GameData", itemsFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Find(root); ok {
+		t.Errorf("found %q", got)
 	}
 }
 
