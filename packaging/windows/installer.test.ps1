@@ -118,7 +118,7 @@ function Assert-Npcap($step, $found) {
   Assert (($list.Output -notlike "*couldn't load wpcap.dll*") -eq $found) "${step}: want the library loaded: $found"
   Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
   $want = if ($found) { 'Npcap: found' } else { 'Npcap: missing' }
-  Assert (@(Select-String $log -SimpleMatch $want).Count -eq 1) "${step}: the installer did not log '$want'"
+  Assert (@(Select-String -Path $log -Pattern $want -SimpleMatch).Count -eq 1) "${step}: the installer did not log '$want'"
 }
 Assert-Npcap 'without Npcap' $false
 New-Item -ItemType Directory "$system\Npcap" | Out-Null
