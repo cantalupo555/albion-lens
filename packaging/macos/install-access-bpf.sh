@@ -105,8 +105,6 @@ sudo tee "$daemon" >/dev/null <<EOF
 		<key>SuccessfulExit</key>
 		<false/>
 	</dict>
-	<key>ThrottleInterval</key>
-	<integer>60</integer>
 </dict>
 </plist>
 EOF

@@ -242,7 +242,6 @@ want = {
     "ProgramArguments": ["/bin/sh", sys.argv[2]],
     "RunAtLoad": True,
     "KeepAlive": {"SuccessfulExit": False},
-    "ThrottleInterval": 60,
 }
 if got != want:
     sys.exit(f"FAIL service: daemon is {got}")

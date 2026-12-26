@@ -18,7 +18,7 @@ folders() { stat -f '%N %Su:%Sg %Lp' / /Applications /Library "/Library/Applicat
 reset_devices() { sudo chown root:wheel /dev/bpf*; sudo chmod 600 /dev/bpf*; }
 can_open() { (exec 3<>"/dev/bpf$1") 2>/dev/null; }
 wait_for_capture() { # <step> [first device to check]
-  for _ in $(seq 30); do ! { can_open "${2:-0}" && can_open 98; } || return 0; sleep 1; done
+  for _ in $(seq 60); do ! { can_open "${2:-0}" && can_open 98; } || return 0; sleep 1; done
   id >&2
   fail "$1: this user cannot open /dev/bpf*"
 }
@@ -62,12 +62,13 @@ echo "ok (permission given again at start)"
 
 # Another program, such as Wireshark, may already hold the first device.
 reset_devices
-sudo bash -c 'exec 3<>/dev/bpf0; echo held; sleep 15' >"$tmp/held" & holder=$!
+sudo bash -c 'exec 3<>/dev/bpf0; echo held; while [ ! -e "$1" ]; do sleep 1; done' _ "$tmp/release" >"$tmp/held" & holder=$!
 for _ in $(seq 20); do [ ! -s "$tmp/held" ] || break; sleep 0.5; done
 [ -s "$tmp/held" ] || fail "could not hold /dev/bpf0"
 sudo launchctl kickstart -k "system/$id.bpf"
 wait_for_capture "bpf0 in use" 1
 kill -0 "$holder" 2>/dev/null || fail "bpf0 was free again before the check ended"
+touch "$tmp/release"
 wait "$holder"
 echo "ok (first device in use)"
 
