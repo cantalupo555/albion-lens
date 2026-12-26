@@ -39,15 +39,11 @@ var openRawSocket = newRawSocket
 
 type windowsRawSocket windows.Handle
 
-// startWinsock must run before the first socket: package net does it only for
-// its own.
-var startWinsock = sync.OnceValue(func() error {
-	var data windows.WSAData
-	return windows.WSAStartup(0x202, &data)
-})
-
 func newRawSocket(ip net.IP) (rawSocket, error) {
-	if err := startWinsock(); err != nil {
+	// Package net starts Winsock only for its own sockets. Starting it again is
+	// harmless, and a failure is not remembered.
+	var data windows.WSAData
+	if err := windows.WSAStartup(0x202, &data); err != nil {
 		return nil, fmt.Errorf("start Winsock: %w", err)
 	}
 	fd, err := windows.Socket(windows.AF_INET, windows.SOCK_RAW, windows.IPPROTO_IP)
@@ -132,7 +128,7 @@ func (s *rawSource) ReadPacketData() ([]byte, gopacket.CaptureInfo, error) {
 			return nil, gopacket.CaptureInfo{}, errCaptureClosed
 		}
 		n, err := s.socket.Recv(s.buf)
-		if errors.Is(err, windows.WSAETIMEDOUT) {
+		if isTransientRawErr(err) {
 			break
 		}
 		if err != nil {
@@ -146,6 +142,12 @@ func (s *rawSource) ReadPacketData() ([]byte, gopacket.CaptureInfo, error) {
 		return data, gopacket.CaptureInfo{Timestamp: time.Now(), CaptureLength: n, Length: n}, nil
 	}
 	return nil, gopacket.CaptureInfo{}, errReadTimeout
+}
+
+// isTransientRawErr reports whether the next read may work: nothing arrived in
+// time, the read was interrupted or the buffers of Windows were full.
+func isTransientRawErr(err error) bool {
+	return errors.Is(err, windows.WSAETIMEDOUT) || errors.Is(err, windows.WSAEINTR) || errors.Is(err, windows.WSAENOBUFS)
 }
 
 // isUDPOnPorts reports whether packet, which starts at the IP header, is IPv4

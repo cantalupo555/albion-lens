@@ -101,8 +101,11 @@ func TestRawSource_Read(t *testing.T) {
 	if string(got) != string(first) {
 		t.Error("the second read changed the packet of the first")
 	}
-	if _, _, err := s.ReadPacketData(); !errors.Is(err, errReadTimeout) {
-		t.Errorf("idle read: err = %v, want errReadTimeout", err)
+	for _, transient := range []error{windows.WSAETIMEDOUT, windows.WSAEINTR, windows.WSAENOBUFS} {
+		socket.err = transient
+		if _, _, err := s.ReadPacketData(); !errors.Is(err, errReadTimeout) {
+			t.Errorf("%v: err = %v, want errReadTimeout", transient, err)
+		}
 	}
 	socket.err = windows.WSAENETDOWN
 	if _, _, err := s.ReadPacketData(); !errors.Is(err, windows.WSAENETDOWN) {
@@ -197,6 +200,11 @@ func TestOpenRawDevice(t *testing.T) {
 	if _, err := openRawDevice(&net.Interface{Name: "Ethernet"}, "tcp port 80"); err == nil || !strings.Contains(err.Error(), "bpf filter") {
 		t.Errorf("unsupported filter: err = %v, want a filter error", err)
 	}
+	interfaceAddrs = func(net.Interface) ([]net.Addr, error) { return nil, errors.New("no addresses") }
+	if _, err := openRawDevice(&net.Interface{Name: "Ethernet"}, BPFFilter); err == nil || !strings.Contains(err.Error(), "no addresses") {
+		t.Errorf("addresses failed: err = %v, want that error", err)
+	}
+	stubInterfaces(t, nil, map[string][]string{"Ethernet": {"192.168.1.5"}})
 	stubRawSockets(t, nil, windows.WSAEACCES)
 	if _, err := openRawDevice(&net.Interface{Name: "Ethernet"}, BPFFilter); !errors.Is(err, windows.WSAEACCES) {
 		t.Errorf("without administrator rights: err = %v, want the error of the socket", err)
@@ -252,6 +260,10 @@ func TestEnumerateDevices_WithoutNpcap(t *testing.T) {
 		if got := strings.Join(selectDevices(devices), " "); got != "Ethernet Wi-Fi" {
 			t.Errorf("%s: devices = %q, want the interfaces that are up", name, got)
 		}
+	}
+	interfaceAddrs = func(net.Interface) ([]net.Addr, error) { return nil, errors.New("no addresses") }
+	if _, err := enumerateDevices(); err == nil || !strings.Contains(err.Error(), "no addresses") {
+		t.Errorf("err = %v, want the error of the addresses", err)
 	}
 	netInterfacesList = func() ([]net.Interface, error) { return nil, errors.New("no list") }
 	if _, err := enumerateDevices(); err == nil || err.Error() != "no list" {
