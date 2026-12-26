@@ -11,11 +11,12 @@ func defaultFolders() []string {
 	}
 	for _, home := range homes() {
 		support := filepath.Join(home, "Library", "Application Support")
+		// The app in /Applications is only the launcher, which downloads the game here.
+		folders = append(folders, filepath.Join(support, "Sandbox Interactive GmbH", "Albion Online Launcher", "game"))
 		folders = append(folders, steamGames(filepath.Join(support, "Steam"))...)
 		for _, name := range names {
 			folders = append(folders, filepath.Join(home, "Applications", name))
 		}
-		folders = append(folders, filepath.Join(support, "Albion Online"), filepath.Join(support, "albiononline"))
 	}
 	return folders
 }

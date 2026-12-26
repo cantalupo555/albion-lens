@@ -379,11 +379,12 @@ func TestFindGivesUpOnHugeFolders(t *testing.T) {
 }
 
 // The real list, in the place each system uses. On Windows it is where the game's
-// installer put it on 2026-12-26.
+// installer put it on 2026-12-26; on macOS, where the code of launcher 1.0.34.624
+// downloads it.
 func TestLoadInstalledFindsTheUsualFolder(t *testing.T) {
 	places := map[string]string{
 		"linux":   ".local/share/Steam/steamapps/common/Albion Online",
-		"darwin":  "Library/Application Support/Steam/steamapps/common/Albion Online",
+		"darwin":  "Library/Application Support/Sandbox Interactive GmbH/Albion Online Launcher/game",
 		"windows": "AlbionOnline",
 	}
 	place, ok := places[runtime.GOOS]
