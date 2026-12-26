@@ -358,8 +358,12 @@ func (m *Manager) PlaySessions(limit int) []PlaySessionInfo {
 }
 
 // StartPlaySession ends the current play session and starts a new one now,
-// whether or not the game is sending traffic.
+// whether or not the game is sending traffic. It is serialized with Start and
+// Stop, so the final save of Stop never misses the new session.
 func (m *Manager) StartPlaySession() error {
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+
 	m.mu.RLock()
 	running := m.running
 	m.mu.RUnlock()

@@ -1,11 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaySessionDTO } from "./api";
 
+type HandlerDeps = Parameters<typeof import("./store").createStartSessionHandler>[0];
+
+const h = vi.hoisted(() => ({
+  startPlaySession: async () => {},
+  deps: undefined as unknown,
+  initialError: "",
+}));
+
+vi.mock("./api", () => ({ startPlaySession: h.startPlaySession }));
+
+// Rendering on the server never runs click handlers, so capture what the
+// view hands to the start handler instead.
+vi.mock("./store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./store")>();
+  return {
+    ...actual,
+    createStartSessionHandler: (deps: HandlerDeps) => {
+      h.deps = deps;
+      if (h.initialError) deps.onError(h.initialError);
+      return actual.createStartSessionHandler(deps);
+    },
+  };
+});
+
 let store: typeof import("./store");
 let render: () => string;
 
 beforeEach(async () => {
   vi.resetModules();
+  h.deps = undefined;
+  h.initialError = "";
   const { createComponent, renderToString } = await import("@solidjs/web");
   store = await import("./store");
   const Sessions = (await import("./views/Sessions")).default;
@@ -34,6 +60,20 @@ describe("Sessions view", () => {
     const html = render();
     expect(html).toContain("No sessions yet.");
     expect(html).toContain("Start new session");
+  });
+
+  it("wires the start handler to the backend, the pending state and the error line", () => {
+    expect(render()).not.toContain('role="alert"');
+    const deps = h.deps as HandlerDeps;
+    expect(deps.startPlaySession).toBe(h.startPlaySession);
+    expect(deps.begin()).toBe(true);
+    expect(render()).toContain('aria-disabled="true"');
+    deps.finish();
+    expect(render()).not.toContain("aria-disabled");
+    h.initialError = "start boom";
+    const html = render();
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("start boom");
   });
 
   it("lists sessions in the given order with every column", () => {

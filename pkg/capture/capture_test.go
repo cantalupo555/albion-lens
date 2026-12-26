@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/gopacket"
@@ -1205,4 +1206,39 @@ func TestSelectDevices_MixedIPVersions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("selectDevices(mixed) = %v, want %v (any IPv4 address selects the device exactly once)", got, want)
 	}
+}
+
+// TestLastPacketTime_FollowsGameTraffic verifies every game packet moves the
+// time and other traffic does not, while another goroutine reads it.
+func TestLastPacketTime_FollowsGameTraffic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCapture(noopHandler)
+		c.acceptedPorts = defaultPortSet()
+		send := func(port uint16) {
+			frame := rawUDPFrame("10.0.0.1", "10.0.0.2", 40000, port, []byte("payload"))
+			c.processPacket(gopacket.NewPacket(frame, layers.LayerTypeIPv4, gopacket.Default))
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for range 100 {
+				_ = c.LastPacketTime()
+			}
+		}()
+		send(5056)
+		<-done
+		first := c.LastPacketTime()
+		if !first.Equal(time.Now()) {
+			t.Fatalf("after the first packet = %v, want %v", first, time.Now())
+		}
+		time.Sleep(time.Minute)
+		send(9999)
+		if got := c.LastPacketTime(); !got.Equal(first) {
+			t.Errorf("after unrelated traffic = %v, want %v", got, first)
+		}
+		send(5056)
+		if got := c.LastPacketTime(); !got.Equal(first.Add(time.Minute)) {
+			t.Errorf("after the second packet = %v, want %v", got, first.Add(time.Minute))
+		}
+	})
 }

@@ -347,7 +347,17 @@ func TestPlayHistoryMovesLongSessionFromUnknownServer(t *testing.T) {
 func TestPlayHistoryRecordsSessionWithoutGains(t *testing.T) {
 	r := newPlayRig(t)
 	r.play(0, 0)
+	r.play(5, 0)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
 	r.play(10, 0)
+	if err := r.Save(); err != nil { // only the end time changed
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 || !got[0].EndedAt.Equal(playStart.Add(10*time.Minute)) {
+		t.Errorf("stored = %+v, want one session ending at minute 10", got)
+	}
 	r.idle(30)
 	r.expect(t, wantSession{"Americas", 0, 10, 0, false})
 }
@@ -415,8 +425,9 @@ func TestManagerSamplePlay(t *testing.T) {
 	_ = m.Service().Start() // creates the handler, then fails to capture
 	m.Service().Handler().SetEventCallback(nil)
 	seedFame(t, m.Service().Handler(), 7)
+	m.Service().SetLastTrafficForTest(playStart)
 	m.paths = newPersistPaths(america, nil)
-	want := playSample{region: america, gains: handlers.StatValues{Fame: 7}}
+	want := playSample{region: america, gains: handlers.StatValues{Fame: 7}, traffic: playStart}
 	if got := m.samplePlay(); got != want {
 		t.Errorf("sample = %+v, want %+v", got, want)
 	}
@@ -502,5 +513,109 @@ func TestManagerLoadsPlaySessionsOnStart(t *testing.T) {
 		return strings.HasPrefix(n, "warning: ") && strings.Contains(n, "could not load the session history")
 	}) {
 		t.Errorf("notes = %v, want a warning about the session history", notes)
+	}
+}
+
+// Saves come from several goroutines; an older copy must not land last.
+func TestPlayHistoryConcurrentSaves(t *testing.T) {
+	r := newPlayRig(t)
+	var fame int64 // guarded by the history lock, which sample runs under
+	r.sample = func() playSample {
+		fame++
+		return playSample{region: america, gains: gainsOf(fame), traffic: playStart.Add(time.Duration(fame) * time.Millisecond)}
+	}
+	// One round rarely hits the bad order, so check after each of many.
+	for round := range 500 {
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				if err := r.Save(); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		stored, latest := reload(t), r.Recent(1)
+		if len(stored) != 1 || stored[0].StatValues != latest[0].StatValues {
+			t.Fatalf("round %d: stored = %+v, want the newest state %+v", round, stored, latest)
+		}
+	}
+}
+
+func TestManagerStartPlaySessionSavesAtOnce(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var mu sync.Mutex
+	var notes []string
+	m := New(Options{
+		SaveInterval: 24 * time.Hour,
+		Notify: func(level, message string) {
+			mu.Lock()
+			defer mu.Unlock()
+			notes = append(notes, level+": "+message)
+		},
+	})
+	m.startService = func() error { return nil }
+	traffic := time.Now().Add(-2 * time.Minute)
+	m.history.sample = func() playSample {
+		mu.Lock()
+		defer mu.Unlock()
+		return playSample{region: america, traffic: traffic}
+	}
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	m.history.Update()
+	mu.Lock()
+	traffic = traffic.Add(time.Minute)
+	mu.Unlock()
+	if err := m.StartPlaySession(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 {
+		t.Errorf("stored before Stop = %+v, want the ended session", got)
+	}
+
+	path := m.history.path(america)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o755); err != nil { // blocks the file
+		t.Fatal(err)
+	}
+	if err := m.StartPlaySession(); err != nil {
+		t.Errorf("StartPlaySession = %v, want nil: the session did start", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.HasPrefix(n, "warning: ") && strings.Contains(n, "could not save the session history")
+	}) {
+		t.Errorf("notes = %v, want a warning about the failed save", notes)
+	}
+}
+
+// Start and Stop hold lifecycleMu for their whole bodies.
+func TestManagerStartPlaySessionWaitsForLifecycle(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := New(Options{})
+	m.startService = func() error { return nil }
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	done := make(chan error, 1)
+	m.lifecycleMu.Lock()
+	go func() { done <- m.StartPlaySession() }()
+	select {
+	case <-done:
+		t.Error("StartPlaySession ran while a Start or Stop was in progress")
+		m.lifecycleMu.Unlock()
+		return
+	case <-time.After(50 * time.Millisecond):
+	}
+	m.lifecycleMu.Unlock()
+	if err := <-done; err != nil {
+		t.Errorf("StartPlaySession = %v", err)
 	}
 }
