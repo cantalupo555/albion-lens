@@ -37,6 +37,15 @@ public static class Win {
     }
     return items;
   }
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, int id, ref Guid type, [MarshalAs(UnmanagedType.Interface)] out object found);
+  // An option of a list tells only screen readers whether it is checked.
+  public static bool Checked(IntPtr list, int number) {
+    var type = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); // IAccessible
+    object found;
+    Marshal.ThrowExceptionForHR(AccessibleObjectFromWindow(list, -4, ref type, out found)); // OBJID_CLIENT
+    var state = found.GetType().InvokeMember("accState", System.Reflection.BindingFlags.GetProperty, null, found, new object[] { number });
+    return (Convert.ToInt32(state) & 0x10) != 0; // STATE_SYSTEM_CHECKED
+  }
   public static string Text(IntPtr w) { var s = new StringBuilder(4096); SendMessage(w, 0x000D, (IntPtr)4096, s); return s.ToString(); }
   static List<IntPtr> Visible(Action<Callback> list, string name) {
     var found = new List<IntPtr>();
@@ -125,6 +134,7 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   $want = if ($wantNpcap) { @{ en = 'Open the Npcap download page'; ptbr = 'Abrir a página de download do Npcap' }[$language] } else { @{ en = 'Launch Albion Lens'; ptbr = 'Iniciar o Albion Lens' }[$language] }
   $items = [Win]::Items($lists[0])
   Assert (($items -join '|') -ceq $want) "${name}: want the option '$want', got '$($items -join '|')'"
+  Assert ([Win]::Checked($lists[0], 1)) "${name}: the option '$want' is not checked"
   $list = Get-Rect $lists[0]
   foreach ($one in $labels) {
     $rect = Get-Rect $one
@@ -162,13 +172,18 @@ try {
   if ($screen) { Save-Picture $screen 'failure' }
   throw
 } finally {
-  Close-Setup
+  # A step that fails must not stop the next ones, nor hide the first error.
+  try { Close-Setup } catch { "cleanup: $_" }
   if ($dllFolder) {
-    Remove-Item "$system\Npcap" -Recurse
-    if (Test-Path "$system\wpcap.dll") { Remove-Item "$system\wpcap.dll" }
+    foreach ($left in "$system\Npcap", "$system\wpcap.dll") {
+      try { if (Test-Path $left) { Remove-Item $left -Recurse -Force } } catch { "cleanup: $_" }
+    }
   }
-  if (Test-Path "$app\unins000.exe") { Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
+  try {
+    if (Test-Path "$app\unins000.exe") { Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
+  } catch { "cleanup: $_" }
   # The uninstaller continues in a copy of itself, so wait for the folder to go.
   for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
 }
 Assert (-not (Test-Path $app)) "$app is still there after uninstalling"
+Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'the test left its Npcap files behind'

@@ -127,6 +127,7 @@ function Assert-Npcap($step, $found) {
   Assert (@(Select-String -Path $log -Pattern $want -SimpleMatch).Count -eq 1) "${step}: the installer did not log '$want'"
 }
 # The tests of other parts have the libraries in PATH, which must not count.
+# System32\Npcap is not added either: the programs look there by themselves.
 $originalPath = $env:PATH
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'wpcap.dll')) }) -join ';'
 try {
