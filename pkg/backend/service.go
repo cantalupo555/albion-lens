@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -169,8 +170,15 @@ func (s *Service) Start() error {
 		s.emitEvent(event)
 	})
 
-	// Load item database (errors are non-fatal)
-	_ = s.loadItemDatabase(handler)
+	// Load item database (errors are non-fatal, but the user must know why
+	// loot shows numbers)
+	if err := s.loadItemDatabase(handler); err != nil {
+		s.emitEvent(GameEvent{
+			Type:      EventTypeWarning,
+			Message:   fmt.Sprintf("Loot will show item numbers instead of names: %v", err),
+			Timestamp: time.Now(),
+		})
+	}
 
 	// Load mob database for dungeon tier classification (errors are non-fatal)
 	_ = s.loadMobDatabase(handler)
@@ -433,12 +441,12 @@ func (s *Service) loadItemDatabase(h *handlers.AlbionHandler) error {
 	}
 
 	for _, path := range aoBinDumpsPaths() {
-		if _, err := os.Stat(filepath.Join(path, "items.json")); err == nil {
+		if _, err := os.Stat(filepath.Join(path, "formatted", "items.json")); err == nil {
 			return h.LoadItemDatabase(path)
 		}
 	}
 
-	return nil
+	return errors.New("no ao-bin-dumps folder with formatted/items.json was found; give one with -items")
 }
 
 // loadMobDatabase attempts to load the mob database into h for dungeon tier
@@ -447,7 +455,11 @@ func (s *Service) loadMobDatabase(h *handlers.AlbionHandler) error {
 	if h == nil {
 		return nil
 	}
-	for _, path := range aoBinDumpsPaths() {
+	paths := aoBinDumpsPaths()
+	if s.itemDBPath != "" {
+		paths = []string{s.itemDBPath}
+	}
+	for _, path := range paths {
 		if _, err := os.Stat(filepath.Join(path, "mobs.json")); err == nil {
 			return h.LoadMobDatabase(path)
 		}

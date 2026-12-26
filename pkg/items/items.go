@@ -14,19 +14,17 @@ import (
 // ItemDatabase holds the loaded items data
 type ItemDatabase struct {
 	items     map[string]ItemInfo // key: uniquename (e.g., "T4_BAG")
-	itemsByID map[int]ItemInfo    // key: numeric index (if available)
+	itemsByID map[int]ItemInfo    // key: number used in network events
 	mu        sync.RWMutex
 	loaded    bool
 }
 
 // ItemInfo contains item information
 type ItemInfo struct {
-	UniqueName  string `json:"@uniquename"`
-	Index       int    // Numeric index based on position
-	Tier        int    // Parsed tier (1-8)
-	Enchantment int    // Enchantment level (0-4)
-	Category    string // Shop category
-	SubCategory string // Shop subcategory
+	UniqueName  string
+	Index       int // Number the game uses for the item in network events
+	Tier        int // Parsed tier (1-8)
+	Enchantment int // Enchantment level (0-4)
 }
 
 // Global database instance
@@ -44,7 +42,8 @@ func GetDatabase() *ItemDatabase {
 	return db
 }
 
-// LoadFromFile loads items from an items.json file
+// LoadFromFile loads items from the formatted/items.json file of ao-bin-dumps.
+// On error the items already loaded are kept.
 func (d *ItemDatabase) LoadFromFile(filePath string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -54,17 +53,20 @@ func (d *ItemDatabase) LoadFromFile(filePath string) error {
 		return fmt.Errorf("failed to read items file: %w", err)
 	}
 
-	return d.parseItemsJSON(data)
+	if err := d.parseItemsJSON(data); err != nil {
+		return fmt.Errorf("%s: %w", filePath, err)
+	}
+	return nil
 }
 
-// LoadFromPath tries to find and load items.json from common paths
+// LoadFromPath finds and loads the item list from an ao-bin-dumps folder, its
+// formatted subfolder, or a folder next to or above it.
 func (d *ItemDatabase) LoadFromPath(basePath string) error {
-	// Try common locations
 	paths := []string{
+		filepath.Join(basePath, "formatted", "items.json"),
+		filepath.Join(basePath, "ao-bin-dumps", "formatted", "items.json"),
+		filepath.Join(basePath, "..", "ao-bin-dumps", "formatted", "items.json"),
 		filepath.Join(basePath, "items.json"),
-		filepath.Join(basePath, "ao-bin-dumps", "items.json"),
-		filepath.Join(basePath, "..", "ao-bin-dumps", "items.json"),
-		"items.json",
 	}
 
 	for _, path := range paths {
@@ -73,99 +75,40 @@ func (d *ItemDatabase) LoadFromPath(basePath string) error {
 		}
 	}
 
-	return fmt.Errorf("items.json not found in any of the expected locations")
+	return fmt.Errorf("formatted/items.json not found in any of the expected locations")
 }
 
-// parseItemsJSON parses the complex items.json structure
+// parseItemsJSON parses the item list. It needs the formatted file because the
+// items.json at the root of the dump does not carry the Index of each item.
 func (d *ItemDatabase) parseItemsJSON(data []byte) error {
-	var root map[string]interface{}
-	if err := json.Unmarshal(data, &root); err != nil {
-		return fmt.Errorf("failed to parse JSON: %w", err)
+	var list []struct {
+		Index      string
+		UniqueName string
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		return fmt.Errorf("not the formatted item list of ao-bin-dumps: %w", err)
 	}
 
-	items, ok := root["items"].(map[string]interface{})
-	if !ok {
-		return fmt.Errorf("invalid items.json structure: missing 'items' key")
-	}
-
-	// Process different item categories
-	itemIndex := 0
-	categoryProcessors := []string{
-		"hideoutitem",
-		"farmableitem",
-		"simpleitem",
-		"consumableitem",
-		"consumablefrominventoryitem",
-		"equipmentitem",
-		"weapon",
-		"mount",
-		"furnitureitem",
-		"mountskin",
-		"journalitem",
-		"labourercontract",
-		"crystalleagueitem",
-		"killtrophy",
-		"trackingitem",
-	}
-
-	for _, category := range categoryProcessors {
-		if categoryData, exists := items[category]; exists {
-			itemIndex = d.processCategory(categoryData, category, itemIndex)
+	items := make(map[string]ItemInfo, len(list))
+	itemsByID := make(map[int]ItemInfo, len(list))
+	for _, entry := range list {
+		index, err := strconv.Atoi(entry.Index)
+		if err != nil || entry.UniqueName == "" {
+			continue
 		}
+		info := ItemInfo{UniqueName: entry.UniqueName, Index: index}
+		info.Tier, info.Enchantment = parseTierAndEnchantment(entry.UniqueName)
+		items[info.UniqueName] = info
+		itemsByID[index] = info
+	}
+	if len(itemsByID) == 0 {
+		return fmt.Errorf("the item list has no items")
 	}
 
+	d.items = items
+	d.itemsByID = itemsByID
 	d.loaded = true
 	return nil
-}
-
-// processCategory processes items from a specific category
-func (d *ItemDatabase) processCategory(data interface{}, category string, startIndex int) int {
-	index := startIndex
-
-	switch items := data.(type) {
-	case []interface{}:
-		for _, item := range items {
-			if itemMap, ok := item.(map[string]interface{}); ok {
-				if info := d.extractItemInfo(itemMap, category, index); info != nil {
-					d.items[info.UniqueName] = *info
-					d.itemsByID[index] = *info
-					index++
-				}
-			}
-		}
-	case map[string]interface{}:
-		if info := d.extractItemInfo(items, category, index); info != nil {
-			d.items[info.UniqueName] = *info
-			d.itemsByID[index] = *info
-			index++
-		}
-	}
-
-	return index
-}
-
-// extractItemInfo extracts item information from a JSON object
-func (d *ItemDatabase) extractItemInfo(itemMap map[string]interface{}, category string, index int) *ItemInfo {
-	uniqueName, ok := itemMap["@uniquename"].(string)
-	if !ok || uniqueName == "" {
-		return nil
-	}
-
-	info := &ItemInfo{
-		UniqueName: uniqueName,
-		Index:      index,
-		Category:   category,
-	}
-
-	// Parse tier from name (e.g., "T4_BAG" -> tier 4)
-	info.Tier, info.Enchantment = parseTierAndEnchantment(uniqueName)
-
-	// Get subcategory if available
-	if subcat, ok := itemMap["@shopcategory"].(string); ok {
-		info.SubCategory = subcat
-	}
-
-	return info
 }
 
 // parseTierAndEnchantment extracts tier and enchantment from item name

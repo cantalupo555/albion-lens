@@ -66,9 +66,9 @@ func (s StatusBar) SetRegion(region string) StatusBar {
 	return s
 }
 
-// SetWarningCount updates the capture-device warning counter. When greater
-// than zero, the status bar shows a "⚠ Warnings: N" badge so the user knows
-// some capture interfaces were skipped at startup.
+// SetWarningCount updates the counter of warnings in the event log. When
+// greater than zero, the status bar shows a "⚠ Warnings: N" badge so the user
+// knows to look there, e.g. for skipped capture interfaces or failed saves.
 func (s StatusBar) SetWarningCount(n uint64) StatusBar {
 	s.warningCount = n
 	return s
@@ -175,7 +175,7 @@ func (s StatusBar) View() string {
 				dropStyle.Render(fmt.Sprintf("⚠ Dropped: %d", s.eventsDropped)))
 		}
 
-		// Capture-device warnings (e.g. interfaces that failed to open) are
+		// Warnings (e.g. interfaces that failed to open) are
 		// shown in amber so they are visually distinct from event drops.
 		if s.warningCount > 0 {
 			warnStyle := lipgloss.NewStyle().

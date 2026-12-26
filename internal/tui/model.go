@@ -313,7 +313,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 
-			// Capture-device warnings are accumulated into a counter that the
+			// Warnings are accumulated into a counter that the
 			// status bar renders next to the events drop indicator.
 			if eventMsg.Type == "warning" {
 				m.warningCount++
