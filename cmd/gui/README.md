@@ -12,7 +12,7 @@ tag, so default `go build ./...` is unaffected.
 
 ## Prerequisites
 
-- Go (see `go.mod`), Node >=22.12.0 + pnpm, `wails3` CLI in the go.mod version (from this repository, `go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"`)
+- Go (see `go.mod`), Node 22.22.2+, 24.15+ or 26+, pnpm, `wails3` CLI in the go.mod version (from this repository, `go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"`)
 - Linux build dependencies: the GTK4/WebKitGTK 6.0 development
   packages, e.g. on Ubuntu 24.04+ / Debian 13+ (the floor for this
   stack, per the nfpm manifest); `libcap2-bin` provides `setcap` for
