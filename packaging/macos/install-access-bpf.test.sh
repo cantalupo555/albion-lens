@@ -223,8 +223,15 @@ env -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$PINNED" >/dev/null 2>&1 || tru
 echo "ok (PATH pin ignores inherited fakebin)"
 
 # Case 16: the service is installed for the system, even when it was not loaded.
+# A folder and a file that others can change were left there before.
 rm -rf "${TMP:?}/root"; : > "$TMP/service.log"; : > "$TMP/sudo.log"
-env -u SUDO_USER bash "$SCRIPT" >/dev/null 2>&1 || { echo "FAIL service: exit $?" >&2; exit 1; }
+mkdir -p "$SUPPORT"; chmod 777 "$SUPPORT"
+echo other > "$TMP/other"; ln -s "$TMP/other" "$SUPPORT/allow-capture.sh"
+(umask 000 && env -u SUDO_USER bash "$SCRIPT" >/dev/null 2>&1) || { echo "FAIL service: exit $?" >&2; exit 1; }
+[ "$(ls -ld "$SUPPORT" | cut -c1-10)" = drwxr-xr-x ] || { echo "FAIL service: others can change the folder" >&2; exit 1; }
+[ ! -L "$SUPPORT/allow-capture.sh" ] && [ "$(cat "$TMP/other")" = other ] || { echo "FAIL service: the file from before was reused" >&2; exit 1; }
+first="$(grep -n "chmod 755 $SUPPORT\$" "$TMP/sudo.log" | cut -d: -f1)"
+[ "${first:-999}" -lt "$(grep -n "tee $SUPPORT/" "$TMP/sudo.log" | cut -d: -f1)" ] || { echo "FAIL service: the folder was not closed before writing" >&2; exit 1; }
 want="launchctl bootout system/io.github.cantalupo555.albionlens.bpf
 launchctl bootstrap system $DAEMON"
 [ "$(grep launchctl "$TMP/service.log")" = "$want" ] || { echo "FAIL service: not loaded: $(cat "$TMP/service.log")" >&2; exit 1; }
@@ -232,6 +239,9 @@ while IFS= read -r call; do
   grep -qxF "sudo $call" "$TMP/sudo.log" || { echo "FAIL service: not run via sudo: $call" >&2; exit 1; }
 done <<CALLS
 mkdir -p $SUPPORT $(dirname "$DAEMON")
+chown root:wheel $SUPPORT
+chmod 755 $SUPPORT
+rm -f $SUPPORT/allow-capture.sh $DAEMON
 tee $SUPPORT/allow-capture.sh
 tee $DAEMON
 chown root:wheel $SUPPORT/allow-capture.sh $DAEMON

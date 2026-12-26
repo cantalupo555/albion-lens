@@ -3,6 +3,8 @@
 # permission setup. It needs macOS.
 # Usage: installer.sh <tui-binary> <gui-binary> <version> <amd64|arm64> <output-pkg>
 set -euo pipefail
+# The modes of the staged folders go into the package.
+umask 022
 if [ "$#" -ne 5 ]; then
   echo "usage: $0 <tui-binary> <gui-binary> <version> <amd64|arm64> <output-pkg>" >&2
   exit 2

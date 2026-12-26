@@ -30,6 +30,9 @@ check_installed() { # <step> <tui> <gui>
   for file in "$daemon" "$support/allow-capture.sh" "$tui" "$app/Contents/MacOS/albion-lens-gui"; do
     [ "$(stat -f '%Su:%Sg' "$file")" = root:wheel ] || fail "$1: $file is not owned by root"
   done
+  for file in "$support" "$support/install-access-bpf.sh" "$support/uninstall.sh" "$support/allow-capture.sh" "$tui"; do
+    [ "$(stat -f '%Su:%Sg %Lp' "$file")" = "root:wheel 755" ] || fail "$1: others could change $file: $(stat -f '%Su:%Sg %Lp' "$file")"
+  done
   [ "$(folders)" = "$before" ] || fail "$1: folder permissions changed: $(diff <(echo "$before") <(folders))"
 }
 check_removed() { # <step>

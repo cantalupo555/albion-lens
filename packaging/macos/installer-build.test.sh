@@ -57,7 +57,7 @@ echo "ok (arguments)"
 for pair in amd64:x86_64 arm64:arm64; do
   rm -rf "${SEEN:?}"/*
   out="$TMP/new folder/${pair%:*}.pkg"
-  bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 "${pair%:*}" "$out" >/dev/null || fail "$pair: exit $?"
+  (umask 000 && bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 "${pair%:*}" "$out" >/dev/null) || fail "$pair: exit $?"
   [ "$(cat "$out")" = package ] || fail "$pair: wrong output"
   grep -q "hostArchitectures=\"${pair#*:}\"" "$SEEN/distribution.xml" || fail "$pair: wrong architecture"
 done
@@ -75,7 +75,12 @@ cmp "$here/installer/postinstall" "$SEEN/scripts/postinstall" || fail "wrong pos
 cmp "$here/install-access-bpf.sh" "$support/install-access-bpf.sh" || fail "wrong install-access-bpf.sh"
 cmp "$here/installer/uninstall.sh" "$support/uninstall.sh" || fail "wrong uninstall.sh"
 for file in "$SEEN/root/usr/local/bin/albion-lens" "$SEEN/scripts/postinstall" "$support"/*; do
-  [ -x "$file" ] || fail "$file is not executable"
+  [ "$(ls -l "$file" | cut -c1-10)" = -rwxr-xr-x ] || fail "wrong mode: $(ls -l "$file")"
+done
+loose="$(find "$SEEN/root" -perm -020 -o -perm -002)"
+[ -z "$loose" ] || fail "others could change: $loose"
+for option in "--ownership recommended" "--install-location /"; do
+  grep -qF -- " $option " "$SEEN/pkgbuild" || fail "pkgbuild did not get '$option': $(cat "$SEEN/pkgbuild")"
 done
 [ -e "$SEEN/component-found" ] || fail "productbuild was not told where component.pkg is"
 id="$(sed -n 's/.*--identifier \([^ ]*\) .*/\1/p' "$SEEN/pkgbuild")"

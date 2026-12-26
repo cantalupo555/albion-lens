@@ -14,6 +14,8 @@ set -euo pipefail
 # writable early entry could fake id/uname/sudo/dseditgroup and steer
 # the grant to a wrong account.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+# New files start closed to others, whatever the caller uses.
+umask 022
 
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "error: this script is for macOS only" >&2
@@ -66,6 +68,11 @@ sudo dseditgroup -o edit -a "$ACCOUNT" -t user access_bpf
 
 echo "Installing the service that allows capture at every start..."
 sudo mkdir -p "$support" "$(dirname "$daemon")"
+# Root runs a file from this folder, so nobody else may change what is in it,
+# even when it already existed. Files from before are replaced, not reused.
+sudo chown root:wheel "$support"
+sudo chmod 755 "$support"
+sudo rm -f "$support/allow-capture.sh" "$daemon"
 sudo tee "$support/allow-capture.sh" >/dev/null <<'EOF'
 #!/bin/sh
 # Lets the access_bpf group capture. Installed by Albion Lens and run by
