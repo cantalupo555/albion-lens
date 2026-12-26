@@ -536,6 +536,20 @@ func TestPlayHistoryMovedBackIsSavedOnce(t *testing.T) {
 	r.play(0.2, 0)
 	r.in.region = america
 	r.play(0.3, 0)
+	// Europe no longer has the session, so a problem there must not hold it.
+	if err := os.MkdirAll(r.path(europe), 0o755); err != nil { // blocks the file
+		t.Fatal(err)
+	}
+	if err := r.Save(); err == nil {
+		t.Fatal("Save = nil, want the write error")
+	}
+	stored, err := storage.Load[[]PlaySession](r.path(america))
+	if err != nil || len(stored) != 1 || !stored[0].EndedAt.Equal(r.clock) {
+		t.Errorf("Americas file = %+v (%v), want the session up to %v", stored, err, r.clock)
+	}
+	if err := os.Remove(r.path(europe)); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.Save(); err != nil {
 		t.Fatal(err)
 	}
