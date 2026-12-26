@@ -34,8 +34,8 @@ func TestLoadGameDataZones(t *testing.T) {
 		"9998":    "New Forest · T5 · Black",
 		"9997":    "Calm Forest · T5 · Yellow", // the type wins over the tier
 		road:      "Renamed Road",
-		"NEW-EXP": "New Expedition", // its tier tells nothing about risk
-		"4213":    clusterDataDisplay("4213"),
+		"NEW-EXP": "New Expedition",             // its tier tells nothing about risk
+		"4213":    "Cairn Camain · T5 · Yellow", // not in the game's list
 		"nowhere": "nowhere",
 	} {
 		if got := ClusterDisplay(index); got != want {
@@ -47,11 +47,12 @@ func TestLoadGameDataZones(t *testing.T) {
 	}
 }
 
-// clusterDataDisplay is what an embedded zone shows without the game.
-func clusterDataDisplay(index string) string {
-	zones := gameZones.Swap(nil)
-	defer gameZones.Store(zones)
-	return ClusterDisplay(index)
+func TestGameZoneKeepsTheEmbeddedAreaAndTier(t *testing.T) {
+	t.Cleanup(func() { gameZones.Store(nil) })
+	useGameZones([]gamedata.Zone{{Index: "4213", Name: "Renamed"}})
+	if got := ClusterDisplay("4213"); got != "Renamed · T5 · Yellow" {
+		t.Errorf("got %q", got)
+	}
 }
 
 func TestLoadGameDataMobsAndItems(t *testing.T) {

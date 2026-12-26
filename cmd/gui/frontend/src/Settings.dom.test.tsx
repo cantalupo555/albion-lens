@@ -67,12 +67,20 @@ it("shows why a folder was refused", async () => {
   h.chooseGameFolder.mockRejectedValue(new Error("Albion Online was not found in /tmp"));
   clickChoose();
   await vi.waitFor(() =>
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("not found in /tmp"),
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Albion Online was not found in /tmp",
+    ),
   );
   expect(document.querySelector("button[aria-busy]")).toBeNull();
-  h.chooseGameFolder.mockResolvedValue();
+  let refuse = (_: string) => {};
+  h.chooseGameFolder.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
   clickChoose();
-  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).toBeNull());
+  flush();
+  expect(document.querySelector('[role="alert"]')).toBeNull(); // while the next dialog is open
+  refuse("not an Error");
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("not an Error"),
+  );
 });
 
 it("still shows the error after leaving the view during the dialog", async () => {
