@@ -43,7 +43,7 @@ depends:
 # Only the GUI needs these. apt and dnf install them by default, and the
 # terminal UI still installs and runs where they are unavailable or declined.
 # WebKitGTK 6.0 is libwebkitgtk-6.0-4 on every supported Debian and Ubuntu, 24.04
-# included, and webkitgtk6.0 on Fedora. Only 4.1 and older are "webkit2gtk".
+# included. Only 4.1 and older are "webkit2gtk".
 overrides:
   deb:
     recommends:
@@ -55,11 +55,13 @@ overrides:
       - albion-lens-gui
     conflicts:
       - albion-lens-gui
+    # Fedora and openSUSE name these packages differently, so ask for what is
+    # inside them. This is also how rpm finds libraries by itself.
     depends:
-      - libcap
+      - /usr/sbin/setcap
     recommends:
-      - gtk4
-      - webkitgtk6.0
+      - libgtk-4.so.1()(64bit)
+      - libwebkitgtk-6.0.so.4()(64bit)
       - desktop-file-utils
   archlinux:
     replaces:

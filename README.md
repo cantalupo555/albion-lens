@@ -20,8 +20,8 @@ Each link downloads the latest version directly. Every file in this table has th
 | **macOS** with Intel | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_amd64.zip) |
 | **Ubuntu / Debian** (Intel/AMD) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.deb) |
 | **Ubuntu / Debian** (ARM64) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.deb) |
-| **Fedora / RHEL** (Intel/AMD) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.rpm) |
-| **Fedora / RHEL** (ARM64) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.rpm) |
+| **Fedora / RHEL / openSUSE** (Intel/AMD) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.rpm) |
+| **Fedora / RHEL / openSUSE** (ARM64) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.rpm) |
 | **Arch / CachyOS** (Intel/AMD) | [Download .pkg.tar.zst](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.pkg.tar.zst) |
 
 **On Windows, also install [Npcap](https://npcap.com/#download)**, with the option "Install Npcap in WinPcap API-compatible Mode" checked. Albion Lens cannot read the game traffic without it.
@@ -84,6 +84,12 @@ sudo apt install ./albion-lens_linux_amd64.deb   # or ./albion-lens_linux_arm64.
 sudo dnf install ./albion-lens_linux_amd64.rpm   # or ./albion-lens_linux_arm64.rpm
 ```
 
+**openSUSE** Tumbleweed or Leap 16
+
+```bash
+sudo zypper install --allow-unsigned-rpm ./albion-lens_linux_amd64.rpm   # or ./albion-lens_linux_arm64.rpm
+```
+
 **Arch / CachyOS** and others based on Arch, such as EndeavourOS and Manjaro
 
 ```bash
@@ -92,7 +98,7 @@ sudo pacman -U ./albion-lens_linux_amd64.pkg.tar.zst
 
 Good to know:
 
-- The desktop app needs Ubuntu 24.04+, Debian 13+ or another system with GTK 4 and WebKitGTK 6.0. On older releases and on servers the `.deb` and `.rpm` still install, and only the terminal version works. To skip those libraries on purpose, pass `--no-install-recommends` to `apt` or `--setopt=install_weak_deps=False` to `dnf`.
+- The desktop app needs Ubuntu 24.04+, Debian 13+ or another system with GTK 4 and WebKitGTK 6.0. On older releases and on servers the `.deb` and `.rpm` still install, and only the terminal version works. To skip those libraries on purpose, pass `--no-install-recommends` to `apt`, `--setopt=install_weak_deps=False` to `dnf` or `--no-recommends` to `zypper`.
 - Version 0.8.0 had a separate `albion-lens-gui` package. Installing this one replaces it, and your saved data stays.
 - `apt` may end with `Notice: Download is performed unsandboxed as root ... Permission denied`. The installation still worked: `apt`'s restricted user just cannot read your home folder.
 - If the installation prints a `setcap` warning, allow capture by hand: `sudo setcap cap_net_raw+ep /usr/bin/albion-lens`, and the same for `/usr/bin/albion-lens-gui`.
@@ -107,7 +113,7 @@ sudo setcap cap_net_raw+ep albion-lens_linux_amd64
 ./albion-lens_linux_amd64
 ```
 
-Repeat the first two commands after each new download. If `setcap` is missing, install `libcap2-bin` (Debian/Ubuntu) or `libcap` (most others).
+Repeat the first two commands after each new download. If `setcap` is missing, install `libcap2-bin` (Debian/Ubuntu), `libcap-progs` (openSUSE) or `libcap` (most others).
 
 
 ## Usage

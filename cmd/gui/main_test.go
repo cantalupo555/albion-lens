@@ -349,9 +349,9 @@ func TestLinuxPackageDependencyNames(t *testing.T) {
 	rpm, arch, _ := strings.Cut(rest, "\narchlinux:\n")
 	for format, c := range map[string]struct{ section, want string }{
 		"deb capture": {common, "\ndepends:\n- libcap2-bin\n"},
-		"rpm capture": {rpm, "\ndepends:\n- libcap\n"},
+		"rpm capture": {rpm, "\ndepends:\n- /usr/sbin/setcap\n"},
 		"deb":         {deb, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
-		"rpm":         {rpm, "\nrecommends:\n- gtk4\n- webkitgtk6.0\n- desktop-file-utils"},
+		"rpm":         {rpm, "\nrecommends:\n- libgtk-4.so.1()(64bit)\n- libwebkitgtk-6.0.so.4()(64bit)\n- desktop-file-utils"},
 		"archlinux":   {arch, "\ndepends:\n- libcap\n- gtk4\n- webkitgtk-6.0\n- desktop-file-utils\nscripts:"},
 	} {
 		if !strings.Contains(c.section, c.want) {

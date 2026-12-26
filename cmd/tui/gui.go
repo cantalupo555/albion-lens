@@ -164,6 +164,8 @@ func guiExitStatus(err error, goos string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "The GUI needs GTK 4 and WebKitGTK 6.0. Install them with:")
 		fmt.Fprintln(stderr, "  Debian/Ubuntu: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4")
 		fmt.Fprintln(stderr, "  Fedora:        sudo dnf install gtk4 webkitgtk6.0")
+		fmt.Fprintln(stderr, "  openSUSE:      sudo zypper install libgtk-4-1 libwebkitgtk-6_0-4")
+		fmt.Fprintln(stderr, "  Arch:          sudo pacman -S gtk4 webkitgtk-6.0")
 	}
 	return exit.ExitCode()
 }
