@@ -1,6 +1,6 @@
 # Build Instructions
 
-This document describes how to build **albion-lens** from source on Linux, Windows, and macOS.
+This document describes how to build **albion-lens** from source on Linux, Windows, and macOS. To only use the program, download it and follow the [README](README.md#installation) instead.
 
 These instructions mirror the official release pipeline in [`.github/workflows/release.yml`](.github/workflows/release.yml), so a local build reproduces the binaries published on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
 
