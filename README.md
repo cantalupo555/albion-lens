@@ -11,7 +11,7 @@ Cross-platform network analyzer for Albion Online written in Go.
 
 ## Download
 
-Each link downloads the latest version directly. Every file has the desktop app (GUI) and the terminal version (TUI).
+Each link downloads the latest version directly. Every file in this table has the desktop app (GUI) and the terminal version (TUI).
 
 | System | Download |
 |--------|----------|
