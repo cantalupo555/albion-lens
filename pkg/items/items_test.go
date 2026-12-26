@@ -229,217 +229,125 @@ func TestGetItemName(t *testing.T) {
 	}
 }
 
-// TestLoadFromFile tests loading from a JSON file
-func TestLoadFromFile(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
+// indexedItems is an excerpt of formatted/items.json (2026-11-26).
+const indexedItems = `[
+	{"Index": "1", "UniqueName": "UNIQUE_HIDEOUT", "LocalizedNames": {"EN-US": "Hideout Construction Kit"}},
+	{"Index": "1501", "UniqueName": "T5_ARTEFACT_2H_KNUCKLES_HELL", "LocalizedNames": null},
+	{"Index": "4501", "UniqueName": "T7_SHOES_LEATHER_UNDEAD@3"},
+	{"Index": "12254", "UniqueName": "T8_JOURNAL_FISHING_EMPTY"},
+	{"Index": "12255", "UniqueName": "T8_JOURNAL_FISHING_FULL"}
+]`
 
-	// Create temp JSON file
-	tmpDir := t.TempDir()
-	jsonPath := filepath.Join(tmpDir, "items.json")
+// groupedItems has the format of the items.json at the root of ao-bin-dumps.
+const groupedItems = `{"items": {"simpleitem": [{"@uniquename": "T4_BAG"}]}}`
 
-	jsonContent := `{
-		"items": {
-			"simpleitem": [
-				{"@uniquename": "T4_BAG"},
-				{"@uniquename": "T5_CAPE"}
-			],
-			"equipmentitem": [
-				{"@uniquename": "T6_ARMOR", "@shopcategory": "armor"}
-			]
-		}
-	}`
-
-	err := os.WriteFile(jsonPath, []byte(jsonContent), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
+func writeItems(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
 	}
-
-	// Load the file
-	err = db.LoadFromFile(jsonPath)
-	if err != nil {
-		t.Fatalf("LoadFromFile failed: %v", err)
-	}
-
-	if !db.IsLoaded() {
-		t.Error("database should be loaded after LoadFromFile")
-	}
-
-	if db.ItemCount() != 3 {
-		t.Errorf("expected 3 items, got %d", db.ItemCount())
-	}
-
-	// Verify items
-	info, ok := db.GetByUniqueName("T4_BAG")
-	if !ok {
-		t.Error("T4_BAG not found")
-	}
-	if info.Tier != 4 {
-		t.Errorf("T4_BAG tier: expected 4, got %d", info.Tier)
-	}
-
-	info, ok = db.GetByUniqueName("T6_ARMOR")
-	if !ok {
-		t.Error("T6_ARMOR not found")
-	}
-	if info.SubCategory != "armor" {
-		t.Errorf("T6_ARMOR subcategory: expected 'armor', got '%s'", info.SubCategory)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
-// TestLoadFromFileNotFound tests loading from nonexistent file
-func TestLoadFromFileNotFound(t *testing.T) {
+func TestLoadFromFileUsesGameIndexes(t *testing.T) {
 	resetDatabase()
 	db := GetDatabase()
+	path := filepath.Join(t.TempDir(), "items.json")
+	writeItems(t, path, indexedItems)
 
-	err := db.LoadFromFile("/nonexistent/path/items.json")
-	if err == nil {
+	if err := db.LoadFromFile(path); err != nil {
+		t.Fatal(err)
+	}
+	if !db.IsLoaded() || db.ItemCount() != 5 {
+		t.Fatalf("loaded = %v, count = %d; want true, 5", db.IsLoaded(), db.ItemCount())
+	}
+	for id, want := range map[int32]string{
+		1:     "Unique Hideout",
+		1501:  "T5 Artefact 2h Knuckles Hell",
+		4501:  "T7.3 Shoes Leather Undead",
+		12254: "T8 Journal Fishing Empty",
+		12255: "T8 Journal Fishing Full",
+		2:     "Item#2",
+	} {
+		if got := db.GetItemName(id); got != want {
+			t.Errorf("item %d = %q, want %q", id, got, want)
+		}
+	}
+	info, ok := db.GetByUniqueName("T7_SHOES_LEATHER_UNDEAD@3")
+	if want := (ItemInfo{UniqueName: "T7_SHOES_LEATHER_UNDEAD@3", Index: 4501, Tier: 7, Enchantment: 3}); !ok || info != want {
+		t.Errorf("got %+v, %v; want %+v", info, ok, want)
+	}
+}
+
+func TestLoadFromFileErrors(t *testing.T) {
+	for name, content := range map[string]string{
+		"invalid JSON":        "not valid json",
+		"grouped by category": groupedItems,
+		"empty list":          "[]",
+		"no usable item":      `[{"Index": "x", "UniqueName": "T4_BAG"}, {"Index": "1"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetDatabase()
+			db := GetDatabase()
+			dir := t.TempDir()
+			good, bad := filepath.Join(dir, "good.json"), filepath.Join(dir, "bad.json")
+			writeItems(t, good, indexedItems)
+			writeItems(t, bad, content)
+
+			if err := db.LoadFromFile(bad); err == nil || db.IsLoaded() {
+				t.Fatalf("err = %v, loaded = %v; want an error and nothing loaded", err, db.IsLoaded())
+			}
+			if err := db.LoadFromFile(good); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.LoadFromFile(bad); err == nil {
+				t.Fatal("expected an error")
+			}
+			if db.ItemCount() != 5 {
+				t.Errorf("a failed load left %d items, want 5", db.ItemCount())
+			}
+		})
+	}
+}
+
+func TestLoadFromFileNotFound(t *testing.T) {
+	resetDatabase()
+	if err := GetDatabase().LoadFromFile(filepath.Join(t.TempDir(), "items.json")); err == nil {
 		t.Error("expected error for nonexistent file")
 	}
 }
 
-// TestLoadFromFileInvalidJSON tests loading invalid JSON
-func TestLoadFromFileInvalidJSON(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
-
-	tmpDir := t.TempDir()
-	jsonPath := filepath.Join(tmpDir, "items.json")
-
-	err := os.WriteFile(jsonPath, []byte("not valid json"), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	err = db.LoadFromFile(jsonPath)
-	if err == nil {
-		t.Error("expected error for invalid JSON")
-	}
-}
-
-// TestLoadFromFileMissingItemsKey tests loading JSON without items key
-func TestLoadFromFileMissingItemsKey(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
-
-	tmpDir := t.TempDir()
-	jsonPath := filepath.Join(tmpDir, "items.json")
-
-	err := os.WriteFile(jsonPath, []byte(`{"other": "data"}`), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	err = db.LoadFromFile(jsonPath)
-	if err == nil {
-		t.Error("expected error for missing 'items' key")
-	}
-}
-
-// TestLoadFromPath tests path auto-detection
 func TestLoadFromPath(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
+	for name, tc := range map[string]struct{ file, base string }{
+		"dump folder":      {"formatted/items.json", "."},
+		"formatted folder": {"formatted/items.json", "formatted"},
+		"parent folder":    {"ao-bin-dumps/formatted/items.json", "."},
+		"sibling folder":   {"ao-bin-dumps/formatted/items.json", "app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetDatabase()
+			db := GetDatabase()
+			dir := t.TempDir()
+			writeItems(t, filepath.Join(dir, tc.file), indexedItems)
+			// A real dump also has the grouped file, which must not win.
+			writeItems(t, filepath.Join(dir, tc.file, "../../items.json"), groupedItems)
 
-	// Create temp directory structure
-	tmpDir := t.TempDir()
-
-	jsonContent := `{"items": {"simpleitem": [{"@uniquename": "T1_TEST"}]}}`
-
-	// Test direct path
-	jsonPath := filepath.Join(tmpDir, "items.json")
-	err := os.WriteFile(jsonPath, []byte(jsonContent), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	err = db.LoadFromPath(tmpDir)
-	if err != nil {
-		t.Fatalf("LoadFromPath failed: %v", err)
-	}
-
-	if db.ItemCount() != 1 {
-		t.Errorf("expected 1 item, got %d", db.ItemCount())
+			if err := db.LoadFromPath(filepath.Join(dir, tc.base)); err != nil {
+				t.Fatal(err)
+			}
+			if db.ItemCount() != 5 {
+				t.Errorf("got %d items, want 5", db.ItemCount())
+			}
+		})
 	}
 }
 
-// TestLoadFromPathNotFound tests path not found
 func TestLoadFromPathNotFound(t *testing.T) {
 	resetDatabase()
-	db := GetDatabase()
-
-	err := db.LoadFromPath("/nonexistent/base/path")
-	if err == nil {
-		t.Error("expected error for nonexistent paths")
-	}
-}
-
-// TestProcessCategorySingleItem tests processing a single item (not array)
-func TestProcessCategorySingleItem(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
-
-	tmpDir := t.TempDir()
-	jsonPath := filepath.Join(tmpDir, "items.json")
-
-	// Single item instead of array
-	jsonContent := `{
-		"items": {
-			"simpleitem": {"@uniquename": "T4_SINGLE_ITEM"}
-		}
-	}`
-
-	err := os.WriteFile(jsonPath, []byte(jsonContent), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	err = db.LoadFromFile(jsonPath)
-	if err != nil {
-		t.Fatalf("LoadFromFile failed: %v", err)
-	}
-
-	if db.ItemCount() != 1 {
-		t.Errorf("expected 1 item, got %d", db.ItemCount())
-	}
-
-	_, ok := db.GetByUniqueName("T4_SINGLE_ITEM")
-	if !ok {
-		t.Error("T4_SINGLE_ITEM not found")
-	}
-}
-
-// TestExtractItemInfoMissingName tests item extraction with missing name
-func TestExtractItemInfoMissingName(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
-
-	tmpDir := t.TempDir()
-	jsonPath := filepath.Join(tmpDir, "items.json")
-
-	// Item without @uniquename
-	jsonContent := `{
-		"items": {
-			"simpleitem": [
-				{"other": "data"},
-				{"@uniquename": "T4_VALID"}
-			]
-		}
-	}`
-
-	err := os.WriteFile(jsonPath, []byte(jsonContent), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	err = db.LoadFromFile(jsonPath)
-	if err != nil {
-		t.Fatalf("LoadFromFile failed: %v", err)
-	}
-
-	// Should only have the valid item
-	if db.ItemCount() != 1 {
-		t.Errorf("expected 1 item (invalid should be skipped), got %d", db.ItemCount())
+	if err := GetDatabase().LoadFromPath(t.TempDir()); err == nil {
+		t.Error("expected error when there is no item list")
 	}
 }
 
@@ -468,80 +376,4 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 
 	wg.Wait()
-}
-
-// TestItemInfoStructure tests ItemInfo struct fields
-func TestItemInfoStructure(t *testing.T) {
-	info := ItemInfo{
-		UniqueName:  "T4_BAG@2",
-		Index:       42,
-		Tier:        4,
-		Enchantment: 2,
-		Category:    "simpleitem",
-		SubCategory: "bag",
-	}
-
-	if info.UniqueName != "T4_BAG@2" {
-		t.Error("UniqueName field incorrect")
-	}
-	if info.Index != 42 {
-		t.Error("Index field incorrect")
-	}
-	if info.Tier != 4 {
-		t.Error("Tier field incorrect")
-	}
-	if info.Enchantment != 2 {
-		t.Error("Enchantment field incorrect")
-	}
-	if info.Category != "simpleitem" {
-		t.Error("Category field incorrect")
-	}
-	if info.SubCategory != "bag" {
-		t.Error("SubCategory field incorrect")
-	}
-}
-
-// TestAllCategoryProcessors tests that all category processors work
-func TestAllCategoryProcessors(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
-
-	tmpDir := t.TempDir()
-	jsonPath := filepath.Join(tmpDir, "items.json")
-
-	// JSON with multiple categories
-	jsonContent := `{
-		"items": {
-			"hideoutitem": [{"@uniquename": "T1_HIDEOUT"}],
-			"farmableitem": [{"@uniquename": "T2_FARM"}],
-			"simpleitem": [{"@uniquename": "T3_SIMPLE"}],
-			"consumableitem": [{"@uniquename": "T4_CONSUME"}],
-			"consumablefrominventoryitem": [{"@uniquename": "T5_INV_CONSUME"}],
-			"equipmentitem": [{"@uniquename": "T6_EQUIP"}],
-			"weapon": [{"@uniquename": "T7_WEAPON"}],
-			"mount": [{"@uniquename": "T8_MOUNT"}],
-			"furnitureitem": [{"@uniquename": "T4_FURNITURE"}],
-			"mountskin": [{"@uniquename": "T4_MOUNTSKIN"}],
-			"journalitem": [{"@uniquename": "T4_JOURNAL"}],
-			"labourercontract": [{"@uniquename": "T4_CONTRACT"}],
-			"crystalleagueitem": [{"@uniquename": "T4_CRYSTAL"}],
-			"killtrophy": [{"@uniquename": "T4_TROPHY"}],
-			"trackingitem": [{"@uniquename": "T4_TRACKING"}]
-		}
-	}`
-
-	err := os.WriteFile(jsonPath, []byte(jsonContent), 0644)
-	if err != nil {
-		t.Fatalf("failed to create test file: %v", err)
-	}
-
-	err = db.LoadFromFile(jsonPath)
-	if err != nil {
-		t.Fatalf("LoadFromFile failed: %v", err)
-	}
-
-	expectedCount := 15
-	if db.ItemCount() != expectedCount {
-		t.Errorf("expected %d items from all categories, got %d", expectedCount, db.ItemCount())
-	}
 }

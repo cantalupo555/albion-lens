@@ -433,7 +433,7 @@ func (s *Service) loadItemDatabase(h *handlers.AlbionHandler) error {
 	}
 
 	for _, path := range aoBinDumpsPaths() {
-		if _, err := os.Stat(filepath.Join(path, "items.json")); err == nil {
+		if _, err := os.Stat(filepath.Join(path, "formatted", "items.json")); err == nil {
 			return h.LoadItemDatabase(path)
 		}
 	}
