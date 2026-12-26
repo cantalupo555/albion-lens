@@ -105,6 +105,12 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   if ($wantNpcap) {
     $text = [Win]::Text($label)
     Assert (($text -replace '\s+', ' ').Trim() -ceq (Get-Message $language NpcapMissing)) "${name}: wrong Npcap text: $text"
+    # The comparison above follows the script, so a wrong message would pass it.
+    $phrases = @{
+      en = 'still needs Npcap', 'Download and install Npcap', 'default options of Npcap are fine'
+      ptbr = 'ainda precisa do Npcap', 'Baixe e instale o Npcap', 'opções padrão do Npcap já servem'
+    }[$language]
+    foreach ($phrase in $phrases) { Assert ($text -clike "*$phrase*") "${name}: the text does not say '$phrase': $text" }
     # The modern style uses this font. A label too short cuts the last lines.
     $rect = Get-Rect $label
     $font = New-Object Drawing.Font 'Segoe UI', 9
@@ -116,7 +122,7 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   }
   $lists = @([Win]::Children($wizard, 'TNewCheckListBox'))
   Assert ($lists.Count -eq 1) "${name}: want one list of options, got $($lists.Count)"
-  $want = if ($wantNpcap) { Get-Message $language GetNpcap } else { @{ en = 'Launch Albion Lens'; ptbr = 'Iniciar o Albion Lens' }[$language] }
+  $want = if ($wantNpcap) { @{ en = 'Open the Npcap download page'; ptbr = 'Abrir a página de download do Npcap' }[$language] } else { @{ en = 'Launch Albion Lens'; ptbr = 'Iniciar o Albion Lens' }[$language] }
   $items = [Win]::Items($lists[0])
   Assert (($items -join '|') -ceq $want) "${name}: want the option '$want', got '$($items -join '|')'"
   $list = Get-Rect $lists[0]

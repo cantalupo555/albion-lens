@@ -1,4 +1,4 @@
-# Installs, upgrades and uninstalls the Windows installer silently. Run it as
+﻿# Installs, upgrades and uninstalls the Windows installer silently. Run it as
 # administrator on a disposable machine: it changes Program Files and PATH.
 # The programs of the two installers must differ, to tell an upgrade apart.
 # Usage: installer.test.ps1 <setup> <tui> <gui> <newer-setup> <newer-tui> <newer-gui> <newer-version> <folder with wpcap.dll and Packet.dll>
@@ -71,6 +71,7 @@ function Assert-Installed($step, $expectedTui, $expectedGui, [switch]$WithoutOpt
 $original = Get-RawPath
 Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
 Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'Npcap or WinPcap is already installed'
+Assert (-not (Test-Path "$system\Packet.dll")) 'Packet.dll is already installed'
 Assert ((Get-FileHash $Tui).Hash -ne (Get-FileHash $NewerTui).Hash) 'both installers have the same TUI'
 Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both installers have the same GUI'
 
@@ -90,6 +91,11 @@ Assert-Installed 'install' $Tui $Gui
 Invoke-Silently $NewerSetup @()
 Assert-Installed 'upgrade' $NewerTui $NewerGui
 Assert ((Get-Entry)[0].DisplayVersion -eq $NewerVersion) "upgrade: version is $((Get-Entry)[0].DisplayVersion)"
+# The version in the properties of the file has four numbers and no suffix.
+foreach ($file in $Setup, $NewerSetup) {
+  $version = (Get-Item $file).VersionInfo.FileVersion.Trim()
+  Assert ($version -eq "$NewerVersion.0") "${file}: file version is $version"
+}
 'ok (upgrade)'
 
 # Installing again without the options must undo them.
@@ -123,14 +129,18 @@ function Assert-Npcap($step, $found) {
 # The tests of other parts have the libraries in PATH, which must not count.
 $originalPath = $env:PATH
 $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'wpcap.dll')) }) -join ';'
-Assert-Npcap 'without Npcap' $false
-New-Item -ItemType Directory "$system\Npcap" | Out-Null
-Copy-Item "$NpcapDlls\wpcap.dll", "$NpcapDlls\Packet.dll" "$system\Npcap"
-Assert-Npcap 'Npcap without the WinPcap mode' $true
-Move-Item "$system\Npcap\wpcap.dll", "$system\Npcap\Packet.dll" $system
-Assert-Npcap 'only the WinPcap files' $true
-Remove-Item "$system\wpcap.dll", "$system\Packet.dll", "$system\Npcap"
-$env:PATH = $originalPath
+try {
+  Assert-Npcap 'without Npcap' $false
+  New-Item -ItemType Directory "$system\Npcap" | Out-Null
+  Copy-Item "$NpcapDlls\wpcap.dll", "$NpcapDlls\Packet.dll" "$system\Npcap"
+  Assert-Npcap 'Npcap without the WinPcap mode' $true
+  Move-Item "$system\Npcap\wpcap.dll", "$system\Npcap\Packet.dll" $system
+  Assert-Npcap 'only the WinPcap files' $true
+} finally {
+  # None of them was there before, as checked at the start.
+  Remove-Item "$system\wpcap.dll", "$system\Packet.dll", "$system\Npcap" -Recurse -ErrorAction SilentlyContinue
+  $env:PATH = $originalPath
+}
 'ok (Npcap found where it can be loaded)'
 
 # Windows ignores case in folders, so the entry is neither added twice nor kept.
@@ -145,15 +155,22 @@ Assert ((Get-RawPath) -eq "$original;$app Old") "similar folder: PATH is $(Get-R
 
 # A PATH that cannot be read must stay as it is, with a warning. A silent
 # installation writes the message to the log instead of showing it.
-$warning = ($script -match '^en\.PathFailed=') -replace '^en\.PathFailed='
+$warnings = @{
+  en = 'Windows did not allow reading or changing the PATH variable, so the "albion-lens" command was not added to the terminal or removed from it.'
+  ptbr = 'O Windows não permitiu ler ou alterar a variável PATH, então o comando "albion-lens" não foi adicionado ao terminal nem removido dele.'
+}
+function Assert-Warned($step, $language, $reason) {
+  Assert (@(Select-String -Path $log -Pattern $reason -SimpleMatch).Count -eq 1) "${step}: no reason in the log"
+  Assert (@(Select-String -Path $log -Pattern $warnings[$language] -SimpleMatch).Count -eq 1) "${step}: no message for the user"
+}
 Set-ItemProperty $environment Path ([byte[]](1, 2, 3)) -Type Binary
 try {
-  foreach ($options in '/TASKS="addtopath"', '/TASKS=""') {
-    Invoke-Silently $NewerSetup @('/LANG=en', $options)
+  foreach ($case in @(@('en', '/TASKS="addtopath"'), @('ptbr', '/TASKS=""'))) {
+    $language, $options = $case
+    Invoke-Silently $NewerSetup @("/LANG=$language", $options)
     Assert ((Get-Item $environment).GetValueKind('Path') -eq 'Binary') "unreadable PATH, ${options}: it was replaced"
     Assert (((Get-Item $environment).GetValue('Path') -join ',') -eq '1,2,3') "unreadable PATH, ${options}: it was changed"
-    Assert (@(Select-String -Path $log -Pattern 'PATH: could not be read' -SimpleMatch).Count -eq 1) "unreadable PATH, ${options}: no reason in the log"
-    Assert (@(Select-String -Path $log -Pattern $warning -SimpleMatch).Count -eq 1) "unreadable PATH, ${options}: no message for the user"
+    Assert-Warned "unreadable PATH, $options" $language 'PATH: could not be read'
   }
 } finally {
   Set-ItemProperty $environment Path $original -Type ExpandString
@@ -170,13 +187,17 @@ function Set-WriteDenied([bool]$denied) {
   $key.SetAccessControl($access)
   $key.Close()
 }
-foreach ($case in @(@($original, '/TASKS="addtopath"'), @("$original;$app", '/TASKS=""'))) {
-  Set-ItemProperty $environment Path $case[0] -Type ExpandString
-  Set-WriteDenied $true
-  try { Invoke-Silently $NewerSetup @('/LANG=en', $case[1]) } finally { Set-WriteDenied $false }
-  Assert ((Get-RawPath) -eq $case[0]) "protected PATH, $($case[1]): PATH is $(Get-RawPath)"
-  Assert (@(Select-String -Path $log -Pattern 'PATH: could not be written' -SimpleMatch).Count -eq 1) "protected PATH, $($case[1]): no reason in the log"
-  Assert (@(Select-String -Path $log -Pattern $warning -SimpleMatch).Count -eq 1) "protected PATH, $($case[1]): no message for the user"
+try {
+  foreach ($case in @(@('ptbr', $original, '/TASKS="addtopath"'), @('en', "$original;$app", '/TASKS=""'))) {
+    $language, $path, $options = $case
+    Set-ItemProperty $environment Path $path -Type ExpandString
+    Set-WriteDenied $true
+    try { Invoke-Silently $NewerSetup @("/LANG=$language", $options) } finally { Set-WriteDenied $false }
+    Assert ((Get-RawPath) -eq $path) "protected PATH, ${options}: PATH is $(Get-RawPath)"
+    Assert-Warned "protected PATH, $options" $language 'PATH: could not be written'
+  }
+} finally {
+  Set-ItemProperty $environment Path $original -Type ExpandString
 }
 'ok (protected PATH)'
 
