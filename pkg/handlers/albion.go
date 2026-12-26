@@ -15,6 +15,7 @@ import (
 
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
@@ -375,10 +376,10 @@ type AlbionHandler struct {
 	stats totalCounters
 
 	// Items database
-	itemDB *items.ItemDatabase
+	itemDB atomic.Pointer[items.ItemDatabase]
 
-	// Mob database for dungeon tier classification (loaded from mobs.json).
-	mobDB *MobDatabase
+	// Mob database for dungeon tier classification.
+	mobDB atomic.Pointer[MobDatabase]
 
 	// Discovery mode tracking
 	discoveredEvents map[int16]*DiscoveredEvent
@@ -737,21 +738,20 @@ func (h *AlbionHandler) GetTotalLoot() int {
 	return h.stats.lootNow()
 }
 
-// LoadItemDatabase loads the item database from ao-bin-dumps
-func (h *AlbionHandler) LoadItemDatabase(path string) error {
-	h.itemDB = items.GetDatabase()
-	return h.itemDB.LoadFromPath(path)
-}
+// LoadGameData uses the items, mobs and zones of the installed game. It may run
+// while events are being handled.
+func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
+	db := items.GetDatabase()
+	db.LoadGame(data.Items)
+	h.itemDB.Store(db)
 
-// LoadMobDatabase loads the mob database from ao-bin-dumps for dungeon tier
-// classification. Errors are non-fatal (tier classification is best-effort).
-func (h *AlbionHandler) LoadMobDatabase(path string) error {
-	db, err := LoadMobDatabase(path)
-	if err != nil {
-		return err
+	mobs := &MobDatabase{mobs: make([]mobEntry, len(data.Mobs)), loaded: true}
+	for i, mob := range data.Mobs {
+		mobs.mobs[i] = mobEntry{UniqueName: mob.UniqueName, Tier: mob.Tier}
 	}
-	h.mobDB = db
-	return nil
+	h.mobDB.Store(mobs)
+
+	useGameZones(data.Zones)
 }
 
 // resolveOperationCode extracts the actual operation code from param[253].
@@ -1475,8 +1475,8 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 
 		// Try to get item name from database
 		itemName := fmt.Sprintf("Item#%d", itemID)
-		if h.itemDB != nil && h.itemDB.IsLoaded() {
-			itemName = h.itemDB.GetItemName(itemID)
+		if db := h.itemDB.Load(); db != nil && db.IsLoaded() {
+			itemName = db.GetItemName(itemID)
 		}
 
 		// Item loot counts every event the client sees (not just the local
@@ -1711,7 +1711,7 @@ func (h *AlbionHandler) handleNewMob(params photon.Params) {
 	if mobIndex == 0 {
 		return
 	}
-	tier := h.mobDB.GetRandomDungeonMobTier(mobIndex)
+	tier := h.mobDB.Load().GetRandomDungeonMobTier(mobIndex)
 	if h.debug.Load() {
 		h.debugNotify(fmt.Sprintf("NewMob index=%d tier=%d", mobIndex, tier), nil)
 	}

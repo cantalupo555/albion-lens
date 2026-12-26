@@ -41,6 +41,8 @@ type SessionHandle interface {
 	SetDebug(bool)
 	// StartPlaySession ends the current play session and starts a new one.
 	StartPlaySession() error
+	// ChooseGameFolder reads the game's data from folder and remembers it.
+	ChooseGameFolder(folder string) error
 	// ExportDiscoveredEvents writes discovered events under dir.
 	ExportDiscoveredEvents(dir string) (string, error)
 }
@@ -73,6 +75,9 @@ func (h managerHandle) Source() Source {
 }
 func (h managerHandle) SetDebug(enabled bool)   { h.mgr.Service().SetDebug(enabled) }
 func (h managerHandle) StartPlaySession() error { return h.mgr.StartPlaySession() }
+func (h managerHandle) ChooseGameFolder(folder string) error {
+	return h.mgr.Service().ChooseGameFolder(folder)
+}
 func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
 	return h.mgr.ExportDiscoveredEvents(dir)
 }

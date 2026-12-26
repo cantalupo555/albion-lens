@@ -22,6 +22,7 @@ describe("wire fixture", () => {
         island_name: "",
         has_dungeon_info: false,
       },
+      game_data: { folder: "/games/albion", items: 12255 },
       session: {
         fame: 321,
         silver: 432,

@@ -6,15 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/pkg/capture"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -30,7 +30,9 @@ type Service struct {
 	device          string
 	debug           bool
 	discovery       bool
-	itemDBPath      string
+	gameFolder      string
+	installedGame   bool
+	gameData        GameDataStatus
 	bpfFilter       string
 	eventBufferSize int
 	statsBufferSize int
@@ -170,18 +172,15 @@ func (s *Service) Start() error {
 		s.emitEvent(event)
 	})
 
-	// Load item database (errors are non-fatal, but the user must know why
-	// loot shows numbers)
-	if err := s.loadItemDatabase(handler); err != nil {
+	// Load items, mobs and zones (errors are non-fatal, but the user must know
+	// why loot shows numbers)
+	if err := s.loadGameData(handler); err != nil {
 		s.emitEvent(GameEvent{
 			Type:      EventTypeWarning,
 			Message:   fmt.Sprintf("Loot will show item numbers instead of names: %v", err),
 			Timestamp: time.Now(),
 		})
 	}
-
-	// Load mob database for dungeon tier classification (errors are non-fatal)
-	_ = s.loadMobDatabase(handler)
 
 	// Create parser
 	parser = photon.NewParser(handler)
@@ -421,50 +420,62 @@ func (s *Service) statsUpdater() {
 	}
 }
 
-// aoBinDumpsPaths returns the common fallback paths for the ao-bin-dumps
-// directory, used when no explicit --items path is provided.
-func aoBinDumpsPaths() []string {
-	return []string{
-		"../ao-bin-dumps",
-		"../../ao-bin-dumps",
-		filepath.Join(os.Getenv("HOME"), "Documents/albion/ao-bin-dumps"),
-	}
+// GameDataStatus tells where the names of items come from.
+type GameDataStatus struct {
+	Folder string // empty when there are no names
+	Items  int
 }
 
-// loadItemDatabase attempts to load the item database into h.
-func (s *Service) loadItemDatabase(h *handlers.AlbionHandler) error {
-	if h == nil {
-		return nil
-	}
-	if s.itemDBPath != "" {
-		return h.LoadItemDatabase(s.itemDBPath)
-	}
-
-	for _, path := range aoBinDumpsPaths() {
-		if _, err := os.Stat(filepath.Join(path, "formatted", "items.json")); err == nil {
-			return h.LoadItemDatabase(path)
-		}
-	}
-
-	return errors.New("no ao-bin-dumps folder with formatted/items.json was found; give one with -items")
+// GameData returns where the names of items come from.
+func (s *Service) GameData() GameDataStatus {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.gameData
 }
 
-// loadMobDatabase attempts to load the mob database into h for dungeon tier
-// classification.
-func (s *Service) loadMobDatabase(h *handlers.AlbionHandler) error {
-	if h == nil {
-		return nil
-	}
-	paths := aoBinDumpsPaths()
-	if s.itemDBPath != "" {
-		paths = []string{s.itemDBPath}
-	}
-	for _, path := range paths {
-		if _, err := os.Stat(filepath.Join(path, "mobs.json")); err == nil {
-			return h.LoadMobDatabase(path)
-		}
-	}
+func (s *Service) setGameData(folder string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.gameData = GameDataStatus{Folder: folder, Items: items.GetDatabase().ItemCount()}
+}
 
+// ChooseGameFolder reads the game at or below folder, uses it at once and
+// remembers it for the next start. On error the data in use is kept.
+func (s *Service) ChooseGameFolder(folder string) error {
+	h := s.currentHandler()
+	if h == nil {
+		return errors.New("service not started")
+	}
+	data, found, err := gamedata.Choose(folder)
+	if data != nil {
+		h.LoadGameData(data)
+		s.setGameData(found)
+	}
+	return err
+}
+
+// loadGameData loads items, mobs and zones into h, from the folder given by the
+// user or else from the installed game.
+func (s *Service) loadGameData(h *handlers.AlbionHandler) error {
+	var data *gamedata.Data
+	var folder string
+	var err error
+	switch {
+	case s.gameFolder != "":
+		data, folder, err = gamedata.LoadFrom(s.gameFolder)
+	case s.installedGame:
+		data, folder, err = gamedata.LoadInstalled()
+	default:
+		err = gamedata.ErrNotFound
+	}
+	if errors.Is(err, gamedata.ErrNotFound) {
+		return fmt.Errorf("%w; choose its folder in Settings, or give it with -items", err)
+	}
+	if err != nil {
+		return err
+	}
+	h.LoadGameData(data)
+	s.setGameData(folder)
 	return nil
 }
 

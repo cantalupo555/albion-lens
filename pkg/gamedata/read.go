@@ -1,0 +1,284 @@
+package gamedata
+
+import (
+	"bufio"
+	"compress/gzip"
+	"crypto/cipher"
+	"crypto/des"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// The files the app reads, relative to the data folder.
+var (
+	itemsFile        = "items.bin"
+	mobsFile         = "mobs.bin"
+	localizationFile = "localization.bin"
+	worldFile        = filepath.Join("cluster", "world.bin")
+	dataFiles        = []string{itemsFile, mobsFile, localizationFile, worldFile}
+)
+
+// The key every data file of the game is encrypted with, as published by
+// AlbionOnline-StatisticsAnalysis.
+var (
+	fileKey = []byte{48, 239, 114, 71, 66, 242, 4, 50}
+	fileIV  = []byte{14, 166, 220, 137, 219, 237, 220, 79}
+)
+
+// decrypter decrypts a stream of whole blocks.
+type decrypter struct {
+	source io.Reader
+	mode   cipher.BlockMode
+	buffer [4096]byte
+	ready  []byte
+}
+
+func (d *decrypter) Read(p []byte) (int, error) {
+	if len(d.ready) == 0 {
+		n, err := io.ReadFull(d.source, d.buffer[:])
+		if n == 0 {
+			return 0, err
+		}
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+			return 0, err
+		}
+		if n%d.mode.BlockSize() != 0 {
+			return 0, errors.New("incomplete encrypted block")
+		}
+		d.mode.CryptBlocks(d.buffer[:n], d.buffer[:n])
+		d.ready = d.buffer[:n]
+	}
+	n := copy(p, d.ready)
+	d.ready = d.ready[n:]
+	return n, nil
+}
+
+// parseFile streams the XML in one data file to parse. The localization is 78 MB
+// once expanded, so nothing here holds a whole file.
+func parseFile(folder, name string, parse func(*xml.Decoder) error) error {
+	file, err := os.Open(filepath.Join(folder, name))
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	block, err := des.NewCipher(fileKey)
+	if err != nil {
+		return err
+	}
+	// The encryption padding after the gzip data is not another gzip member.
+	unzipped, err := gzip.NewReader(bufio.NewReader(&decrypter{source: file, mode: cipher.NewCBCDecrypter(block, fileIV)}))
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	unzipped.Multistream(false)
+	if err := parse(xml.NewDecoder(bufio.NewReaderSize(unzipped, 1<<16))); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+func attribute(element xml.StartElement, name string) string {
+	for _, attr := range element.Attr {
+		if attr.Name.Local == name {
+			return attr.Value
+		}
+	}
+	return ""
+}
+
+// eachElement calls visit for every element with its depth, the root being 1.
+func eachElement(decoder *xml.Decoder, visit func(depth int, element xml.StartElement)) error {
+	depth := 0
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		switch token := token.(type) {
+		case xml.StartElement:
+			depth++
+			visit(depth, token)
+		case xml.EndElement:
+			depth--
+		}
+	}
+}
+
+// itemName is where an item's name is in the localization. Text may have
+// variables, as in "Map (Lvl. {0})", whose values are often keys as well.
+type itemName struct {
+	key       string
+	variables [2]string
+}
+
+// readItems lists the items in the order that gives each one its number, and
+// where to find the name of each. After the items of the file come the empty and
+// full versions of every journal.
+func readItems(folder string) ([]Item, []itemName, error) {
+	var items []Item
+	var names []itemName
+	var journals []string
+	add := func(unique string, name itemName) {
+		items = append(items, Item{Index: len(items) + 1, UniqueName: unique})
+		names = append(names, name)
+	}
+	err := parseFile(folder, itemsFile, func(decoder *xml.Decoder) error {
+		unique, name, enchantments := "", itemName{}, false
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			switch {
+			case depth == 2:
+				enchantments = false
+				if unique = attribute(element, "uniquename"); unique == "" {
+					return
+				}
+				name = itemName{
+					key:       attribute(element, "namelocatag"),
+					variables: [2]string{attribute(element, "descvariable0"), attribute(element, "descvariable1")},
+				}
+				if name.key == "" {
+					name.key = "@ITEMS_" + unique
+				}
+				numbered := unique
+				if level := attribute(element, "enchantmentlevel"); level != "" && level != "0" {
+					numbered += "@" + level
+				}
+				add(numbered, name)
+				if element.Name.Local == "journalitem" {
+					journals = append(journals, unique)
+				}
+			case depth == 3:
+				enchantments = element.Name.Local == "enchantments"
+			case depth == 4 && enchantments && unique != "":
+				add(unique+"@"+attribute(element, "enchantmentlevel"), name)
+			}
+		})
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(items) == 0 {
+		return nil, nil, fmt.Errorf("%s: no items", itemsFile)
+	}
+	for _, journal := range journals {
+		for _, state := range []string{"_EMPTY", "_FULL"} {
+			add(journal+state, itemName{key: "@ITEMS_" + journal + state})
+		}
+	}
+	return items, names, nil
+}
+
+// readNames gives each item its English name, when the game has one.
+func readNames(folder string, items []Item, names []itemName) error {
+	texts := make(map[string]string, len(names))
+	for _, name := range names {
+		for _, key := range append(name.variables[:], name.key) {
+			if strings.HasPrefix(key, "@") {
+				texts[strings.ToUpper(key)] = ""
+			}
+		}
+	}
+	err := parseFile(folder, localizationFile, func(decoder *xml.Decoder) error {
+		key, wanted, english, text := "", false, false, false
+		for {
+			token, err := decoder.RawToken() // twice as fast, and the names need no more
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			switch token := token.(type) {
+			case xml.StartElement:
+				switch token.Name.Local {
+				case "tu":
+					key = strings.ToUpper(attribute(token, "tuid"))
+					_, wanted = texts[key]
+				case "tuv":
+					english = attribute(token, "lang") == "EN-US"
+				case "seg":
+					text = english && wanted
+				}
+			case xml.EndElement:
+				text = false
+			case xml.CharData:
+				if text {
+					texts[key] = strings.TrimSpace(string(token))
+				}
+			}
+		}
+	})
+	if err != nil {
+		return err
+	}
+	for i, name := range names {
+		text := texts[strings.ToUpper(name.key)]
+		for number, value := range name.variables {
+			if strings.HasPrefix(value, "@") {
+				value = texts[strings.ToUpper(value)]
+			}
+			text = strings.ReplaceAll(text, "{"+strconv.Itoa(number)+"}", value)
+		}
+		items[i].Name = text
+	}
+	return nil
+}
+
+func readMobs(folder string) ([]Mob, error) {
+	var mobs []Mob
+	err := parseFile(folder, mobsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			if depth != 2 || element.Name.Local != "Mob" {
+				return
+			}
+			tier, _ := strconv.Atoi(attribute(element, "tier"))
+			mobs = append(mobs, Mob{UniqueName: attribute(element, "uniquename"), Tier: tier})
+		})
+	})
+	if err == nil && len(mobs) == 0 {
+		err = fmt.Errorf("%s: no mobs", mobsFile)
+	}
+	return mobs, err
+}
+
+// zoneFile matches the zones whose file name tells the area and tier, such as
+// 4206_WRL_MN_AUTO_T5_KPR_ROY.cluster.xml. Expeditions, arenas and islands have a
+// tier there too, but it says nothing about their risk.
+var zoneFile = regexp.MustCompile(`_(WRL|CTY|HBS|DNG)_[A-Z]+_[A-Z0-9]+_T(\d)_[A-Z]+(?:_(OUT|ROY))?[_.]`)
+
+func readZones(folder string) ([]Zone, error) {
+	var zones []Zone
+	err := parseFile(folder, worldFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(_ int, element xml.StartElement) {
+			// The same element without a file only points to a zone.
+			file := attribute(element, "file")
+			if element.Name.Local != "cluster" || file == "" {
+				return
+			}
+			zone := Zone{Index: attribute(element, "id"), Name: attribute(element, "displayname"), Type: attribute(element, "type")}
+			if match := zoneFile.FindStringSubmatch(file); match != nil {
+				zone.Area = match[3]
+				if zone.Area == "" && match[1] == "CTY" {
+					zone.Area = "CTY"
+				}
+				if zone.Area != "" {
+					zone.Tier = match[2]
+				}
+			}
+			zones = append(zones, zone)
+		})
+	})
+	if err == nil && len(zones) == 0 {
+		err = fmt.Errorf("%s: no zones", worldFile)
+	}
+	return zones, err
+}

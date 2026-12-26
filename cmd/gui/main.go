@@ -65,12 +65,12 @@ func (e *appEmitter) wire(app *application.App) {
 // backendOptions builds the capture backend options from the CLI flags,
 // mirroring the TUI wiring (debug always, device/items conditional).
 func backendOptions(debug bool, device, items string) []backend.Option {
-	opts := []backend.Option{backend.WithDebug(debug)}
+	opts := []backend.Option{backend.WithDebug(debug), backend.WithInstalledGame()}
 	if device != "" {
 		opts = append(opts, backend.WithDevice(device))
 	}
 	if items != "" {
-		opts = append(opts, backend.WithItemDatabasePath(items))
+		opts = append(opts, backend.WithGameFolder(items))
 	}
 	return opts
 }
@@ -138,6 +138,22 @@ func quitWhenRunning(app *application.App) func() {
 	return func() { application.InvokeAsync(app.Quit) }
 }
 
+// pickGameFolder asks for the game's folder. It returns nothing when the user
+// gives up.
+func pickGameFolder(app *application.App) (string, error) {
+	folder, err := app.Dialog.OpenFile().
+		SetTitle("Choose the Albion Online folder").
+		CanChooseDirectories(true).
+		CanChooseFiles(false).
+		ShowHiddenFiles(true). // Steam is in one on Linux
+		TreatsFilePackagesAsDirectories(true).
+		PromptForSingleSelection()
+	if err != nil && strings.Contains(err.Error(), "cancelled by user") {
+		return "", nil // how Wails reports it on Windows
+	}
+	return folder, err
+}
+
 // appSteps are the parts of a run, in the order they happen.
 type appSteps struct {
 	start  func() error // begins the capture
@@ -170,7 +186,7 @@ func main() {
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
 	debugFlag := flag.Bool("debug", false, "enable handler debug output")
 	discoverFlag := flag.Bool("discover", false, "dump discovered events to output/ on exit")
-	itemsFlag := flag.String("items", "", "path to item database directory")
+	itemsFlag := flag.String("items", "", "folder of the game, for item names, dungeon tiers and maps (default: found by itself)")
 	switch err := parseFlags(term, flag.CommandLine, os.Args[1:]); {
 	case errors.Is(err, flag.ErrHelp):
 		return
@@ -190,6 +206,7 @@ func main() {
 	backendOpts := backendOptions(*debugFlag, *deviceFlag, *itemsFlag)
 
 	emitter := &appEmitter{}
+	var app *application.App // set before the window, and so any click, exists
 	svc := gui.NewService(gui.ServiceOptions{
 		NewSession: func(notify func(level, message string)) gui.SessionHandle {
 			mgr := session.New(session.Options{
@@ -199,10 +216,11 @@ func main() {
 			})
 			return gui.NewManagerHandle(mgr)
 		},
-		Emitter: emitter,
+		Emitter:    emitter,
+		PickFolder: func() (string, error) { return pickGameFolder(app) },
 	})
 
-	app := application.New(appOptions(svc))
+	app = application.New(appOptions(svc))
 	emitter.wire(app)
 
 	err := runApp(term, quitWhenRunning(app), appSteps{

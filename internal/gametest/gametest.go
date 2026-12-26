@@ -1,0 +1,109 @@
+// Package gametest makes a tiny installed game for tests.
+package gametest
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/cipher"
+	"crypto/des"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// The files of the game. The parts are the odd cases of the real ones.
+const (
+	Items = `<?xml version="1.0" encoding="utf-8"?>
+<items>
+  <shopcategories><shopcategory id="weapons" /></shopcategories>
+  <!-- <simpleitem uniquename="T1_COMMENTED" /> -->
+  <hideoutitem uniquename="UNIQUE_HIDEOUT" />
+  <equipmentitem uniquename="T4_BAG" enchantmentlevel="0">
+    <craftingrequirements><craftresource uniquename="T4_LEATHER" /></craftingrequirements>
+    <enchantments>
+      <enchantment enchantmentlevel="1"><craftresource uniquename="T4_RUNE" /></enchantment>
+      <enchantment enchantmentlevel="2" />
+    </enchantments>
+  </equipmentitem>
+  <simpleitem uniquename="T4_PLANKS_LEVEL1" enchantmentlevel="1" />
+  <journalitem uniquename="T8_JOURNAL_FISHING" />
+  <simpleitem uniquename="QUESTITEM_MAP" namelocatag="@EXPEDITION_TOKEN" descvariable0="@LEVEL_3" descvariable1="North" />
+  <simpleitem uniquename="T4_ARTEFACT_BOW" descvariable0="@ITEMS_T4_BAG" />
+  <simpleitem uniquename="T5_NAMELESS_THING" />
+</items>`
+	Mobs = `<?xml version="1.0"?>
+<Mobs>
+  <Mob uniquename="T5_MOB_KEEPER" tier="5"><Loot><Mob uniquename="NESTED" /></Loot></Mob>
+  <Mob uniquename="T4_MOB_RD_UNDEAD" tier="4" />
+</Mobs>`
+	Localization = `<?xml version="1.0"?>
+<tmx><body>
+  <tu tuid="@ITEMS_UNIQUE_HIDEOUT"><tuv xml:lang="DE-DE"><seg>Versteck</seg></tuv><tuv xml:lang="EN-US"><seg>Hideout Kit</seg></tuv><tuv xml:lang="FR-FR"><seg>Kit</seg></tuv></tu>
+  <tu tuid="@items_t4_bag"><tuv xml:lang="EN-US"><seg>Adept's Bag</seg></tuv></tu>
+  <tu tuid="@ITEMS_T4_PLANKS_LEVEL1"><tuv xml:lang="EN-US"><seg>Pine &amp; Planks</seg></tuv></tu>
+  <tu tuid="@ITEMS_T8_JOURNAL_FISHING_FULL"><tuv xml:lang="EN-US"><seg>Journal (Full)</seg></tuv></tu>
+  <tu tuid="@EXPEDITION_TOKEN"><tuv xml:lang="EN-US"><seg>Map (Lvl. {0}) - {1}</seg></tuv></tu>
+  <tu tuid="@LEVEL_3"><tuv xml:lang="EN-US"><seg>3</seg></tuv></tu>
+  <tu tuid="@ITEMS_T4_ARTEFACT_BOW"><tuv xml:lang="EN-US"><seg>Carved Bone</seg></tuv></tu>
+</body></tmx>`
+	World = `<?xml version="1.0"?>
+<world><clusters>
+  <cluster id="3005" file="3005_CTY_HL_AUTO_T7_NON.cluster.xml" displayname="Caerleon Market" type="PLAYERCITY">
+    <exits><cluster id="9999" /></exits>
+  </cluster>
+  <cluster id="9999" file="9999_WRL_MN_AUTO_T6_KPR_ROY.cluster.xml" displayname="New Peak" type="OPENPVP_RED" />
+  <cluster id="9998" file="9998_WRL_FR_AUTO_T5_KPR_OUT_Q1.cluster.xml" displayname="New Forest" type="OPENPVP_BLACK_1" />
+  <cluster id="TNL-001" file="TNL-001_RDS_RO_AUTO_T4_AVA_AVA.cluster.xml" displayname="Renamed Road" type="TUNNEL" />
+  <cluster id="NEW-MIST" file="NEW-MIST_WRL_MI_GREEN_T6_UND_MIS.cluster.xml" displayname="New Mist" type="MISTS" />
+  <cluster id="NEW-EXP" file="NEW-EXP_EXP_FR_GREEN_T6_KPR.cluster.xml" displayname="New Expedition" type="EXPEDITION" />
+</clusters></world>`
+)
+
+// Write puts the game's files in folder, encrypted as the game does. Changes
+// replace the content of a file, by its name without extension.
+func Write(t testing.TB, folder string, changes map[string]string) {
+	t.Helper()
+	for name, content := range map[string]string{
+		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World,
+	} {
+		if change, ok := changes[name]; ok {
+			content = change
+		}
+		path := filepath.Join(folder, filepath.FromSlash(name)+".bin")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, encrypt(t, content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Isolate keeps the app's data and cache out of the real folders.
+func Isolate(t testing.TB) {
+	t.Helper()
+	home := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_DATA_HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, home)
+	}
+}
+
+func encrypt(t testing.TB, content string) []byte {
+	t.Helper()
+	var zipped bytes.Buffer
+	writer := gzip.NewWriter(&zipped)
+	if _, err := writer.Write([]byte("\ufeff" + content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	block, err := des.NewCipher([]byte{48, 239, 114, 71, 66, 242, 4, 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	padding := block.BlockSize() - zipped.Len()%block.BlockSize()
+	data := append(zipped.Bytes(), bytes.Repeat([]byte{byte(padding)}, padding)...)
+	cipher.NewCBCEncrypter(block, []byte{14, 166, 220, 137, 219, 237, 220, 79}).CryptBlocks(data, data)
+	return data
+}

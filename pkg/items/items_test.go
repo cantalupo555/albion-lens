@@ -1,11 +1,10 @@
 package items
 
 import (
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
+
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 )
 
 // resetDatabase resets the global database for testing
@@ -230,128 +229,6 @@ func TestGetItemName(t *testing.T) {
 	}
 }
 
-// indexedItems is an excerpt of formatted/items.json (2026-11-26).
-const indexedItems = `[
-	{"Index": "1", "UniqueName": "UNIQUE_HIDEOUT", "LocalizedNames": {"EN-US": "Hideout Construction Kit"}},
-	{"Index": "1501", "UniqueName": "T5_ARTEFACT_2H_KNUCKLES_HELL", "LocalizedNames": null},
-	{"Index": "4501", "UniqueName": "T7_SHOES_LEATHER_UNDEAD@3"},
-	{"Index": "12254", "UniqueName": "T8_JOURNAL_FISHING_EMPTY"},
-	{"Index": "12255", "UniqueName": "T8_JOURNAL_FISHING_FULL"}
-]`
-
-// groupedItems has the format of the items.json at the root of ao-bin-dumps.
-const groupedItems = `{"items": {"simpleitem": [{"@uniquename": "T4_BAG"}]}}`
-
-func writeItems(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLoadFromFileUsesGameIndexes(t *testing.T) {
-	resetDatabase()
-	db := GetDatabase()
-	path := filepath.Join(t.TempDir(), "items.json")
-	writeItems(t, path, indexedItems)
-
-	if err := db.LoadFromFile(path); err != nil {
-		t.Fatal(err)
-	}
-	if !db.IsLoaded() || db.ItemCount() != 5 {
-		t.Fatalf("loaded = %v, count = %d; want true, 5", db.IsLoaded(), db.ItemCount())
-	}
-	for id, want := range map[int32]string{
-		1:     "Unique Hideout",
-		1501:  "T5 Artefact 2h Knuckles Hell",
-		4501:  "T7.3 Shoes Leather Undead",
-		12254: "T8 Journal Fishing Empty",
-		12255: "T8 Journal Fishing Full",
-		2:     "Item#2",
-	} {
-		if got := db.GetItemName(id); got != want {
-			t.Errorf("item %d = %q, want %q", id, got, want)
-		}
-	}
-	info, ok := db.GetByUniqueName("T7_SHOES_LEATHER_UNDEAD@3")
-	if want := (ItemInfo{UniqueName: "T7_SHOES_LEATHER_UNDEAD@3", Index: 4501, Tier: 7, Enchantment: 3}); !ok || info != want {
-		t.Errorf("got %+v, %v; want %+v", info, ok, want)
-	}
-}
-
-func TestLoadFromFileErrors(t *testing.T) {
-	for name, content := range map[string]string{
-		"invalid JSON":        "not valid json",
-		"grouped by category": groupedItems,
-		"empty list":          "[]",
-		"no usable item":      `[{"Index": "x", "UniqueName": "T4_BAG"}, {"Index": "1"}]`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			resetDatabase()
-			db := GetDatabase()
-			dir := t.TempDir()
-			good, bad := filepath.Join(dir, "good.json"), filepath.Join(dir, "bad.json")
-			writeItems(t, good, indexedItems)
-			writeItems(t, bad, content)
-
-			if err := db.LoadFromFile(bad); err == nil || db.IsLoaded() {
-				t.Fatalf("err = %v, loaded = %v; want an error and nothing loaded", err, db.IsLoaded())
-			}
-			if err := db.LoadFromFile(good); err != nil {
-				t.Fatal(err)
-			}
-			if err := db.LoadFromFile(bad); err == nil || !strings.Contains(err.Error(), bad) {
-				t.Fatalf("err = %v; want one that names %s", err, bad)
-			}
-			if got := db.GetItemName(1501); db.ItemCount() != 5 || got != "T5 Artefact 2h Knuckles Hell" {
-				t.Errorf("a failed load left %d items and item 1501 = %q", db.ItemCount(), got)
-			}
-		})
-	}
-}
-
-func TestLoadFromFileNotFound(t *testing.T) {
-	resetDatabase()
-	if err := GetDatabase().LoadFromFile(filepath.Join(t.TempDir(), "items.json")); err == nil {
-		t.Error("expected error for nonexistent file")
-	}
-}
-
-func TestLoadFromPath(t *testing.T) {
-	for name, tc := range map[string]struct{ file, base string }{
-		"dump folder":      {"formatted/items.json", "."},
-		"formatted folder": {"formatted/items.json", "formatted"},
-		"parent folder":    {"ao-bin-dumps/formatted/items.json", "."},
-		"sibling folder":   {"ao-bin-dumps/formatted/items.json", "app"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			resetDatabase()
-			db := GetDatabase()
-			dir := t.TempDir()
-			writeItems(t, filepath.Join(dir, tc.file), indexedItems)
-			// A real dump also has the grouped file, which must not win.
-			writeItems(t, filepath.Join(dir, tc.file, "../../items.json"), groupedItems)
-
-			if err := db.LoadFromPath(filepath.Join(dir, tc.base)); err != nil {
-				t.Fatal(err)
-			}
-			if db.ItemCount() != 5 {
-				t.Errorf("got %d items, want 5", db.ItemCount())
-			}
-		})
-	}
-}
-
-func TestLoadFromPathNotFound(t *testing.T) {
-	resetDatabase()
-	if err := GetDatabase().LoadFromPath(t.TempDir()); err == nil {
-		t.Error("expected error when there is no item list")
-	}
-}
-
 // TestConcurrentAccess tests thread safety
 func TestConcurrentAccess(t *testing.T) {
 	resetDatabase()
@@ -377,4 +254,34 @@ func TestConcurrentAccess(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestLoadGameReplacesTheItems(t *testing.T) {
+	resetDatabase()
+	db := GetDatabase()
+	db.LoadGame([]gamedata.Item{{Index: 4501, UniqueName: "T7_SHOES_LEATHER_UNDEAD@3"}})
+	info, ok := db.GetByUniqueName("T7_SHOES_LEATHER_UNDEAD@3")
+	if want := (ItemInfo{UniqueName: "T7_SHOES_LEATHER_UNDEAD@3", Index: 4501, Tier: 7, Enchantment: 3}); !ok || info != want {
+		t.Errorf("got %+v, %v; want %+v", info, ok, want)
+	}
+	db.LoadGame([]gamedata.Item{
+		{Index: 1, UniqueName: "UNIQUE_HIDEOUT", Name: "Hideout Kit"},
+		{Index: 2, UniqueName: "T4_BAG", Name: "Adept's Bag"},
+		{Index: 3, UniqueName: "T4_BAG@1", Name: "Adept's Bag"},
+		{Index: 4, UniqueName: "T5_NAMELESS_THING@2"},
+	})
+	for id, want := range map[int]string{
+		1:    "Hideout Kit",
+		2:    "T4 Adept's Bag",
+		3:    "T4.1 Adept's Bag",
+		4:    "T5.2 Nameless Thing",
+		4501: "Item#4501", // only in the previous list
+	} {
+		if got := db.GetItemName(id); got != want {
+			t.Errorf("item %d = %q, want %q", id, got, want)
+		}
+	}
+	if !db.IsLoaded() || db.ItemCount() != 4 {
+		t.Errorf("loaded = %v, count = %d; want true, 4", db.IsLoaded(), db.ItemCount())
+	}
 }

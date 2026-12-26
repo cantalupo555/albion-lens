@@ -103,12 +103,12 @@ func TestWithDiscovery(t *testing.T) {
 	}
 }
 
-// TestWithItemDatabasePath tests item database path option
-func TestWithItemDatabasePath(t *testing.T) {
-	s := New(WithItemDatabasePath("/path/to/items"))
+// TestWithGameFolder tests item database path option
+func TestWithGameFolder(t *testing.T) {
+	s := New(WithGameFolder("/path/to/items"))
 
-	if s.itemDBPath != "/path/to/items" {
-		t.Errorf("expected '/path/to/items', got '%s'", s.itemDBPath)
+	if s.gameFolder != "/path/to/items" {
+		t.Errorf("expected '/path/to/items', got '%s'", s.gameFolder)
 	}
 }
 
@@ -165,7 +165,7 @@ func TestMultipleOptions(t *testing.T) {
 		WithDevice("wlan0"),
 		WithDebug(true),
 		WithDiscovery(true),
-		WithItemDatabasePath("/db/path"),
+		WithGameFolder("/db/path"),
 		WithBPFFilter("udp"),
 		WithEventBufferSize(200),
 		WithStatsBufferSize(20),
@@ -180,8 +180,8 @@ func TestMultipleOptions(t *testing.T) {
 	if s.discovery != true {
 		t.Error("discovery: expected true")
 	}
-	if s.itemDBPath != "/db/path" {
-		t.Errorf("itemDBPath: expected '/db/path', got '%s'", s.itemDBPath)
+	if s.gameFolder != "/db/path" {
+		t.Errorf("gameFolder: expected '/db/path', got '%s'", s.gameFolder)
 	}
 	if s.bpfFilter != "udp" {
 		t.Errorf("bpfFilter: expected 'udp', got '%s'", s.bpfFilter)
@@ -759,7 +759,7 @@ func newServiceWithStatsUpdater(t *testing.T) *Service {
 // retry path relies on: a failed session is discarded and a fresh Service is
 // created for the next attempt.
 func TestServiceStartFailureCleansUp(t *testing.T) {
-	s := New(withItemList(t))
+	s := New(withGame(t))
 	s.captureStarter = func() error {
 		return errors.New("simulated capture failure")
 	}
@@ -977,7 +977,7 @@ func TestServiceStopNoPanicOnRapidTeardown(t *testing.T) {
 // service (closing channels before capture launches) and Start then runs
 // goroutines on closed channels.
 func TestServiceStopWaitsForStart(t *testing.T) {
-	s := New(withItemList(t))
+	s := New(withGame(t))
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	released := false
@@ -1076,7 +1076,7 @@ func TestServicePreCaptureHookRunsBeforeCapture(t *testing.T) {
 // hook fails Start through the normal teardown path instead of leaving the
 // service running with no goroutines started.
 func TestServicePreCaptureHookPanicFailsStart(t *testing.T) {
-	s := New(withItemList(t), WithPreCaptureHook(func(*handlers.AlbionHandler) {
+	s := New(withGame(t), WithPreCaptureHook(func(*handlers.AlbionHandler) {
 		panic("boom")
 	}))
 
@@ -1104,7 +1104,7 @@ func TestServicePreCaptureHookPanicFailsStart(t *testing.T) {
 // running service reaches the published handler immediately (observable as
 // the handler debug event), and SetDebug(false) stops it again.
 func TestServiceSetDebugAfterPublishPropagates(t *testing.T) {
-	s := New(withItemList(t))
+	s := New(withGame(t))
 	s.captureStarter = func() error { return nil }
 	if err := s.Start(); err != nil {
 		t.Fatalf("Start: %v", err)

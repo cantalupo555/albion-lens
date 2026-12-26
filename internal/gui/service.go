@@ -56,6 +56,9 @@ type ServiceOptions struct {
 	// block, never call back into Start/Stop) for warnings to reach the
 	// frontend as albion:log events.
 	NewSession func(notify func(level, message string)) SessionHandle
+	// PickFolder asks the user for the game's folder, and returns nothing when
+	// they give up.
+	PickFolder func() (string, error)
 	// Emitter receives every frontend event.
 	Emitter Emitter
 	// BatchWindow bounds event-batch latency (default 50ms, matching the TUI
@@ -69,6 +72,7 @@ type ServiceOptions struct {
 // diagnostics to the frontend. A Service is single-use: Start once, then Stop.
 type Service struct {
 	newSession  func(notify func(level, message string)) SessionHandle
+	pickFolder  func() (string, error)
 	emitter     Emitter
 	batchWindow time.Duration
 	flushSize   int
@@ -117,6 +121,7 @@ func NewService(opts ServiceOptions) *Service {
 	}
 	return &Service{
 		newSession:  opts.NewSession,
+		pickFolder:  opts.PickFolder,
 		emitter:     opts.Emitter,
 		batchWindow: batchWindow,
 		flushSize:   flushSize,
@@ -326,6 +331,24 @@ func (s *Service) StartPlaySession() error {
 	}
 	s.emitSnapshot(src)
 	return nil
+}
+
+// ChooseGameFolder asks the user for the game's folder and reads its data. The
+// folder does not come from the frontend, which must not reach the disk.
+func (s *Service) ChooseGameFolder() error {
+	s.mu.Lock()
+	sess, src := s.session, s.src
+	s.mu.Unlock()
+	if sess == nil || s.pickFolder == nil {
+		return errors.New("gui: session not started")
+	}
+	folder, err := s.pickFolder()
+	if err != nil || folder == "" {
+		return err
+	}
+	err = sess.ChooseGameFolder(folder)
+	s.emitSnapshot(src) // also on error: the folder may be in use but not saved
+	return err
 }
 
 // ExportDiscoveredEvents delegates to the session's discovery export,

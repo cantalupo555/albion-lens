@@ -9,6 +9,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/google/gopacket v1.1.19
 	github.com/wailsapp/wails/v3 v3.2.0
+	golang.org/x/sync v0.23.0
 	golang.org/x/sys v0.51.0
 )
 
@@ -30,6 +31,5 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
-	golang.org/x/sync v0.23.0 // indirect
 	golang.org/x/term v0.46.0 // indirect
 )

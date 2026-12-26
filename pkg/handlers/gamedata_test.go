@@ -1,0 +1,69 @@
+package handlers
+
+import (
+	"testing"
+
+	"github.com/cantalupo555/albion-lens/internal/gametest"
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+func loadGame(t *testing.T, h *AlbionHandler) {
+	t.Helper()
+	gametest.Isolate(t)
+	folder := t.TempDir()
+	gametest.Write(t, folder, nil)
+	data, err := gamedata.Load(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.LoadGameData(data)
+	t.Cleanup(func() { gameZones.Store(nil) })
+}
+
+func TestLoadGameDataZones(t *testing.T) {
+	const road = "TNL-001"
+	if before := ClusterDisplay(road); before == road || before == "Renamed Road" {
+		t.Fatalf("the embedded road is %q", before)
+	}
+	loadGame(t, NewAlbionHandler())
+	for index, want := range map[string]string{
+		"3005":    "Caerleon", // our own name wins
+		"9999":    "New Peak · T6 · Red",
+		"9998":    "New Forest · T5 · Black",
+		road:      "Renamed Road",
+		"NEW-EXP": "New Expedition", // its tier tells nothing about risk
+		"4213":    clusterDataDisplay("4213"),
+		"nowhere": "nowhere",
+	} {
+		if got := ClusterDisplay(index); got != want {
+			t.Errorf("ClusterDisplay(%q) = %q, want %q", index, got, want)
+		}
+	}
+	if got := ClusterName("9999"); got != "New Peak" {
+		t.Errorf("ClusterName = %q", got)
+	}
+}
+
+// clusterDataDisplay is what an embedded zone shows without the game.
+func clusterDataDisplay(index string) string {
+	zones := gameZones.Swap(nil)
+	defer gameZones.Store(zones)
+	return ClusterDisplay(index)
+}
+
+func TestLoadGameDataMobsAndItems(t *testing.T) {
+	h := enterDungeonHelper(t)
+	loadGame(t, h)
+	h.OnEvent(0, photon.MapParams{
+		byte(252): int16(events.EventNewMob),
+		byte(1):   int32(inGameMobIndexOffset + 1),
+	})
+	if active := h.GetActiveDungeon(); active == nil || active.Tier != 3 {
+		t.Errorf("active run = %+v, want tier 3", active)
+	}
+	if got := h.itemDB.Load().GetItemName(3); got != "T4.1 Adept's Bag" {
+		t.Errorf("item 3 = %q", got)
+	}
+}

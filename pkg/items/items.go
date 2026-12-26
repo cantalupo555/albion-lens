@@ -1,14 +1,14 @@
-// Package items provides item ID to name translation using ao-bin-dumps data
+// Package items provides item ID to name translation using the data of the
+// installed game
 package items
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 )
 
 // ItemDatabase holds the loaded items data
@@ -22,9 +22,10 @@ type ItemDatabase struct {
 // ItemInfo contains item information
 type ItemInfo struct {
 	UniqueName  string
-	Index       int // Number the game uses for the item in network events
-	Tier        int // Parsed tier (1-8)
-	Enchantment int // Enchantment level (0-4)
+	Name        string // English name, empty when the game has none
+	Index       int    // Number the game uses for the item in network events
+	Tier        int    // Parsed tier (1-8)
+	Enchantment int    // Enchantment level (0-4)
 }
 
 // Global database instance
@@ -42,73 +43,34 @@ func GetDatabase() *ItemDatabase {
 	return db
 }
 
-// LoadFromFile loads items from the formatted/items.json file of ao-bin-dumps.
-// On error the items already loaded are kept.
-func (d *ItemDatabase) LoadFromFile(filePath string) error {
+// LoadGame replaces the items by those of the installed game.
+func (d *ItemDatabase) LoadGame(list []gamedata.Item) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-
-	data, err := os.ReadFile(filePath)
-	if err != nil {
-		return fmt.Errorf("failed to read items file: %w", err)
+	d.items = make(map[string]ItemInfo, len(list))
+	d.itemsByID = make(map[int]ItemInfo, len(list))
+	for _, item := range list {
+		info := ItemInfo{UniqueName: item.UniqueName, Name: item.Name, Index: item.Index}
+		info.Tier, info.Enchantment = parseTierAndEnchantment(info.UniqueName)
+		d.items[info.UniqueName] = info
+		d.itemsByID[info.Index] = info
 	}
-
-	if err := d.parseItemsJSON(data); err != nil {
-		return fmt.Errorf("%s: %w", filePath, err)
-	}
-	return nil
-}
-
-// LoadFromPath finds and loads the item list from an ao-bin-dumps folder, its
-// formatted subfolder, or a folder next to or above it.
-func (d *ItemDatabase) LoadFromPath(basePath string) error {
-	paths := []string{
-		filepath.Join(basePath, "formatted", "items.json"),
-		filepath.Join(basePath, "ao-bin-dumps", "formatted", "items.json"),
-		filepath.Join(basePath, "..", "ao-bin-dumps", "formatted", "items.json"),
-		filepath.Join(basePath, "items.json"),
-	}
-
-	for _, path := range paths {
-		if _, err := os.Stat(path); err == nil {
-			return d.LoadFromFile(path)
-		}
-	}
-
-	return fmt.Errorf("formatted/items.json not found in any of the expected locations")
-}
-
-// parseItemsJSON parses the item list. It needs the formatted file because the
-// items.json at the root of the dump does not carry the Index of each item.
-func (d *ItemDatabase) parseItemsJSON(data []byte) error {
-	var list []struct {
-		Index      string
-		UniqueName string
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return fmt.Errorf("not the formatted item list of ao-bin-dumps: %w", err)
-	}
-
-	items := make(map[string]ItemInfo, len(list))
-	itemsByID := make(map[int]ItemInfo, len(list))
-	for _, entry := range list {
-		index, err := strconv.Atoi(entry.Index)
-		if err != nil || entry.UniqueName == "" {
-			continue
-		}
-		info := ItemInfo{UniqueName: entry.UniqueName, Index: index}
-		info.Tier, info.Enchantment = parseTierAndEnchantment(entry.UniqueName)
-		items[info.UniqueName] = info
-		itemsByID[index] = info
-	}
-	if len(itemsByID) == 0 {
-		return fmt.Errorf("the item list has no items")
-	}
-
-	d.items = items
-	d.itemsByID = itemsByID
 	d.loaded = true
-	return nil
+}
+
+// displayName is the name players know, with the tier in front, since it alone
+// does not tell the enchantment: "T4.1 Adept's Bag".
+func (info ItemInfo) displayName() string {
+	if info.Name == "" {
+		return formatItemName(info.UniqueName)
+	}
+	switch {
+	case info.Tier == 0:
+		return info.Name
+	case info.Enchantment == 0:
+		return fmt.Sprintf("T%d %s", info.Tier, info.Name)
+	}
+	return fmt.Sprintf("T%d.%d %s", info.Tier, info.Enchantment, info.Name)
 }
 
 // parseTierAndEnchantment extracts tier and enchantment from item name
@@ -157,17 +119,17 @@ func (d *ItemDatabase) GetItemName(itemID interface{}) string {
 	switch id := itemID.(type) {
 	case int:
 		if info, ok := d.itemsByID[id]; ok {
-			return formatItemName(info.UniqueName)
+			return info.displayName()
 		}
 		return fmt.Sprintf("Item#%d", id)
 	case int32:
 		if info, ok := d.itemsByID[int(id)]; ok {
-			return formatItemName(info.UniqueName)
+			return info.displayName()
 		}
 		return fmt.Sprintf("Item#%d", id)
 	case int64:
 		if info, ok := d.itemsByID[int(id)]; ok {
-			return formatItemName(info.UniqueName)
+			return info.displayName()
 		}
 		return fmt.Sprintf("Item#%d", id)
 	case string:
