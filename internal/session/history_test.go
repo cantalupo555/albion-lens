@@ -178,6 +178,24 @@ func TestPlayHistoryMovesSessionWhenServerIsConfirmed(t *testing.T) {
 	}
 }
 
+// The server can be confirmed between two packets.
+func TestPlayHistoryMovesSavedSessionWithoutNewTraffic(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(0.1, 0)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	r.in.region = europe
+	r.Update()
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 || got[0].Server.DirName() != europe {
+		t.Errorf("stored = %+v, want one Europe session", got)
+	}
+}
+
 func TestPlayHistoryStartNew(t *testing.T) {
 	r := newPlayRig(t)
 	r.play(0, 0)
