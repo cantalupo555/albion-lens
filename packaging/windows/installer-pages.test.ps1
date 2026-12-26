@@ -116,7 +116,7 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   }
   $lists = @([Win]::Children($wizard, 'TNewCheckListBox'))
   Assert ($lists.Count -eq 1) "${name}: want one list of options, got $($lists.Count)"
-  $want = if ($wantNpcap) { Get-Message $language GetNpcap } else { 'Launch Albion Lens' }
+  $want = if ($wantNpcap) { Get-Message $language GetNpcap } else { @{ en = 'Launch Albion Lens'; ptbr = 'Iniciar o Albion Lens' }[$language] }
   $items = [Win]::Items($lists[0])
   Assert (($items -join '|') -ceq $want) "${name}: want the option '$want', got '$($items -join '|')'"
   $list = Get-Rect $lists[0]
@@ -142,15 +142,25 @@ try {
   New-Item -ItemType Directory "$system\Npcap" | Out-Null
   $dllFolder = $true
   Copy-Item "$NpcapDlls\wpcap.dll" "$system\Npcap"
-  $wizard = Open-LastPage 'with-npcap-en' 'en'
-  Assert-LastPage 'with Npcap' $wizard 'en' $false
+  foreach ($language in 'en', 'ptbr') {
+    $wizard = Open-LastPage "with-npcap-$language" $language
+    Assert-LastPage "with Npcap, $language" $wizard $language $false
+    Close-Setup
+  }
+  # WinPcap puts its library here instead.
+  Move-Item "$system\Npcap\wpcap.dll" $system
+  $wizard = Open-LastPage 'with-winpcap-en' 'en'
+  Assert-LastPage 'with WinPcap' $wizard 'en' $false
 } catch {
   $screen = [Win]::Top('TWizardForm') | Select-Object -First 1
   if ($screen) { Save-Picture $screen 'failure' }
   throw
 } finally {
   Close-Setup
-  if ($dllFolder) { Remove-Item "$system\Npcap" -Recurse }
+  if ($dllFolder) {
+    Remove-Item "$system\Npcap" -Recurse
+    if (Test-Path "$system\wpcap.dll") { Remove-Item "$system\wpcap.dll" }
+  }
   if (Test-Path "$app\unins000.exe") { Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
   # The uninstaller continues in a copy of itself, so wait for the folder to go.
   for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }

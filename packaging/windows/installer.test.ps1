@@ -160,6 +160,26 @@ try {
 }
 'ok (unreadable PATH)'
 
+# The same when Windows does not allow writing it.
+function Set-WriteDenied([bool]$denied) {
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($environment.Substring('HKLM:\'.Length), 'ReadWriteSubTree', 'ChangePermissions, ReadPermissions')
+  $administrators = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+  $rule = New-Object Security.AccessControl.RegistryAccessRule $administrators, 'SetValue', 'Deny'
+  $access = $key.GetAccessControl('Access')
+  if ($denied) { $access.AddAccessRule($rule) } else { $access.RemoveAccessRuleSpecific($rule) }
+  $key.SetAccessControl($access)
+  $key.Close()
+}
+foreach ($case in @(@($original, '/TASKS="addtopath"'), @("$original;$app", '/TASKS=""'))) {
+  Set-ItemProperty $environment Path $case[0] -Type ExpandString
+  Set-WriteDenied $true
+  try { Invoke-Silently $NewerSetup @('/LANG=en', $case[1]) } finally { Set-WriteDenied $false }
+  Assert ((Get-RawPath) -eq $case[0]) "protected PATH, $($case[1]): PATH is $(Get-RawPath)"
+  Assert (@(Select-String -Path $log -Pattern 'PATH: could not be written' -SimpleMatch).Count -eq 1) "protected PATH, $($case[1]): no reason in the log"
+  Assert (@(Select-String -Path $log -Pattern $warning -SimpleMatch).Count -eq 1) "protected PATH, $($case[1]): no message for the user"
+}
+'ok (protected PATH)'
+
 # The installer adds its folder at the end, but others may move it.
 Set-ItemProperty $environment Path "$app;$original" -Type ExpandString
 
