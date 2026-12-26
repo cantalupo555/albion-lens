@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 )
 
@@ -129,5 +131,40 @@ func TestManagerHandleStopDelegatesToRunningManager(t *testing.T) {
 	}
 	if err := handle.Start(); err == nil || !strings.Contains(err.Error(), "stopped") {
 		t.Errorf("Start after Stop = %v, want already-stopped error", err)
+	}
+}
+
+// TestManagerHandlePlaySessions verifies the production adapter exposes the
+// Manager's play sessions, bounded, and forwards the manual start.
+func TestManagerHandlePlaySessions(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	start := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	for _, region := range []string{"UserData-AMERICA", "UserData-EUROPE"} {
+		stored := make([]session.PlaySession, 300)
+		for i := range stored {
+			at := start.Add(time.Duration(i) * time.Hour)
+			stored[i] = session.PlaySession{StartedAt: at, EndedAt: at.Add(time.Minute)}
+		}
+		path, err := storage.DataFileFor(region, storage.PlaySessionsFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.Save(path, stored); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handle := NewManagerHandle(session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	}))
+	_ = handle.Start() // the history loads before the capture fails
+	got := handle.Source().Snapshot().PlaySessions
+	if len(got) != 500 {
+		t.Fatalf("PlaySessions = %d, want the newest 500 of 600", len(got))
+	}
+	if want := start.Add(299 * time.Hour); !got[0].StartedAt.Equal(want) {
+		t.Errorf("newest = %v, want %v", got[0].StartedAt, want)
+	}
+	if err := handle.StartPlaySession(); err == nil || !strings.Contains(err.Error(), "capture is not running") {
+		t.Errorf("StartPlaySession = %v, want the Manager's not-running error", err)
 	}
 }

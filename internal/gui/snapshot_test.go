@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
@@ -981,5 +982,30 @@ func TestEventWireFixture(t *testing.T) {
 		if !bytes.Equal(want, append(data, '\n')) {
 			t.Errorf("event wire fixture mismatch (%s)\ngot:\n%s\nwant:\n%s", name, data, want)
 		}
+	}
+}
+
+func TestToPlaySessionDTOs(t *testing.T) {
+	start := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	got := toPlaySessionDTOs([]session.PlaySessionInfo{
+		{
+			PlaySession: session.PlaySession{
+				StartedAt: start, EndedAt: start.Add(time.Hour),
+				StatValues: handlers.StatValues{Fame: 1, Silver: 2, Respec: 3, RespecSilver: 4, Kills: 5, Deaths: 6, Loot: 7},
+			},
+			Server: serverdetect.ServerLocationAsia,
+			Active: true,
+		},
+		{},
+	})
+	want := []PlaySessionDTO{
+		{
+			StartedAt: start, EndedAt: start.Add(time.Hour), Active: true, Server: "Asia",
+			StatValuesDTO: StatValuesDTO{Fame: 1, Silver: 2, Respec: 3, RespecSilver: 4, Kills: 5, Deaths: 6, Loot: 7},
+		},
+		{Server: "Unknown"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("DTOs = %+v, want %+v", got, want)
 	}
 }

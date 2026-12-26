@@ -265,7 +265,8 @@ func (p *playHistory) Save() error {
 	return errors.Join(errs...)
 }
 
-// Recent returns up to limit sessions of all regions, newest first.
+// Recent returns up to limit sessions of all regions, newest first. A limit
+// below one returns none.
 func (p *playHistory) Recent(limit int) []PlaySessionInfo {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -288,7 +289,7 @@ func (p *playHistory) Recent(limit int) []PlaySessionInfo {
 		}
 		return b.StartedAt.Compare(a.StartedAt)
 	})
-	return all[:min(limit, len(all))]
+	return all[:max(0, min(limit, len(all)))]
 }
 
 // capSessions drops the oldest sessions over the retention limit.

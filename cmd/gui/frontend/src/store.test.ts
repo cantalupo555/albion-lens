@@ -406,13 +406,17 @@ describe("store", () => {
     expect(store.snapshot().debug_filter).toEqual([]);
     store.applySnapshot({
       ...store.emptySnapshot(),
+      play_sessions: null,
       debug_filter: null,
     } as unknown as Snapshot);
+    expect(store.snapshot().play_sessions).toEqual([]);
     expect(store.snapshot().debug_filter).toEqual([]);
     store.applySnapshot({
       ...store.emptySnapshot(),
+      play_sessions: {},
       debug_filter: {},
     } as unknown as Snapshot);
+    expect(store.snapshot().play_sessions).toEqual([]);
     expect(store.snapshot().debug_filter).toEqual([]);
   });
 
@@ -724,6 +728,37 @@ describe("store", () => {
     expect(store.viewKeyAction({ key: "2", target: { isContentEditable: true } })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", target: { tagName: "DIV" } })).toBe("eventlog");
     expect(store.viewKeyAction({ key: "2", target: null })).toBe("eventlog");
+  });
+
+  it("createStartSessionHandler ignores clicks while pending and recovers", async () => {
+    const errors: string[] = [];
+    const pending = store.createPendingToggle();
+    let calls = 0;
+    let settle: { resolve: () => void; reject: (err: Error) => void } | undefined;
+    const start = store.createStartSessionHandler({
+      begin: () => pending.begin(),
+      finish: () => pending.finish(),
+      startPlaySession: () => {
+        calls++;
+        return new Promise<void>((resolve, reject) => {
+          settle = { resolve, reject };
+        });
+      },
+      onError: (message) => errors.push(message),
+    });
+    const first = start();
+    await start();
+    expect(calls).toBe(1);
+    settle?.reject(new Error("boom"));
+    await first;
+    expect(errors).toEqual(["", "Could not start a new session: Error: boom"]);
+    const second = start();
+    expect(calls).toBe(2);
+    settle?.resolve();
+    await second;
+    expect(errors.slice(2)).toEqual([""]);
+    expect(pending.begin()).toBe(true);
+    pending.finish();
   });
 
   it("applyDebugToggle saves only after setDebug resolves and routes errors", async () => {

@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { PlaySessionDTO } from "../api";
 import { startPlaySession } from "../api";
 import { formatDateTime, formatElapsedMs, formatInt } from "../format";
-import { createPendingToggle, snapshot } from "../store";
+import { createPendingToggle, createStartSessionHandler, snapshot } from "../store";
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
@@ -21,19 +21,12 @@ export default function Sessions() {
   const [error, setError] = createSignal("");
   const start = createPendingToggle();
 
-  const onStart = async () => {
-    if (!start.begin()) {
-      return;
-    }
-    setError("");
-    try {
-      await startPlaySession();
-    } catch (err) {
-      setError(`Could not start a new session: ${String(err)}`);
-    } finally {
-      start.finish();
-    }
-  };
+  const onStart = createStartSessionHandler({
+    begin: () => start.begin(),
+    finish: () => start.finish(),
+    startPlaySession,
+    onError: setError,
+  });
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">

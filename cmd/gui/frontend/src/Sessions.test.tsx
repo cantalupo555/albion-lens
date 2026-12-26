@@ -42,13 +42,14 @@ describe("Sessions view", () => {
       play_sessions: [
         session({ server: "Europe", active: true, ended_at: "2026-12-06T15:00:30Z", fame: 777 }),
         session({ fame: 8000, silver: 9100, loot: 14, kills: 5, deaths: 3 }),
+        session({ ended_at: "2026-12-06T15:01:00Z", fame: 10 }),
       ],
     });
     const rows = render()
       .split("<tr")
       .slice(2)
       .map((row) => row.replace(/<!--.*?-->/g, ""));
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     const cells = rows.map((row) =>
       [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((m) => m[1].replace(/<[^>]*>/g, "").trim()),
     );
@@ -65,5 +66,7 @@ describe("Sessions view", () => {
       "5",
       "3",
     ]);
+    // One minute is the shortest session with a rate.
+    expect(cells[2].slice(1, 5)).toEqual(["1m 0s", "Americas", "10", "600"]);
   });
 });

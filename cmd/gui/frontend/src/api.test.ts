@@ -101,6 +101,11 @@ describe("api runtime wrappers", () => {
     ]);
   });
 
+  it("startPlaySession propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(startPlaySession()).rejects.toThrow("boom");
+  });
+
   it("subscribes with literal event names and unwraps ev.data", () => {
     const snapSeen: unknown[] = [];
     const eventsSeen: unknown[] = [];

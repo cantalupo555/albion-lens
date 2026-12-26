@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   throwDungeons: false,
   throwDebugFilter: false,
   throwSettings: false,
+  throwSessions: false,
 }));
 
 vi.mock("./api", () => ({
@@ -78,7 +79,12 @@ vi.mock("./views/Dungeons", () => ({
   },
 }));
 
-vi.mock("./views/Sessions", () => ({ default: () => <div>MockSessions</div> }));
+vi.mock("./views/Sessions", () => ({
+  default: () => {
+    if (h.throwSessions) throw new Error("sessions boom");
+    return <div>MockSessions</div>;
+  },
+}));
 
 vi.mock("./views/DebugFilter", () => ({
   default: () => {
@@ -99,6 +105,7 @@ beforeEach(async () => {
   h.throwDungeons = false;
   h.throwDebugFilter = false;
   h.throwSettings = false;
+  h.throwSessions = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
   h.store = store;
@@ -139,6 +146,12 @@ describe("App wiring", () => {
     expect(zoneIdx).toBeGreaterThan(settingsIdx);
     expect(dungeonsIdx).toBeGreaterThan(zoneIdx);
     expect(debugFilterIdx).toBeGreaterThan(dungeonsIdx);
+    const sessionsIdx = html.indexOf('data-view="sessions"');
+    expect(sessionsIdx).toBeGreaterThan(debugFilterIdx);
+    const sessionsSeg = html.slice(sessionsIdx, sessionsIdx + 420);
+    expect(sessionsSeg).toContain('aria-keyshortcuts="7"');
+    expect(sessionsSeg).toMatch(/<kbd>(?:<!--\$-->)?7(?:<!--\/>-->)?<\/kbd>/);
+    expect(html).not.toContain("MockSessions");
     expect(html).not.toContain("MockZone");
     expect(html).not.toContain("MockDungeons");
     expect(html).not.toContain("MockDebugFilter");
@@ -237,6 +250,7 @@ describe("App wiring", () => {
         "MockZone",
         "MockDungeons",
         "MockDebugFilter",
+        "MockSessions",
       ]) {
         if (other !== marker) {
           expect(seeded).not.toContain(other);
@@ -380,6 +394,19 @@ describe("App wiring", () => {
     expect(htmlFilter).toContain('role="alert"');
     expect(htmlFilter).toContain("debugfilter boom");
     expect(htmlFilter).toContain("Dungeons");
+  });
+
+  it("falls back per-view while navigation survives a Sessions crash", async () => {
+    h.throwSessions = true;
+    h.store.setActiveView("sessions");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    const html = renderToString(() => createComponent(App, {}));
+    expect(html).toContain("Something went wrong:");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("sessions boom");
+    expect(html).toContain("Dashboard");
   });
 
   it("renders the Errored fallback when Dashboard throws", async () => {

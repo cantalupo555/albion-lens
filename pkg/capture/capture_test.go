@@ -598,6 +598,10 @@ func TestStartOnDevice_FakeSourceDeliversPacket(t *testing.T) {
 	src := newFakeSource(layers.LinkTypeRaw, rawUDPFrame("10.0.0.1", "10.0.0.2", 40000, 5056, []byte("hello")))
 	ch := make(chan packetResult, 1)
 	c := newCaptureWithOpener(packetResultHandler(ch), fakeOpener(src))
+	if got := c.LastPacketTime(); !got.IsZero() {
+		t.Errorf("LastPacketTime before any packet = %v, want zero", got)
+	}
+	before := time.Now()
 	if err := c.StartOnDevice("fake0"); err != nil {
 		t.Fatalf("StartOnDevice with fake source: %v", err)
 	}
@@ -608,6 +612,9 @@ func TestStartOnDevice_FakeSourceDeliversPacket(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for fake-source packet delivery")
+	}
+	if got := c.LastPacketTime(); got.Before(before) || got.After(time.Now()) {
+		t.Errorf("LastPacketTime = %v, want the delivery time", got)
 	}
 	c.Stop()
 	if !src.closed.Load() {

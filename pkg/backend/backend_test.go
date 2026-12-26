@@ -402,6 +402,9 @@ func TestServiceIsOnlineWithoutCapture(t *testing.T) {
 	if s.IsOnline() {
 		t.Error("service should not be online without capture")
 	}
+	if got := s.LastTraffic(); !got.IsZero() {
+		t.Errorf("LastTraffic without capture = %v, want zero", got)
+	}
 }
 
 // TestServiceSessionMetricsWithoutHandler tests session metrics without handler
@@ -853,6 +856,7 @@ func TestServiceAccessorsConcurrentWithStart(t *testing.T) {
 				_ = s.Handler()
 				_ = s.ParserStats()
 				_ = s.IsOnline()
+				_ = s.LastTraffic()
 				_ = s.CurrentServer()
 				_ = s.CurrentZone()
 				_ = s.TotalFame()

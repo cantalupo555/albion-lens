@@ -76,17 +76,16 @@ func (f *fakeSource) setSnap(snap Snapshot) {
 }
 
 type fakeSession struct {
-	src        *fakeSource
-	order      *[]string
-	startErr   error
-	startGate  chan struct{}
-	exportDir  string
-	started    atomic.Bool
-	stopped    atomic.Bool
-	debug      atomic.Bool
-	exportErr  error
-	playStarts atomic.Int32
-	playErr    error
+	src       *fakeSource
+	order     *[]string
+	startErr  error
+	startGate chan struct{}
+	exportDir string
+	started   atomic.Bool
+	stopped   atomic.Bool
+	debug     atomic.Bool
+	exportErr error
+	playErr   error
 }
 
 func (f *fakeSession) Start() error {
@@ -105,8 +104,15 @@ func (f *fakeSession) Source() Source {
 	return f.src
 }
 
-func (f *fakeSession) StartPlaySession() error { f.playStarts.Add(1); return f.playErr }
-func (f *fakeSession) SetDebug(enabled bool)   { f.debug.Store(enabled) }
+func (f *fakeSession) StartPlaySession() error {
+	if f.playErr != nil {
+		return f.playErr
+	}
+	f.src.setSnap(Snapshot{PlaySessions: []PlaySessionDTO{{Server: "Asia", Active: true}}})
+	return nil
+}
+
+func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
 
 func (f *fakeSession) ExportDiscoveredEvents(dir string) (string, error) {
 	f.exportDir = dir
@@ -2205,14 +2211,21 @@ func TestServiceStartPlaySession(t *testing.T) {
 	if err := svc.StartPlaySession(); err != nil {
 		t.Fatal(err)
 	}
-	if got := sess.playStarts.Load(); got != 1 {
-		t.Errorf("session starts = %d, want 1", got)
+	emits := emitter.byName(EventNameSnapshot)
+	if len(emits) != 1 {
+		t.Fatalf("snapshots after the start = %d, want 1", len(emits))
 	}
-	if got := len(emitter.byName(EventNameSnapshot)); got != 1 {
-		t.Errorf("snapshots after the start = %d, want 1", got)
+	// Both the pushed and the polled snapshot carry the new session.
+	for _, snap := range []Snapshot{emits[0].data.(Snapshot), svc.GetSnapshot()} {
+		if len(snap.PlaySessions) != 1 || snap.PlaySessions[0].Server != "Asia" {
+			t.Errorf("PlaySessions = %+v, want the new session", snap.PlaySessions)
+		}
 	}
 	sess.playErr = errors.New("boom")
 	if err := svc.StartPlaySession(); !errors.Is(err, sess.playErr) {
 		t.Errorf("StartPlaySession = %v, want the session error", err)
+	}
+	if got := emitter.count(EventNameSnapshot); got != 1 {
+		t.Errorf("snapshots after a failed start = %d, want still 1", got)
 	}
 }

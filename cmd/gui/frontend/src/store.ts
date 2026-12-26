@@ -325,6 +325,30 @@ export function createPendingToggle() {
   };
 }
 
+// createStartSessionHandler runs the manual session start: a click while
+// one is pending is ignored, and a rejection goes to the error line.
+// Extracted from the view so it is unit-testable without a DOM.
+export function createStartSessionHandler(deps: {
+  begin: () => boolean;
+  finish: () => void;
+  startPlaySession: () => Promise<void>;
+  onError: (message: string) => void;
+}): () => Promise<void> {
+  return async () => {
+    if (!deps.begin()) {
+      return;
+    }
+    deps.onError("");
+    try {
+      await deps.startPlaySession();
+    } catch (err: unknown) {
+      deps.onError(`Could not start a new session: ${String(err)}`);
+    } finally {
+      deps.finish();
+    }
+  };
+}
+
 // toggleRevertValue decides the checkbox restore after a toggle: when
 // the attempt left an error, the control reverts to the snapshot value;
 // otherwise the browser's own flip stands (the next snapshot confirms).
