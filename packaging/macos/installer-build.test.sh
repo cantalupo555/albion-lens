@@ -28,7 +28,10 @@ EOF
 cat > "$TMP/fakebin/productbuild" <<'EOF'
 #!/usr/bin/env bash
 while [ "$#" -gt 1 ]; do
-  case "$1" in --distribution) cp "$2" "$SEEN/distribution.xml" ;; esac
+  case "$1" in
+    --distribution) cp "$2" "$SEEN/distribution.xml" ;;
+    --package-path) [ -f "$2/component.pkg" ] || exit 1; touch "$SEEN/component-found" ;;
+  esac
   shift
 done
 echo partial > "$1"
@@ -60,13 +63,19 @@ echo "ok (both architectures, output in a new folder)"
 
 cmp "$TMP/tui" "$SEEN/root/usr/local/bin/albion-lens" || fail "the TUI is not in the package"
 cmp "$TMP/gui" "$SEEN/root/Applications/AlbionLens.app/Contents/MacOS/albion-lens-gui" || fail "the GUI is not in the package"
-for file in "$SEEN/root/usr/local/bin/albion-lens" "$SEEN/scripts/postinstall" \
-  "$SEEN/root/Library/Application Support/AlbionLens/install-access-bpf.sh" \
-  "$SEEN/root/Library/Application Support/AlbionLens/uninstall.sh"; do
-  [ -x "$file" ] || fail "$file is missing or not executable"
+here="$(dirname "$SCRIPT")"
+support="$SEEN/root/Library/Application Support/AlbionLens"
+cmp "$here/installer/postinstall" "$SEEN/scripts/postinstall" || fail "wrong postinstall"
+cmp "$here/install-access-bpf.sh" "$support/install-access-bpf.sh" || fail "wrong install-access-bpf.sh"
+cmp "$here/installer/uninstall.sh" "$support/uninstall.sh" || fail "wrong uninstall.sh"
+for file in "$SEEN/root/usr/local/bin/albion-lens" "$SEEN/scripts/postinstall" "$support"/*; do
+  [ -x "$file" ] || fail "$file is not executable"
 done
+[ -e "$SEEN/component-found" ] || fail "productbuild was not told where component.pkg is"
+id="$(sed -n 's/.*--identifier \([^ ]*\) .*/\1/p' "$SEEN/pkgbuild")"
+[ "$(grep -c "<pkg-ref id=\"$id\"" "$SEEN/distribution.xml")" -eq 2 ] || fail "the distribution does not refer to the package '$id'"
 grep -q -- "--version 1.2.3 " "$SEEN/pkgbuild" || fail "wrong version: $(cat "$SEEN/pkgbuild")"
-cmp "$(dirname "$SCRIPT")/installer/components.plist" "$SEEN/components.plist" || fail "the component settings were not used"
+cmp "$here/installer/components.plist" "$SEEN/components.plist" || fail "the component settings were not used"
 echo "ok (content)"
 
 echo previous > "$TMP/kept.pkg"

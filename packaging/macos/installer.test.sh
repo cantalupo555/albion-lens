@@ -13,7 +13,7 @@ daemon="/Library/LaunchDaemons/$id.bpf.plist"
 tmp="$(mktemp -d)"
 copy="$HOME/albion-lens-installer-test"
 # Lets the program that holds /dev/bpf0 end before its folder goes away.
-trap 'touch "$tmp/release"; wait; rm -rf "${tmp:?}" "${copy:?}"' EXIT
+trap 'touch "$tmp/release"; wait || true; rm -rf "${tmp:?}" "${copy:?}"' EXIT
 fail() { echo "FAIL $*" >&2; ls -l /dev/bpf* | head -5 >&2; exit 1; }
 folders() { stat -f '%N %Su:%Sg %Lp' / /Applications /Library "/Library/Application Support" /Library/LaunchDaemons /usr/local /usr/local/bin; }
 # What a Mac without Wireshark has after it starts.
@@ -27,7 +27,7 @@ wait_for_capture() { # <step> [first device to check]
 check_installed() { # <step> <tui> <gui>
   cmp "$2" "$tui" || fail "$1: not the expected TUI"
   cmp "$3" "$app/Contents/MacOS/albion-lens-gui" || fail "$1: not the expected GUI"
-  for file in "$daemon" "$support/allow-capture.sh"; do
+  for file in "$daemon" "$support/allow-capture.sh" "$tui" "$app/Contents/MacOS/albion-lens-gui"; do
     [ "$(stat -f '%Su:%Sg' "$file")" = root:wheel ] || fail "$1: $file is not owned by root"
   done
   [ "$(folders)" = "$before" ] || fail "$1: folder permissions changed: $(diff <(echo "$before") <(folders))"
@@ -93,12 +93,21 @@ pkgutil --pkg-info "$id" | grep -qx "version: $7" || fail "upgrade: $(pkgutil --
 wait_for_capture upgrade
 echo "ok (upgrade)"
 
-# From Finder there is no SUDO_USER, so the person using the screen counts.
 person="$(stat -f %Su /dev/console)"
-[ "$person" != root ] || fail "nobody is using the screen, so this case cannot run"
+[ "$person" != root ] || fail "nobody is using the screen, so the next cases cannot run"
 sudo dseditgroup -o edit -d "$person" -t user access_bpf
 pkgutil --expand "$4" "$tmp/newer"
-sudo env -u SUDO_USER "$(find "$tmp/newer" -name postinstall)"
+postinstall="$(find "$tmp/newer" -name postinstall)"
+
+# With sudo, the account that ran it counts, not the one using the screen.
+sudo env SUDO_USER=nobody "$postinstall"
+dseditgroup -o checkmember -m nobody access_bpf || fail "sudo: the account did not get the permission"
+! dseditgroup -o checkmember -m "$person" access_bpf || fail "sudo: $person got the permission instead"
+sudo dseditgroup -o edit -d nobody -t user access_bpf
+echo "ok (installed by another account)"
+
+# From Finder there is no SUDO_USER, so the person using the screen counts.
+sudo env -u SUDO_USER "$postinstall"
 dseditgroup -o checkmember -m "$person" access_bpf || fail "Finder: $person did not get the permission"
 echo "ok (opened from Finder)"
 

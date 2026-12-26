@@ -269,21 +269,19 @@ FAIL_DEVICES="bpf0 bpf7" PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || rc=$?
 [ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 97 ] || { echo "FAIL allow-capture: one failure stopped the others" >&2; exit 1; }
 echo "ok (devices given to the group)"
 
-# Case 16c: each device is opened, since that makes macOS create the next one.
-# A pipe lets its writer go on only when someone opens it for reading.
-mkdir "$TMP/pipes" "$TMP/opened"
-for i in $(seq 0 98); do
-  mkfifo "$TMP/pipes/bpf$i"
-  (: > "$TMP/pipes/bpf$i" && : > "$TMP/opened/$i") 2>/dev/null &
-done
-sed "s|/dev/bpf|$TMP/pipes/bpf|g" "$SUPPORT/allow-capture.sh" > "$TMP/allow-pipes.sh"
-PATH="$TMP/devbin:$PATH" sh "$TMP/allow-pipes.sh" || { echo "FAIL allow-capture: exit $? with pipes" >&2; exit 1; }
-for _ in $(seq 20); do [ "$(ls "$TMP/opened" | wc -l)" -lt 99 ] || break; sleep 0.1; done
-opened="$(ls "$TMP/opened" | wc -l)"
-# shellcheck disable=SC2046 # one argument per process
-kill $(jobs -p) 2>/dev/null || true
-[ "$opened" -eq 99 ] || { echo "FAIL allow-capture: opened $opened devices, want bpf0 to bpf98" >&2; exit 1; }
-echo "ok (every device opened)"
+# Case 16c: macOS creates a device only when the one before it is opened, so
+# they are opened in order and get the group afterwards. Opening is replaced by
+# a function that does what macOS does.
+mkdir "$TMP/lazy"
+(umask 077 && : > "$TMP/lazy/bpf0")
+{
+  echo 'open_device() { [ -e "$LAZY/bpf$1" ] && : > "$LAZY/bpf$(($1 + 1))"; }'
+  sed -e 's|(: <"/dev/bpf$i")|open_device "$i"|' -e "s|/dev/bpf|$TMP/lazy/bpf|g" "$SUPPORT/allow-capture.sh"
+} > "$TMP/allow-lazy.sh"
+(umask 077 && LAZY="$TMP/lazy" PATH="$TMP/devbin:$PATH" sh "$TMP/allow-lazy.sh") || { echo "FAIL allow-capture: exit $? with devices created on demand" >&2; exit 1; }
+ready="$(ls -l "$TMP/lazy" | grep -c '^-rw-rw----')" || true
+[ "$ready" -eq 100 ] || { echo "FAIL allow-capture: $ready devices ready, want bpf0 to bpf98 and the one macOS adds" >&2; exit 1; }
+echo "ok (devices opened in order, then given to the group)"
 
 # Case 17: a service that does not load is an error.
 out="$(FAKE_FAIL_BOOTSTRAP=1 env -u SUDO_USER bash "$SCRIPT" 2>&1)" && { echo "FAIL bootstrap: expected nonzero exit" >&2; exit 1; }
