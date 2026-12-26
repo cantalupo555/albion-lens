@@ -473,10 +473,6 @@ jobs:
             arch: amd64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    env:
-      # Without it the GUI could need the macOS of the runner. Same version as in
-      # packaging/macos/installer/distribution.xml.
-      MACOSX_DEPLOYMENT_TARGET: '13.0'
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
