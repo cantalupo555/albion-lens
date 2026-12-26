@@ -173,11 +173,11 @@ func (s *Service) Start() error {
 	})
 
 	// Load items, mobs and zones (errors are non-fatal, but the user must know
-	// why loot shows numbers)
+	// why loot and maps show numbers)
 	if err := s.loadGameData(handler); err != nil {
 		s.emitEvent(GameEvent{
 			Type:      EventTypeWarning,
-			Message:   fmt.Sprintf("Could not read the game's data, so loot may show item numbers instead of names: %v", err),
+			Message:   fmt.Sprintf("Could not read the game's data, so loot and maps may show numbers instead of names: %v", err),
 			Timestamp: time.Now(),
 		})
 	}

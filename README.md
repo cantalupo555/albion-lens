@@ -103,7 +103,6 @@ See [BUILD.md](BUILD.md).
 ## References
 
 - [Photon Engine](https://www.photonengine.com/) - The networking middleware used by Albion Online
-- [ao-bin-dumps](https://github.com/Albion-Online-OpenRadar/ao-bin-dumps) - Source of the built-in map list
 - [ao-loot-logger](https://github.com/matheussampaio/ao-loot-logger) - Primary inspiration for Photon parsing
 - [AlbionOnline-StatisticsAnalysis](https://github.com/Triky313/AlbionOnline-StatisticsAnalysis) - Reference for some features
 
