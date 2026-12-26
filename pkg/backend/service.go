@@ -177,7 +177,7 @@ func (s *Service) Start() error {
 	if err := s.loadGameData(handler); err != nil {
 		s.emitEvent(GameEvent{
 			Type:      EventTypeWarning,
-			Message:   fmt.Sprintf("Loot will show item numbers instead of names: %v", err),
+			Message:   fmt.Sprintf("Could not read the game's data, so loot may show item numbers instead of names: %v", err),
 			Timestamp: time.Now(),
 		})
 	}
@@ -440,7 +440,8 @@ func (s *Service) setGameData(folder string) {
 }
 
 // ChooseGameFolder reads the game at or below folder, uses it at once and
-// remembers it for the next start. On error the data in use is kept.
+// remembers it for the next start. The data in use is kept when the folder cannot
+// be read; when only remembering it fails, the new data is used all the same.
 func (s *Service) ChooseGameFolder(folder string) error {
 	h := s.currentHandler()
 	if h == nil {

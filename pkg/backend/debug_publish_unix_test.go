@@ -93,9 +93,9 @@ func runDebugPublishScenario(t *testing.T, initial, during bool) bool {
 // made while Start is still preparing (game data load, handler not yet
 // published) is applied to the handler at publish time instead of being
 // lost to the snapshot taken at Start entry, in both directions. The load
-// is blocked deterministically on a FIFO: the open of mobs.bin unblocks only
-// when the test writer opens the other end, by which point SetDebug has
-// landed.
+// is blocked deterministically on a FIFO in place of mobs.bin: the writer opens
+// it, which shows that the load has begun, and writes only after SetDebug has
+// returned, so the handler is always published later.
 func TestServiceSetDebugDuringStartAppliesAtPublish(t *testing.T) {
 	t.Run("false snapshot turned true during load reaches handler", func(t *testing.T) {
 		if !runDebugPublishScenario(t, false, true) {
