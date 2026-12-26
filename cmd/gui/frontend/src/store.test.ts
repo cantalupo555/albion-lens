@@ -748,10 +748,14 @@ describe("store", () => {
     });
     const first = start();
     await start();
+    await start(); // the ignored click must not clear the pending state
     expect(calls).toBe(1);
     settle?.reject(new Error("boom"));
     await first;
     expect(errors).toEqual(["", "Could not start a new session: Error: boom"]);
+    expect(store.logs().map((l) => [l.level, l.message])).toEqual([
+      ["error", "Could not start a new session: Error: boom"],
+    ]);
     const second = start();
     expect(calls).toBe(2);
     settle?.resolve();

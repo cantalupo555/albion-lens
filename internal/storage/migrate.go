@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // PlaySessionsFile is the per-region play session history.
@@ -80,7 +81,7 @@ func MigrateLegacyData(region string) error {
 			continue
 		}
 		name := e.Name()
-		if !isJSONFile(name) || name == PlaySessionsFile {
+		if !isJSONFile(name) || strings.EqualFold(name, PlaySessionsFile) {
 			continue
 		}
 		src := filepath.Join(root, name)

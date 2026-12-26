@@ -316,6 +316,23 @@ func TestPlayHistoryRegionChangeWhileIdle(t *testing.T) {
 		wantSession{"Americas", 0, 10, 100, false})
 }
 
+// The first traffic after a gap can come with the server change already made.
+func TestPlayHistoryStartsOnNewServerAfterGap(t *testing.T) {
+	for _, idleUpdate := range []bool{true, false} {
+		r := newPlayRig(t)
+		r.play(0, 0)
+		r.play(10, 100)
+		if idleUpdate {
+			r.idle(30)
+		}
+		r.in.region = europe
+		r.play(40, 5)
+		r.expect(t,
+			wantSession{"Europe", 40, 40, 5, true},
+			wantSession{"Americas", 0, 10, 100, false})
+	}
+}
+
 func TestPlayHistorySplitsBriefSessionWithGains(t *testing.T) {
 	r := newPlayRig(t)
 	r.play(0, 0)
@@ -413,6 +430,37 @@ func TestPlayHistoryRecentLimit(t *testing.T) {
 		if got := r.Recent(limit); len(got) != want {
 			t.Errorf("Recent(%d) = %d sessions, want %d", limit, len(got), want)
 		}
+	}
+}
+
+func TestPlayHistoryRecentIsNewestFirstAcrossServers(t *testing.T) {
+	r := newPlayRig(t)
+	for i, region := range []string{europe, america, europe, america} {
+		r.in.region = region
+		r.play(float64(i*60), 1)
+		r.idle(float64(i*60 + 20))
+	}
+	r.expect(t,
+		wantSession{"Americas", 180, 180, 1, false},
+		wantSession{"Europe", 120, 120, 1, false},
+		wantSession{"Americas", 60, 60, 1, false},
+		wantSession{"Europe", 0, 0, 1, false})
+}
+
+// Without a data directory the history stays in memory: an empty root would
+// otherwise resolve to the working directory.
+func TestPlayHistorySaveWithoutDataDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	h := newPlayHistory(func() playSample {
+		return playSample{gains: gainsOf(1), traffic: time.Now()}
+	})
+	h.StartNew()
+	h.Update()
+	if err := h.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+		t.Errorf("working directory = %v (%v), want it empty", entries, err)
 	}
 }
 

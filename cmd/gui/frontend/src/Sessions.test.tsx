@@ -1,3 +1,5 @@
+process.env.TZ = "America/New_York";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaySessionDTO } from "./api";
 
@@ -95,7 +97,7 @@ describe("Sessions view", () => {
     );
     expect(cells[0][0]).toContain("Active");
     expect(cells[0].slice(1, 5)).toEqual(["30s", "Europe", "777", "—"]);
-    expect(cells[1][0]).toMatch(/^2026-12-0\d \d\d:\d\d$/);
+    expect(cells[1][0]).toBe("2026-12-06 10:00");
     expect(cells[1].slice(1)).toEqual([
       "2h 0m 0s",
       "Americas",

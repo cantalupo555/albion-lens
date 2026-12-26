@@ -143,6 +143,8 @@ func (p *playHistory) updateLocked() {
 			p.endLocked()
 		}
 		if p.active == nil {
+			// The old server has no part in a session that starts now.
+			p.region = s.region
 			p.startLocked(traffic)
 		}
 		if traffic.After(p.active.EndedAt) {

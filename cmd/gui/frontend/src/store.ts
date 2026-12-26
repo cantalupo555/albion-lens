@@ -326,7 +326,8 @@ export function createPendingToggle() {
 }
 
 // createStartSessionHandler runs the manual session start: a click while
-// one is pending is ignored, and a rejection goes to the error line.
+// one is pending is ignored, and a rejection goes to the error line and
+// the diagnostics log.
 // Extracted from the view so it is unit-testable without a DOM.
 export function createStartSessionHandler(deps: {
   begin: () => boolean;
@@ -342,7 +343,9 @@ export function createStartSessionHandler(deps: {
     try {
       await deps.startPlaySession();
     } catch (err: unknown) {
-      deps.onError(`Could not start a new session: ${String(err)}`);
+      const message = `Could not start a new session: ${String(err)}`;
+      deps.onError(message);
+      applyLog({ level: "error", message, timestamp: new Date().toISOString() });
     } finally {
       deps.finish();
     }
