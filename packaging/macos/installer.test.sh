@@ -11,8 +11,9 @@ tui=/usr/local/bin/albion-lens
 support="/Library/Application Support/AlbionLens"
 daemon="/Library/LaunchDaemons/$id.bpf.plist"
 tmp="$(mktemp -d)"
+copy="$HOME/albion-lens-installer-test"
 # Lets the program that holds /dev/bpf0 end before its folder goes away.
-trap 'touch "$tmp/release"; wait; rm -rf "${tmp:?}"' EXIT
+trap 'touch "$tmp/release"; wait; rm -rf "${tmp:?}" "${copy:?}"' EXIT
 fail() { echo "FAIL $*" >&2; ls -l /dev/bpf* | head -5 >&2; exit 1; }
 folders() { stat -f '%N %Su:%Sg %Lp' / /Applications /Library "/Library/Application Support" /Library/LaunchDaemons /usr/local /usr/local/bin; }
 # What a Mac without Wireshark has after it starts.
@@ -39,7 +40,7 @@ check_removed() { # <step>
 }
 
 echo "Capture devices on this machine:"; ls -l /dev/bpf* | head -3
-for path in "$app" "$tui" "$support" "$daemon"; do [ ! -e "$path" ] || fail "$path already exists"; done
+for path in "$app" "$tui" "$support" "$daemon" "$copy"; do [ ! -e "$path" ] || { echo "FAIL $path already exists" >&2; trap - EXIT; exit 1; }; done
 ! cmp -s "$2" "$5" && ! cmp -s "$3" "$6" || fail "both packages have the same programs"
 sudo mkdir -p /usr/local/bin
 before="$(folders)"
@@ -48,6 +49,8 @@ pkgutil --expand "$1" "$tmp/expanded"
 grep -q "hostArchitectures=\"$(uname -m)\"" "$tmp/expanded/Distribution" || fail "the package is not limited to $(uname -m)"
 grep -q '<os-version min="11.0"/>' "$tmp/expanded/Distribution" || fail "the package is not limited to macOS 11"
 echo "ok (only for this architecture and macOS 11 or later)"
+[ "$(xmllint --xpath 'count(//relocate/bundle)' "$tmp/expanded/component.pkg/PackageInfo")" = 0 ] || fail "macOS could update a copy of the app found elsewhere"
+echo "ok (always installed in /Applications)"
 
 reset_devices
 ! can_open 0 || fail "capture works before the installation, so this proves nothing"
@@ -73,8 +76,17 @@ touch "$tmp/release"
 wait "$holder"
 echo "ok (first device in use)"
 
+# Neither a copy of the app elsewhere nor a higher version number may keep the
+# new files out of /Applications.
+mkdir "$copy"
+cp -R "$app" "$copy/"
+for info in "$app/Contents/Info.plist" "$copy/AlbionLens.app/Contents/Info.plist"; do
+  sudo /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 9.9.9" -c "Set :CFBundleVersion 9.9.9" "$info"
+done
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$copy/AlbionLens.app"
 reset_devices
 sudo installer -pkg "$4" -target /
+cmp "$3" "$copy/AlbionLens.app/Contents/MacOS/albion-lens-gui" || fail "upgrade: the copy elsewhere was changed"
 check_installed upgrade "$5" "$6"
 [ "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$7" ] || fail "upgrade: the app kept the old version"
 pkgutil --pkg-info "$id" | grep -qx "version: $7" || fail "upgrade: $(pkgutil --pkg-info "$id")"
@@ -95,6 +107,11 @@ through_status=0; through="$(cd / && albion-lens -gui -list 2>&1)" || through_st
 [ -n "$direct" ] && [ "$direct" = "$through" ] && [ "$direct_status" = "$through_status" ] ||
   fail "albion-lens -gui did not run the GUI ($direct_status, $through_status): $through"
 echo "ok (both programs run)"
+
+rc=0; "$support/uninstall.sh" 2>"$tmp/stderr" || rc=$?
+[ "$rc" -eq 1 ] && grep -q "run it with sudo" "$tmp/stderr" || fail "uninstall without sudo: exit $rc, $(cat "$tmp/stderr")"
+check_installed "uninstall without sudo" "$5" "$6"
+echo "ok (uninstall asks for sudo)"
 
 cp "$support/uninstall.sh" "$tmp/"
 sudo rm "$support/install-access-bpf.sh"

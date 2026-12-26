@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Exercises installer.sh with stand-ins for Apple's tools, so it runs anywhere:
+# the arguments, what goes in the package, a failure that must keep the
+# previous package, and temporary files. installer.test.sh installs a real one.
+set -euo pipefail
+
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/installer.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "${TMP:?}"' EXIT
+fail() { echo "FAIL $*" >&2; exit 1; }
+mkdir "$TMP/fakebin" "$TMP/tmpdir" "$TMP/seen"
+export TMPDIR="$TMP/tmpdir" SEEN="$TMP/seen" PATH="$TMP/fakebin:$PATH"
+
+# Each one writes its last argument, the output, and keeps what it was given.
+cat > "$TMP/fakebin/pkgbuild" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" > "$SEEN/pkgbuild"
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    --root) cp -R "$2" "$SEEN/root" ;;
+    --scripts) cp -R "$2" "$SEEN/scripts" ;;
+    --component-plist) cp "$2" "$SEEN/components.plist" ;;
+  esac
+  shift
+done
+echo component > "$1"
+EOF
+cat > "$TMP/fakebin/productbuild" <<'EOF'
+#!/usr/bin/env bash
+while [ "$#" -gt 1 ]; do
+  case "$1" in --distribution) cp "$2" "$SEEN/distribution.xml" ;; esac
+  shift
+done
+echo partial > "$1"
+[ -z "${FAIL_PRODUCTBUILD:-}" ] || exit 1
+echo package > "$1"
+EOF
+chmod +x "$TMP"/fakebin/*
+printf 'tui\n' > "$TMP/tui"; printf 'gui\n' > "$TMP/gui"
+
+for args in "" "a b c arm64" "a b c arm64 e f"; do
+  rc=0
+  # shellcheck disable=SC2086 # each word is one argument
+  bash "$SCRIPT" $args >/dev/null 2>"$TMP/stderr" || rc=$?
+  [ "$rc" -eq 2 ] && grep -q "usage:" "$TMP/stderr" || fail "args ($args): exit $rc"
+done
+rc=0; bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 ppc "$TMP/x.pkg" >/dev/null 2>"$TMP/stderr" || rc=$?
+[ "$rc" -eq 2 ] && grep -q "unknown architecture 'ppc'" "$TMP/stderr" || fail "unknown architecture: exit $rc"
+[ ! -e "$TMP/x.pkg" ] || fail "unknown architecture: a package was written"
+echo "ok (arguments)"
+
+for pair in amd64:x86_64 arm64:arm64; do
+  rm -rf "${SEEN:?}"/*
+  out="$TMP/new folder/${pair%:*}.pkg"
+  bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 "${pair%:*}" "$out" >/dev/null || fail "$pair: exit $?"
+  [ "$(cat "$out")" = package ] || fail "$pair: wrong output"
+  grep -q "hostArchitectures=\"${pair#*:}\"" "$SEEN/distribution.xml" || fail "$pair: wrong architecture"
+done
+echo "ok (both architectures, output in a new folder)"
+
+cmp "$TMP/tui" "$SEEN/root/usr/local/bin/albion-lens" || fail "the TUI is not in the package"
+cmp "$TMP/gui" "$SEEN/root/Applications/AlbionLens.app/Contents/MacOS/albion-lens-gui" || fail "the GUI is not in the package"
+for file in "$SEEN/root/usr/local/bin/albion-lens" "$SEEN/scripts/postinstall" \
+  "$SEEN/root/Library/Application Support/AlbionLens/install-access-bpf.sh" \
+  "$SEEN/root/Library/Application Support/AlbionLens/uninstall.sh"; do
+  [ -x "$file" ] || fail "$file is missing or not executable"
+done
+grep -q -- "--version 1.2.3 " "$SEEN/pkgbuild" || fail "wrong version: $(cat "$SEEN/pkgbuild")"
+cmp "$(dirname "$SCRIPT")/installer/components.plist" "$SEEN/components.plist" || fail "the component settings were not used"
+echo "ok (content)"
+
+echo previous > "$TMP/kept.pkg"
+! FAIL_PRODUCTBUILD=1 bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 arm64 "$TMP/kept.pkg" >/dev/null 2>&1 || fail "a failed productbuild was ignored"
+[ "$(cat "$TMP/kept.pkg")" = previous ] || fail "a failed productbuild changed the previous package"
+[ -z "$(ls -A "$TMPDIR")" ] || fail "temporary files left behind: $(ls -A "$TMPDIR")"
+echo "ok (a failure keeps the previous package, nothing left behind)"

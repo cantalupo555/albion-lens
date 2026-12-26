@@ -253,6 +253,7 @@ jobs:
           bash packaging/nfpm/scripts/postinstall.test.sh
           bash packaging/macos/install-access-bpf.test.sh
           bash packaging/macos/package.test.sh
+          bash packaging/macos/installer-build.test.sh
           bash packaging/release/previous-tag.test.sh
 
   build-windows:
@@ -512,4 +513,5 @@ jobs:
         run: |
           bash packaging/macos/bundle-app.test.sh
           bash packaging/macos/package.test.sh
+          bash packaging/macos/installer-build.test.sh
           bash -n packaging/macos/install-access-bpf.sh

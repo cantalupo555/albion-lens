@@ -252,7 +252,7 @@ echo "ok (service installed and loaded)"
 mkdir -p "$TMP/dev" "$TMP/devbin"
 for i in $(seq 0 98); do echo x > "$TMP/dev/bpf$i"; done
 sed "s|/dev/bpf|$TMP/dev/bpf|g" "$SUPPORT/allow-capture.sh" > "$TMP/allow.sh"
-printf '#!/bin/sh\necho "$*" >> "%s/chgrp.log"\ncase "$2" in */"${FAIL_DEVICE:-none}") exit 1 ;; esac\n' "$TMP" > "$TMP/devbin/chgrp"
+printf '#!/bin/sh\necho "$*" >> "%s/chgrp.log"\ncase " $FAIL_DEVICES " in *" ${2##*/} "*) exit 1 ;; esac\n' "$TMP" > "$TMP/devbin/chgrp"
 printf '#!/bin/sh\necho "$*" >> "%s/sleep.log"\n' "$TMP" > "$TMP/devbin/sleep"
 printf '#!/bin/sh\necho "$*" >> "%s/logger.log"\n' "$TMP" > "$TMP/devbin/logger"
 chmod +x "$TMP"/devbin/*
@@ -261,14 +261,29 @@ PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || { echo "FAIL allow-capture: exit 
 [ ! -e "$TMP/sleep.log" ] || { echo "FAIL allow-capture: tried again after it worked" >&2; exit 1; }
 [ "$(grep -c "^access_bpf $TMP/dev/bpf" "$TMP/chgrp.log")" -eq 99 ] || { echo "FAIL allow-capture: not every device got the group" >&2; exit 1; }
 [ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 99 ] || { echo "FAIL allow-capture: not every device is open to the group" >&2; exit 1; }
-grep -qF 'while [ "$i" -le 98 ]' "$TMP/allow.sh" || { echo "FAIL allow-capture: it must open devices up to bpf98" >&2; exit 1; }
 chmod 600 "$TMP"/dev/*; rc=0
-FAIL_DEVICE=bpf0 PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || rc=$?
+FAIL_DEVICES="bpf0 bpf7" PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || rc=$?
 [ "$rc" -eq 1 ] || { echo "FAIL allow-capture: exit $rc with a failed device" >&2; exit 1; }
-[ "$(cat "$TMP/logger.log")" = "-t albion-lens could not allow capture on: $TMP/dev/bpf0" ] || { echo "FAIL allow-capture: the failed device was not logged once" >&2; exit 1; }
-[ "$(wc -l < "$TMP/sleep.log")" -eq 4 ] || { echo "FAIL allow-capture: want four tries" >&2; exit 1; }
-[ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 98 ] || { echo "FAIL allow-capture: one failure stopped the others" >&2; exit 1; }
+[ "$(cat "$TMP/logger.log")" = "-t albion-lens could not allow capture on: $TMP/dev/bpf0 $TMP/dev/bpf7" ] || { echo "FAIL allow-capture: the failed devices were not logged once" >&2; exit 1; }
+[ "$(xargs < "$TMP/sleep.log")" = "5 10 20 0" ] || { echo "FAIL allow-capture: waited $(xargs < "$TMP/sleep.log")" >&2; exit 1; }
+[ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 97 ] || { echo "FAIL allow-capture: one failure stopped the others" >&2; exit 1; }
 echo "ok (devices given to the group)"
+
+# Case 16c: each device is opened, since that makes macOS create the next one.
+# A pipe lets its writer go on only when someone opens it for reading.
+mkdir "$TMP/pipes" "$TMP/opened"
+for i in $(seq 0 98); do
+  mkfifo "$TMP/pipes/bpf$i"
+  (: > "$TMP/pipes/bpf$i" && : > "$TMP/opened/$i") 2>/dev/null &
+done
+sed "s|/dev/bpf|$TMP/pipes/bpf|g" "$SUPPORT/allow-capture.sh" > "$TMP/allow-pipes.sh"
+PATH="$TMP/devbin:$PATH" sh "$TMP/allow-pipes.sh" || { echo "FAIL allow-capture: exit $? with pipes" >&2; exit 1; }
+for _ in $(seq 20); do [ "$(ls "$TMP/opened" | wc -l)" -lt 99 ] || break; sleep 0.1; done
+opened="$(ls "$TMP/opened" | wc -l)"
+# shellcheck disable=SC2046 # one argument per process
+kill $(jobs -p) 2>/dev/null || true
+[ "$opened" -eq 99 ] || { echo "FAIL allow-capture: opened $opened devices, want bpf0 to bpf98" >&2; exit 1; }
+echo "ok (every device opened)"
 
 # Case 17: a service that does not load is an error.
 out="$(FAKE_FAIL_BOOTSTRAP=1 env -u SUDO_USER bash "$SCRIPT" 2>&1)" && { echo "FAIL bootstrap: expected nonzero exit" >&2; exit 1; }
