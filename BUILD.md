@@ -119,7 +119,7 @@ Run the one-time `access_bpf` setup shipped in `packaging/macos/` (or grant it m
 
 ## GUI (desktop)
 
-The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
+The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node 22.22.2+, 24.15+ or 26+ with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
 
 ```bash
 pnpm --dir cmd/gui/frontend install --frozen-lockfile
