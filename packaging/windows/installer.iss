@@ -40,8 +40,8 @@ en.TerminalShortcut=Albion Lens (terminal)
 ptbr.TerminalShortcut=Albion Lens (terminal)
 en.GetNpcap=Open the Npcap download page
 ptbr.GetNpcap=Abrir a página de download do Npcap
-en.NpcapMissing=Albion Lens is installed, but it still needs Npcap to read the game traffic.%n%nDownload Npcap, and in its installer check "Install Npcap in WinPcap API-compatible Mode".
-ptbr.NpcapMissing=O Albion Lens foi instalado, mas ainda precisa do Npcap para ler os dados do jogo.%n%nBaixe o Npcap e, no instalador dele, marque a opção "Install Npcap in WinPcap API-compatible Mode".
+en.NpcapMissing=Albion Lens is installed, but it still needs Npcap to read the game traffic.%n%nDownload and install Npcap, then open Albion Lens. The default options of Npcap are fine.
+ptbr.NpcapMissing=O Albion Lens foi instalado, mas ainda precisa do Npcap para ler os dados do jogo.%n%nBaixe e instale o Npcap e depois abra o Albion Lens. As opções padrão do Npcap já servem.
 en.PathFailed=Windows did not allow reading or changing the PATH variable, so the "albion-lens" command was not added to the terminal or removed from it. Everything else was completed.
 ptbr.PathFailed=O Windows não permitiu ler ou alterar a variável PATH, então o comando "albion-lens" não foi adicionado ao terminal nem removido dele. O restante foi concluído.
 

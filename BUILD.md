@@ -85,7 +85,7 @@ CGO_ENABLED=1 \
 
 ### 3. Runtime requirement
 
-Capturing packets at runtime requires [Npcap](https://npcap.com/) installed **with WinPcap compatibility mode** enabled. The SDK above is only needed for building; Npcap is the runtime driver.
+Capturing packets at runtime requires [Npcap](https://npcap.com/). Its WinPcap-compatible mode is optional. The SDK above is only needed for building; Npcap is the runtime driver.
 
 
 ## macOS
@@ -188,7 +188,7 @@ The Linux package is built with nfpm from `packaging/nfpm/albion-lens.yaml` and 
 | `pcap.h: No such file or directory` | Windows-only: `CGO_CFLAGS` does not point to the extracted WpdPack `Include` folder. (Linux/macOS capture no longer uses libpcap.) |
 | Linker errors referencing `wpcap` / `Packet` | `CGO_LDFLAGS` does not point to `C:/WpdPack/Lib/x64`, or you are building for an unsupported architecture (only amd64 is supported on Windows). |
 | `You don't have permission to capture` / raw-socket error | Grant capture permission for your platform. Linux: packaged installs carry `cap_net_raw+ep` from their postinstall (verify with `getcap <binary>`; a postinstall warning means it was not granted) — manual builds need the one-time `sudo setcap cap_net_raw+ep <binary>` above. macOS: run `install-access-bpf.sh` once, then log out/in or reboot if capture still fails. Windows: the packaged executables elevate via their UAC manifest (a manual GUI build also elevates automatically through its generated manifest resource); manual TUI builds need "Run as administrator". On Linux/macOS, running under `sudo` also works as a fallback. |
-| Build works but no traffic is captured on Windows | Npcap was not installed with WinPcap compatibility mode. Reinstall Npcap and enable that option. |
+| Build works but no traffic is captured on Windows | Npcap is missing, or its driver is not running. Install or reinstall [Npcap](https://npcap.com/#download); any of its modes works. |
 
 
 ## Reference
