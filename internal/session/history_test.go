@@ -490,6 +490,60 @@ func TestPlayHistorySaveRetriesAfterFailure(t *testing.T) {
 	}
 }
 
+// A session moves between two files. If the new one cannot be written, the old
+// one must keep it.
+func TestPlayHistorySaveKeepsMovedSessionOnFailure(t *testing.T) {
+	for _, from := range []string{"", america} { // written before and after Europe
+		t.Run("from "+from, func(t *testing.T) {
+			r := newPlayRig(t)
+			r.in.region = from
+			r.play(0, 0)
+			r.play(0.5, 0)
+			if err := r.Save(); err != nil {
+				t.Fatal(err)
+			}
+			r.in.region = europe
+			r.play(0.6, 0)
+			if err := os.MkdirAll(r.path(europe), 0o755); err != nil { // blocks the file
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := r.Save(); err == nil {
+					t.Fatal("Save = nil, want the write error")
+				}
+				if got, err := storage.Load[[]PlaySession](r.path(from)); err != nil || len(got) != 1 {
+					t.Fatalf("old file = %+v (%v), want the session still there", got, err)
+				}
+			}
+			if err := os.Remove(r.path(europe)); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Save(); err != nil {
+				t.Fatal(err)
+			}
+			if got := reload(t); len(got) != 1 || got[0].Server.DirName() != europe {
+				t.Errorf("stored = %+v, want one Europe session", got)
+			}
+		})
+	}
+}
+
+func TestPlayHistoryMovedBackIsSavedOnce(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(0.1, 0)
+	r.in.region = europe
+	r.play(0.2, 0)
+	r.in.region = america
+	r.play(0.3, 0)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 || got[0].Server.DirName() != america {
+		t.Errorf("stored = %+v, want one Americas session", got)
+	}
+}
+
 func TestPlayHistoryRecentLimit(t *testing.T) {
 	r := newPlayRig(t)
 	for _, limit := range []int{-1, 0, 5} {
@@ -605,6 +659,40 @@ func TestManagerSamplePlayReadsGainsBeforeTraffic(t *testing.T) {
 		}
 	}
 	wg.Wait()
+}
+
+func TestManagerSavesHistoryWhenTheStatsFail(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := New(Options{
+		SaveInterval:   24 * time.Hour,
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
+	})
+	m.startService = func() error {
+		_ = m.Service().Start()
+		return nil
+	}
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	m.Service().Handler().SetEventCallback(nil)
+	seedFame(t, m.Service().Handler(), 7)
+	m.Service().SetLastTrafficForTest(time.Now())
+	m.history.StartNew()
+	m.Service().SetLastTrafficForTest(time.Now().Add(time.Second))
+	blocked, err := storage.DataFile(dungeonRunsFile) // the first file saved
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(blocked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.saveState(m.svc, m.paths); err == nil {
+		t.Error("saveState = nil, want the write error")
+	}
+	if got := reload(t); len(got) == 0 {
+		t.Error("the session history was not saved")
+	}
 }
 
 func TestManagerWarnsWhenOnlyTheHistoryFails(t *testing.T) {

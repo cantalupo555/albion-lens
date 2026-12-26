@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -75,10 +76,13 @@ type playHistory struct {
 	// It is taken before mu.
 	saveMu sync.Mutex
 
-	mu      sync.Mutex
-	root    string // "" keeps the history in memory only
-	ended   map[string][]PlaySession
-	dirty   map[string]bool
+	mu    sync.Mutex
+	root  string // "" keeps the history in memory only
+	ended map[string][]PlaySession
+	dirty map[string]bool
+	// moved maps a region to the one its session went to, until both files
+	// are saved.
+	moved   map[string]string
 	region  string
 	active  *PlaySession
 	base    handlers.StatValues // gains when the active session started
@@ -92,6 +96,7 @@ func newPlayHistory(sample func() playSample) *playHistory {
 		now:    time.Now,
 		ended:  make(map[string][]PlaySession),
 		dirty:  make(map[string]bool),
+		moved:  make(map[string]string),
 	}
 }
 
@@ -190,6 +195,8 @@ func (p *playHistory) changeRegionLocked(region string) {
 	p.region = region
 	p.dirty[old] = true
 	p.dirty[region] = true
+	delete(p.moved, region)
+	p.moved[old] = region
 }
 
 // StartNew ends the active session and starts another one now. When no
@@ -245,26 +252,58 @@ func (p *playHistory) Save() error {
 		}
 		pending[region] = capSessions(sessions)
 	}
+	moved := maps.Clone(p.moved)
 	clear(p.dirty)
+	clear(p.moved)
 	p.mu.Unlock()
 
 	var errs []error
-	for region, sessions := range pending {
-		path := p.path(region)
-		if len(sessions) == 0 {
-			if _, err := os.Stat(path); os.IsNotExist(err) {
-				continue
+	failed := make(map[string]bool)
+	var write func(region string)
+	write = func(region string) {
+		sessions, ok := pending[region]
+		if !ok {
+			return
+		}
+		delete(pending, region)
+		// A moved session is removed from its old file only once the new one
+		// has it, so a failure in between cannot lose it.
+		to, isMoved := moved[region]
+		if isMoved {
+			write(to)
+		}
+		if !isMoved || !failed[to] {
+			err := p.write(region, sessions)
+			if err == nil {
+				return
 			}
-			sessions = []PlaySession{} // write [], not null
-		}
-		if err := storage.Save(path, sessions); err != nil {
 			errs = append(errs, err)
-			p.mu.Lock()
-			p.dirty[region] = true
-			p.mu.Unlock()
 		}
+		failed[region] = true
+		p.mu.Lock()
+		p.dirty[region] = true
+		if _, ok := p.moved[region]; !ok && isMoved {
+			p.moved[region] = to
+		}
+		p.mu.Unlock()
+	}
+	for _, server := range playSessionServers {
+		write(server.DirName())
 	}
 	return errors.Join(errs...)
+}
+
+// write stores the sessions of one region. It creates no file for a region
+// that has none.
+func (p *playHistory) write(region string, sessions []PlaySession) error {
+	path := p.path(region)
+	if len(sessions) == 0 {
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			return nil
+		}
+		sessions = []PlaySession{} // write [], not null
+	}
+	return storage.Save(path, sessions)
 }
 
 // Recent returns up to limit sessions of all regions, newest first. A limit

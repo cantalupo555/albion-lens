@@ -2229,3 +2229,33 @@ func TestServiceStartPlaySession(t *testing.T) {
 		t.Errorf("snapshots after a failed start = %d, want still 1", got)
 	}
 }
+
+// The frontend can ask for a session while the service is still starting.
+func TestServiceStartPlaySessionDuringStart(t *testing.T) {
+	for range 50 {
+		var order []string
+		svc, _, _ := newTestService(t, newFakeSession(&order))
+		svc.logMu.Lock()
+		svc.ready = true // so a start emits a snapshot, which reads the source
+		svc.logMu.Unlock()
+		running := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := 0; ; i++ {
+				if i == 1 {
+					close(running)
+				}
+				if svc.StartPlaySession() == nil && i > 0 {
+					return
+				}
+			}
+		}()
+		<-running
+		if err := svc.Start(); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		svc.Stop()
+	}
+}
