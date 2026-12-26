@@ -179,9 +179,17 @@ func TestLinuxSource_ConcurrentCloseDuringRead(t *testing.T) {
 		t.Error("Close returned while the read was still in flight")
 	case <-time.After(100 * time.Millisecond):
 	}
+	if _, err := unix.FcntlInt(uintptr(fds[0]), unix.F_GETFD, 0); err != nil {
+		t.Errorf("the fd was closed under the read: %v", err)
+	}
 	close(release)
-	if err := <-readErr; !errors.Is(err, errReadTimeout) {
-		t.Errorf("read: err = %v, want errReadTimeout", err)
+	select {
+	case err := <-readErr:
+		if !errors.Is(err, errReadTimeout) {
+			t.Errorf("read: err = %v, want errReadTimeout", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read did not return")
 	}
 	select {
 	case <-closeDone:
