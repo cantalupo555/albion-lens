@@ -117,7 +117,8 @@ function Assert-List($step) {
   $list = Invoke-Program "$app\albion-lens.exe" @('-list')
   "$step ($($list.Status)): $($list.Output)"
   Assert ($list.Status -eq 0) "${step}: -list failed"
-  Assert ($list.Output -match 'IPv4: \d') "${step}: no device with an address"
+  # Npcap without its driver still lists the loopback device.
+  Assert ($list.Output -match 'IPv4: (?!127\.)\d') "${step}: no network"
 }
 # The tests of other parts have the libraries in PATH, which must not count.
 $originalPath = $env:PATH

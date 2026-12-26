@@ -112,20 +112,26 @@ func compileFilter(expr string) (map[uint16]struct{}, error) {
 // enumerateDevices lists the devices of libpcap: OpenLive needs NPF device
 // names (\Device\NPF_{...}), which net.Interfaces friendly names cannot
 // provide, and pcap also supplies the device descriptions -list prints.
-// Without Npcap, or when its driver finds nothing, it lists the interfaces for
-// raw sockets instead.
+// Without Npcap it lists the interfaces for raw sockets instead. The same when
+// libpcap finds no network, as its library without the driver still lists the
+// loopback device.
 func enumerateDevices() ([]Device, error) {
 	ifaces, err := pcapFindAllDevs()
-	if err != nil || len(ifaces) == 0 {
+	if err != nil {
 		return rawDevices()
 	}
+	network := false
 	devices := make([]Device, 0, len(ifaces))
 	for _, iface := range ifaces {
 		device := Device{Name: iface.Name, Description: iface.Description}
 		for _, addr := range iface.Addresses {
 			device.Addresses = append(device.Addresses, addr.IP)
+			network = network || addr.IP.To4() != nil && !addr.IP.IsLoopback()
 		}
 		devices = append(devices, device)
+	}
+	if !network {
+		return rawDevices()
 	}
 	return devices, nil
 }

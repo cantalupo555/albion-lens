@@ -234,11 +234,17 @@ func TestEnumerateDevices_WithoutNpcap(t *testing.T) {
 	orig := pcapFindAllDevs
 	defer func() { pcapFindAllDevs = orig }()
 
-	for name, result := range map[string]error{
-		"library missing":    errors.New("couldn't load wpcap.dll"),
-		"driver not running": nil,
+	for name, find := range map[string]func() ([]pcap.Interface, error){
+		"library missing": func() ([]pcap.Interface, error) { return nil, errors.New("couldn't load wpcap.dll") },
+		"no devices":      func() ([]pcap.Interface, error) { return nil, nil },
+		"driver not running": func() ([]pcap.Interface, error) {
+			return []pcap.Interface{
+				{Name: `\Device\NPF_Loopback`, Addresses: []pcap.InterfaceAddress{{IP: net.IPv4(127, 0, 0, 1)}}},
+				{Name: `\Device\NPF_{1}`, Addresses: []pcap.InterfaceAddress{{IP: net.ParseIP("fe80::1")}}},
+			}, nil
+		},
 	} {
-		pcapFindAllDevs = func() ([]pcap.Interface, error) { return nil, result }
+		pcapFindAllDevs = find
 		devices, err := enumerateDevices()
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
