@@ -58,7 +58,7 @@ Packaged installs need no per-launch sudo on any platform: Linux packages grant 
 # dependencies, and the postinstall grants cap_net_raw+ep to each
 # binary, so both run without sudo afterwards)
 sudo apt install ./albion-lens_linux_amd64.deb
-# On ARM64 use albion-lens_linux_arm64.deb instead
+# On ARM64 use ./albion-lens_linux_arm64.deb instead
 ```
 
 `apt` may end with `Notice: Download is performed unsandboxed as root ... Permission denied`. The installation still worked: the notice only means that `apt`'s restricted user cannot read your home folder. Installing from `/tmp` avoids it.
@@ -68,7 +68,7 @@ sudo apt install ./albion-lens_linux_amd64.deb
 # Download and install the .rpm package (same capability grant; dnf
 # resolves the dependencies like apt above)
 sudo dnf install ./albion-lens_linux_amd64.rpm
-# On ARM64 use albion-lens_linux_arm64.rpm instead
+# On ARM64 use ./albion-lens_linux_arm64.rpm instead
 ```
 
 Version 0.8.0 had a separate `albion-lens-gui` package. Installing this one replaces it, and your saved data stays.

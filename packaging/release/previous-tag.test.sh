@@ -15,8 +15,9 @@ release() { # <tag>: a new commit with that tag
   git -c tag.gpgsign=false tag "$1"
 }
 expect() { # <tag> <previous>
-  got="$(bash "$SCRIPT" "$1")"
+  got="$(bash "$SCRIPT" "$1" 2>stderr.txt)" || fail "$1: non-zero exit"
   [ "$got" = "$2" ] || fail "$1: got '$got', want '$2'"
+  [ ! -s stderr.txt ] || fail "$1: unexpected stderr: $(cat stderr.txt)"
 }
 
 release v0.1.0
@@ -35,13 +36,15 @@ expect v0.3.0-rc.2 v0.2.0
 expect v0.3.0 v0.2.0
 expect v0.4.0 v0.3.0
 
-for args in "" "v0.1.0 v0.2.0"; do
-  rc=0
-  # shellcheck disable=SC2086 # each word is one argument
-  bash "$SCRIPT" $args >/dev/null 2>&1 || rc=$?
-  [ "$rc" -eq 2 ] || fail "args ($args): exit $rc, want 2"
-done
-rc=0
-bash "$SCRIPT" v9.9.9 >/dev/null 2>&1 || rc=$?
-[ "$rc" -eq 1 ] || fail "unknown tag: exit $rc, want 1"
+refuse() { # <exit status> <stderr> [argument...]
+  want="$1" message="$2" rc=0
+  shift 2
+  bash "$SCRIPT" "$@" >stdout.txt 2>stderr.txt || rc=$?
+  [ "$rc" -eq "$want" ] || fail "args ($*): exit $rc, want $want"
+  [ "$(cat stderr.txt)" = "$message" ] || fail "args ($*): stderr was: $(cat stderr.txt)"
+  [ ! -s stdout.txt ] || fail "args ($*): unexpected stdout"
+}
+refuse 2 "usage: previous-tag.sh <tag>"
+refuse 2 "usage: previous-tag.sh <tag>" v0.1.0 v0.2.0
+refuse 1 "unknown tag: v9.9.9" v9.9.9
 echo "ok (previous-tag)"
