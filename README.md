@@ -57,8 +57,8 @@ Packaged installs need no per-launch sudo on any platform: Linux packages grant 
 # Download and install the .deb package (TUI + GUI; apt resolves the
 # dependencies, and the postinstall grants cap_net_raw+ep to each
 # binary, so both run without sudo afterwards)
-sudo apt install ./albion-lens_*_linux_amd64.deb
-# On ARM64 use the *_linux_arm64.deb filename instead
+sudo apt install ./albion-lens_linux_amd64.deb
+# On ARM64 use albion-lens_linux_arm64.deb instead
 ```
 
 `apt` may end with `Notice: Download is performed unsandboxed as root ... Permission denied`. The installation still worked: the notice only means that `apt`'s restricted user cannot read your home folder. Installing from `/tmp` avoids it.
@@ -67,8 +67,8 @@ sudo apt install ./albion-lens_*_linux_amd64.deb
 ```bash
 # Download and install the .rpm package (same capability grant; dnf
 # resolves the dependencies like apt above)
-sudo dnf install ./albion-lens_*_linux_amd64.rpm
-# On ARM64 use the *_linux_arm64.rpm filename instead
+sudo dnf install ./albion-lens_linux_amd64.rpm
+# On ARM64 use albion-lens_linux_arm64.rpm instead
 ```
 
 Version 0.8.0 had a separate `albion-lens-gui` package. Installing this one replaces it, and your saved data stays.
@@ -87,7 +87,7 @@ If a postinstall prints a `setcap` warning, capture will require sudo until you 
 #### macOS
 ```bash
 # Extract, then run the one-time permission setup included in the zip
-unzip albion-lens_*_macOS_arm64.zip   # or the amd64 zip on Intel Macs
+unzip albion-lens_macOS_arm64.zip   # or the amd64 zip on Intel Macs
 ./install-access-bpf.sh   # once: adds your user to the access_bpf group
 ./albion-lens             # TUI; log out/in or reboot first if capture still fails
 ./albion-lens -gui        # desktop GUI, the same as opening AlbionLens.app
@@ -132,7 +132,7 @@ Windows requires the WinPcap SDK (WpdPack) and CGO flags; macOS needs the Xcode 
 
 ## Usage
 
-Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual builds run the granted binary from Option 2. The examples below use the bare `albion-lens` name, which resolves for packaged installs; on macOS zip installs prefix it with `./`, on manual builds with `./bin/`, and on Windows run it from the extracted folder as `.\albion-lens.exe`. The Linux bare TUI binary is version-suffixed (e.g. `./albion-lens_<version>_linux_<arch>`) and receives no postinstall capability grant: after downloading it (release assets arrive without the executable bit), run `chmod +x <path>` first, then use that `./` path after the one-time `sudo setcap cap_net_raw+ep <path>` grant from Option 2.
+Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual builds run the granted binary from Option 2. The examples below use the bare `albion-lens` name, which resolves for packaged installs; on macOS zip installs prefix it with `./`, on manual builds with `./bin/`, and on Windows run it from the extracted folder as `.\albion-lens.exe`. The Linux bare TUI binary is named after its platform (`./albion-lens_linux_<arch>`) and receives no postinstall capability grant: after downloading it (release assets arrive without the executable bit), run `chmod +x <path>` first, then use that `./` path after the one-time `sudo setcap cap_net_raw+ep <path>` grant from Option 2.
 
 ```bash
 # Run (capture on all interfaces)
