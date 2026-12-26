@@ -35,7 +35,7 @@ type Zone struct {
 	Index string `json:"i"`
 	Name  string `json:"n"`
 	Tier  string `json:"t,omitempty"`
-	Area  string `json:"a,omitempty"` // CTY, OUT, ROY or empty
+	Area  string `json:"a,omitempty"` // CTY, OUT, ROY, MIS or empty
 	Type  string `json:"y,omitempty"`
 }
 
@@ -50,7 +50,7 @@ type Data struct {
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 1
+const cacheVersion = 2
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.

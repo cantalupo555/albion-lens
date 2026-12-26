@@ -382,7 +382,7 @@ func TestConvertEventPayloads(t *testing.T) {
 		{
 			name:    "zone without display synthesizes unknown cluster label",
 			event:   backend.GameEvent{Type: "zone", Timestamp: ts, Data: &handlers.ZoneEventData{MapType: handlers.MapTypeUnknown, ClusterIndex: "4000"}},
-			wantMsg: handlers.ClusterDisplay("4000"),
+			wantMsg: "4000",
 			check: func(t *testing.T, d *EventDataDTO) {
 				if d == nil || d.Zone == nil || d.Zone.Display != "" || d.Zone.ClusterIndex != "4000" {
 					t.Errorf("Data.Zone = %#v, want fallback zone payload (empty Display, cluster kept)", d)

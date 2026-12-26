@@ -24,20 +24,17 @@ func loadGame(t *testing.T, h *AlbionHandler) {
 }
 
 func TestLoadGameDataZones(t *testing.T) {
-	const road = "TNL-001"
-	if before := ClusterDisplay(road); before == road || before == "Renamed Road" {
-		t.Fatalf("the embedded road is %q", before)
-	}
 	loadGame(t, NewAlbionHandler())
 	for index, want := range map[string]string{
-		"3005":    "Caerleon", // our own name wins
-		"9999":    "New Peak · T6 · Red",
-		"9998":    "New Forest · T5 · Black",
-		"9997":    "Calm Forest · T5 · Yellow", // the type wins over the tier
-		road:      "Renamed Road",
-		"NEW-EXP": "New Expedition",             // its tier tells nothing about risk
-		"4213":    "Cairn Camain · T5 · Yellow", // not in the game's list
-		"nowhere": "nowhere",
+		"3005":     "Caerleon", // our own name wins
+		"9999":     "New Peak · T6 · Red",
+		"9998":     "New Forest · T5 · Black",
+		"9997":     "Calm Forest · T5 · Yellow", // the type wins over the tier
+		"TNL-001":  "Renamed Road",
+		"NEW-EXP":  "New Expedition",             // its tier tells nothing about risk
+		"5100":     "Brecilien Weald · T6 · Red", // in the mists, but open world
+		"NEW-MIST": "New Mist",
+		"nowhere":  "nowhere",
 	} {
 		if got := ClusterDisplay(index); got != want {
 			t.Errorf("ClusterDisplay(%q) = %q, want %q", index, got, want)
@@ -45,26 +42,6 @@ func TestLoadGameDataZones(t *testing.T) {
 	}
 	if got := ClusterName("9999"); got != "New Peak" {
 		t.Errorf("ClusterName = %q", got)
-	}
-}
-
-func TestGameZoneKeepsTheEmbeddedAreaAndTier(t *testing.T) {
-	t.Cleanup(func() { gameZones.Store(nil) })
-	useGameZones([]gamedata.Zone{{Index: "4213", Name: "Renamed"}})
-	if got := ClusterDisplay("4213"); got != "Renamed · T5 · Yellow" {
-		t.Errorf("got %q", got)
-	}
-	useGameZones([]gamedata.Zone{{Index: "4213"}}) // the game's file tells nothing
-	if got, _ := findCluster("4213"); got != clusterData["4213"] {
-		t.Errorf("got %+v, want %+v", got, clusterData["4213"])
-	}
-}
-
-func TestGameZoneReplacesTheEmbeddedAreaAndTier(t *testing.T) {
-	t.Cleanup(func() { gameZones.Store(nil) })
-	useGameZones([]gamedata.Zone{{Index: "4213", Area: "OUT", Tier: "7"}})
-	if got, _ := findCluster("4213"); got.Area != "OUT" || got.Tier != "7" || got.Name != "Cairn Camain" {
-		t.Errorf("got %+v", got)
 	}
 }
 

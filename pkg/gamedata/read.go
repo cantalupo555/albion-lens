@@ -253,7 +253,7 @@ func readMobs(folder string) ([]Mob, error) {
 // zoneFile matches the zones whose file name tells the area and tier, such as
 // 4206_WRL_MN_AUTO_T5_KPR_ROY.cluster.xml. Expeditions, arenas and islands have a
 // tier there too, but it says nothing about their risk.
-var zoneFile = regexp.MustCompile(`_(WRL|CTY|HBS|DNG)_[A-Z]+_[A-Z0-9]+_T(\d)_[A-Z]+(?:_(OUT|ROY))?[_.]`)
+var zoneFile = regexp.MustCompile(`_(WRL|CTY|HBS|DNG)_[A-Z]+_[A-Z0-9]+_T(\d)_[A-Z]+(?:_(OUT|ROY|MIS))?[_.]`)
 
 func readZones(folder string) ([]Zone, error) {
 	var zones []Zone
@@ -269,6 +269,9 @@ func readZones(folder string) ([]Zone, error) {
 				zone.Area = match[3]
 				if zone.Area == "" && match[1] == "CTY" {
 					zone.Area = "CTY"
+				}
+				if zone.Area == "MIS" && !strings.HasPrefix(zone.Type, "OPENPVP") {
+					zone.Area = "" // only the ones around Brecilien are open world
 				}
 				if zone.Area != "" {
 					zone.Tier = match[2]

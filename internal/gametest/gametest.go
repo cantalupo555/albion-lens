@@ -56,6 +56,7 @@ const (
   <cluster id="9997" file="9997_WRL_FR_AUTO_T5_KPR_ROY.cluster.xml" displayname="Calm Forest" type="OPENPVP_YELLOW" />
   <cluster id="TNL-001" file="TNL-001_RDS_RO_AUTO_T4_AVA_AVA.cluster.xml" displayname="Renamed Road" type="TUNNEL" />
   <cluster id="NEW-MIST" file="NEW-MIST_WRL_MI_GREEN_T6_UND_MIS.cluster.xml" displayname="New Mist" type="MISTS" />
+  <cluster id="5100" file="5100_WRL_MI_GREEN_T6_UND_MIS.cluster.xml" displayname="Brecilien Weald" type="OPENPVP_RED" />
   <cluster id="NEW-EXP" file="NEW-EXP_EXP_FR_GREEN_T6_KPR.cluster.xml" displayname="New Expedition" type="EXPEDITION" />
 </clusters></world>`
 )

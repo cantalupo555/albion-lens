@@ -74,6 +74,7 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{"9997", "Calm Forest", "5", "ROY", "OPENPVP_YELLOW"},
 			{"TNL-001", "Renamed Road", "", "", "TUNNEL"},
 			{"NEW-MIST", "New Mist", "", "", "MISTS"},
+			{"5100", "Brecilien Weald", "6", "MIS", "OPENPVP_RED"},
 			{"NEW-EXP", "New Expedition", "", "", "EXPEDITION"},
 		},
 	}

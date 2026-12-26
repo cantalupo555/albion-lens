@@ -63,8 +63,8 @@ export default function Settings() {
           when={snapshot().game_data.folder}
           fallback={
             <p class="mt-3 text-sm">
-              Albion Online was not found, so loot shows item numbers. Choose the folder where the
-              game is installed.
+              Albion Online was not found, so loot and maps show numbers. Choose the folder where
+              the game is installed.
             </p>
           }
         >

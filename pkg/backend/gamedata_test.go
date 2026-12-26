@@ -32,7 +32,7 @@ func startQuiet(t *testing.T, s *Service) string {
 	for {
 		select {
 		case event := <-s.Events:
-			if event.Type == EventTypeWarning && strings.Contains(event.Message, "item numbers") {
+			if event.Type == EventTypeWarning && strings.Contains(event.Message, "numbers instead of names") {
 				return event.Message
 			}
 		default:

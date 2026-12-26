@@ -1,14 +1,11 @@
 package handlers
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"sort"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -74,6 +71,7 @@ func TestMapTypeString(t *testing.T) {
 }
 
 func TestZoneInfoDisplayString(t *testing.T) {
+	withZones(t)
 	tests := []struct {
 		name string
 		info ZoneInfo
@@ -350,6 +348,7 @@ func TestChangeClusterDedup(t *testing.T) {
 }
 
 func TestChangeClusterOpenWorld(t *testing.T) {
+	withZones(t)
 	handler := NewAlbionHandler()
 
 	var received *ZoneEventData
@@ -570,43 +569,53 @@ func TestOnResponseJoinUsesParam253(t *testing.T) {
 	}
 }
 
-func TestClusterName(t *testing.T) {
-	tests := []struct {
-		index string
-		want  string
-	}{
-		{"4000", "Fort Sterling"},
-		{"0000", "Thetford"},
-		{"3004", "Martlock"},
-		{"3005", "Caerleon"},
-		{"5000", "Brecilien"},
-		{"9999", "9999"},
-		{"", ""},
-	}
-	for _, tt := range tests {
-		if got := ClusterName(tt.index); got != tt.want {
-			t.Errorf("ClusterName(%q) = %q, want %q", tt.index, got, tt.want)
+// Without the game, a map shows its number.
+func TestClusterWithoutTheGame(t *testing.T) {
+	for _, index := range []string{"4000", "3005", ""} {
+		if name, display := ClusterName(index), ClusterDisplay(index); name != index || display != index {
+			t.Errorf("%q: name %q, display %q", index, name, display)
 		}
 	}
 }
 
+// withZones gives the test some of the game's zones.
+func withZones(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { gameZones.Store(nil) })
+	useGameZones([]gamedata.Zone{
+		{Index: "4000", Name: "Fort Sterling", Tier: "1", Area: "CTY", Type: "PLAYERCITY"},
+		{Index: "3005", Name: "Caerleon Market", Tier: "7", Area: "CTY", Type: "PLAYERCITY"},
+		{Index: "3348", Name: "Battlebrae Grassland", Tier: "7", Area: "OUT", Type: "OPENPVP_BLACK_5"},
+		{Index: "0201", Name: "Sleetwater Basin", Tier: "5", Area: "ROY", Type: "OPENPVP_YELLOW"},
+		{Index: "0202", Name: "Chillhag", Tier: "3", Area: "ROY", Type: "SAFEAREA"},
+		{Index: "START", Name: "First Steps", Tier: "1", Area: "ROY", Type: "SAFEAREA"},
+		{Index: "HELL", Name: "The Hill", Type: "DUNGEON_HELL_2V2_NON_LETHAL"},
+		{Index: "NAMELESS"},
+	})
+}
+
 func TestClusterDisplay(t *testing.T) {
+	withZones(t)
 	tests := []struct {
-		index string
-		want  string
+		index, name, display string
 	}{
-		{"4000", "Fort Sterling"},                     // City T1 → just name
-		{"3005", "Caerleon"},                          // City T7 → just name (cities omit tier)
-		{"3348", "Battlebrae Grassland · T7 · Black"}, // Outlands T7
-		{"0201", "Sleetwater Basin · T5 · Yellow"},    // Royal T5 OPENPVP_YELLOW → Yellow (game type wins over tier heuristic)
-		{"0202", "Chillhag · T3 · Yellow"},            // Royal T3 → Yellow
-		{"4213", "Cairn Camain · T5 · Yellow"},        // Royal T5 OPENPVP_YELLOW → Yellow
-		{"1008", "The Lighthouse · Blue"},             // T1 no area → Blue
-		{"9999", "9999"},                              // Unknown → raw
+		{"4000", "Fort Sterling", "Fort Sterling"},
+		{"3005", "Caerleon", "Caerleon"}, // our own name, and cities omit the tier
+		{"3348", "Battlebrae Grassland", "Battlebrae Grassland · T7 · Black"},
+		{"0201", "Sleetwater Basin", "Sleetwater Basin · T5 · Yellow"}, // the type wins over the tier
+		{"0202", "Chillhag", "Chillhag · T3 · Yellow"},
+		{"START", "First Steps", "First Steps · Blue"}, // tier 1 is not shown
+		{"HELL", "The Hill", "The Hill"},               // nothing tells its risk
+		{"NAMELESS", "NAMELESS", "NAMELESS"},
+		{"9999", "9999", "9999"},
+		{"", "", ""},
 	}
 	for _, tt := range tests {
-		if got := ClusterDisplay(tt.index); got != tt.want {
-			t.Errorf("ClusterDisplay(%q) = %q, want %q", tt.index, got, tt.want)
+		if got := ClusterName(tt.index); got != tt.name {
+			t.Errorf("ClusterName(%q) = %q, want %q", tt.index, got, tt.name)
+		}
+		if got := ClusterDisplay(tt.index); got != tt.display {
+			t.Errorf("ClusterDisplay(%q) = %q, want %q", tt.index, got, tt.display)
 		}
 	}
 }
@@ -620,52 +629,21 @@ func TestZoneType_OpenPvPOverride(t *testing.T) {
 		{"ROY", "5", "OPENPVP_YELLOW", "Yellow"}, // heuristic would say Red
 		{"ROY", "5", "", "Red"},                  // fallback heuristic (no recorded type)
 		{"ROY", "5", "SAFEAREA", "Red"},          // fallback heuristic (non-OPENPVP type)
+		{"ROY", "1", "", "Blue"},
+		{"ROY", "2", "SAFEAREA", "Yellow"},
+		{"ROY", "3", "SAFEAREA", "Yellow"},
+		{"ROY", "4", "SAFEAREA", "Yellow"},
+		{"ROY", "6", "SAFEAREA", "Red"},
+		{"ROY", "7", "SAFEAREA", "Red"},
+		{"ROY", "8", "SAFEAREA", "Red"},
+		{"OUT", "5", "", "Black"},
+		{"CTY", "7", "PLAYERCITY", ""},
+		{"", "6", "ARENA_CUSTOM", ""}, // the tier alone tells nothing
 	}
 	for _, tt := range tests {
 		if got := zoneType(tt.area, tt.tier, tt.typ); got != tt.want {
 			t.Errorf("zoneType(%q, %q, %q) = %q, want %q", tt.area, tt.tier, tt.typ, got, tt.want)
 		}
-	}
-}
-
-// TestWorldDataOpenPvPTypeCounts locks the embedded snapshot's
-// index-to-type pairing: flipping any single entry's Type changes a
-// count (or a spot check) and fails here instead of silently
-// mislabeling that zone. Update counts only when renewing it from the game's files.
-func TestWorldDataOpenPvPTypeCounts(t *testing.T) {
-	counts := map[string]int{"BLACK": 0, "RED": 0, "YELLOW": 0}
-	for _, e := range clusterData {
-		for marker := range counts {
-			if strings.Contains(e.Type, "OPENPVP_"+marker) {
-				counts[marker]++
-			}
-		}
-	}
-	if counts["BLACK"] != 276 || counts["RED"] != 33 || counts["YELLOW"] != 44 {
-		t.Errorf("embedded OPENPVP counts = BLACK %d RED %d YELLOW %d, want 276/33/44 (snapshot merge regression)", counts["BLACK"], counts["RED"], counts["YELLOW"])
-	}
-	for idx, want := range map[string]string{"4213": "OPENPVP_YELLOW", "4206": "OPENPVP_YELLOW", "3348": "OPENPVP_BLACK_5"} {
-		if got := clusterData[idx].Type; got != want {
-			t.Errorf("clusterData[%q].Type = %q, want %q", idx, got, want)
-		}
-	}
-	// Full pairing lock: counts+spots cannot catch a swap of Type values
-	// between two unspotted entries (counts preserved, labels wrong).
-	// The hash over every index=Type pair catches any assignment change;
-	// recompute it only when renewing it (sorted "index=Type\n" lines).
-	indexes := make([]string, 0, len(clusterData))
-	for idx := range clusterData {
-		indexes = append(indexes, idx)
-	}
-	sort.Strings(indexes)
-	var pairing strings.Builder
-	for _, idx := range indexes {
-		pairing.WriteString(idx + "=" + clusterData[idx].Type + "\n")
-	}
-	sum := sha256.Sum256([]byte(pairing.String()))
-	const wantPairingHash = "aa5ad0b77a30db86950162a17e4eaa0c0383c5c28810c26e8a85627200436958"
-	if got := hex.EncodeToString(sum[:]); got != wantPairingHash {
-		t.Errorf("index-to-Type pairing hash = %s, want %s (snapshot merge regression: an entry gained, lost, or swapped Type)", got, wantPairingHash)
 	}
 }
 
