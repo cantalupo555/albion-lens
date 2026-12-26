@@ -47,7 +47,6 @@ function Assert-Installed($step) {
 }
 
 $original = Get-RawPath
-$kind = (Get-Item $environment).GetValueKind('Path')
 Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
 
 Invoke-Silently $Setup @()
@@ -84,5 +83,6 @@ Assert ((Get-Entry).Count -eq 0) 'uninstall: still in the installed apps'
 Assert (-not (Get-ChildItem $menu -Filter 'Albion Lens*')) 'uninstall: a Start menu shortcut is still there'
 Assert (-not (Test-Path $desktop)) 'uninstall: the desktop shortcut is still there'
 Assert ((Get-RawPath) -eq $original) "uninstall: PATH is $(Get-RawPath)"
-Assert ((Get-Item $environment).GetValueKind('Path') -eq $kind) 'uninstall: PATH changed its registry type'
+# The Windows default. As plain text, entries such as %SystemRoot% would break.
+Assert ((Get-Item $environment).GetValueKind('Path') -eq 'ExpandString') 'uninstall: PATH is no longer an expandable string'
 'ok (uninstall)'
