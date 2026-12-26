@@ -351,6 +351,7 @@ func TestManagerRecordsPlaySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedFame(t, m.Service().Handler(), 7)
+	m.Service().SetLastTrafficForTest(time.Now().Add(time.Second))
 	m.Stop()
 
 	stored := newPlayHistory(nil)
@@ -543,6 +544,71 @@ func TestPlayHistorySaveKeepsMovedSessionOnFailure(t *testing.T) {
 				t.Errorf("stored = %+v, want one Europe session", got)
 			}
 		})
+	}
+}
+
+// A later session that moves must not release one that still waits for its
+// new file.
+func TestPlayHistorySaveKeepsEarlierMoveWaiting(t *testing.T) {
+	for _, later := range []struct{ from, to string }{
+		{asia, america}, {europe, america}, {america, asia},
+	} {
+		t.Run(later.from+" to "+later.to, func(t *testing.T) {
+			r := newPlayRig(t)
+			r.in.region = america
+			r.play(0, 0)
+			r.play(0.5, 0)
+			if err := r.Save(); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(r.path(europe), 0o755); err != nil { // blocks the file
+				t.Fatal(err)
+			}
+			r.in.region = europe
+			r.play(0.6, 0)
+			if err := r.Save(); err == nil {
+				t.Fatal("Save = nil, want the write error")
+			}
+			r.in.region = later.from
+			r.play(30, 0)
+			r.play(30.1, 0)
+			r.in.region = later.to
+			r.play(30.2, 0)
+			if err := r.Save(); err == nil {
+				t.Fatal("Save = nil, want the write error")
+			}
+			got, err := storage.Load[[]PlaySession](r.path(america))
+			if err != nil || len(got) == 0 || !got[0].StartedAt.Equal(playStart) {
+				t.Fatalf("Americas file = %+v (%v), want the first session still there", got, err)
+			}
+			if err := os.Remove(r.path(europe)); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Save(); err != nil {
+				t.Fatal(err)
+			}
+			if got := reload(t); len(got) != 2 || got[0].Server.DirName() != later.to || got[1].Server.DirName() != europe {
+				t.Errorf("stored = %+v, want one session in %q and one in Europe", got, later.to)
+			}
+		})
+	}
+}
+
+// The stats of a packet can arrive just after the user starts a session.
+func TestPlayHistoryStartNewIgnoresLateGain(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(1, 5)
+	r.clock = r.clock.Add(time.Second)
+	r.StartNew()
+	r.in.gains = gainsOf(9)
+	r.idle(2)
+	r.idle(30)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 || got[0].Fame != 5 {
+		t.Errorf("stored = %+v, want only the first session", got)
 	}
 }
 

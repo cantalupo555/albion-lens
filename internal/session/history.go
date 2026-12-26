@@ -80,9 +80,9 @@ type playHistory struct {
 	root  string // "" keeps the history in memory only
 	ended map[string][]PlaySession
 	dirty map[string]bool
-	// moved maps a region to the one its session went to, until both files
-	// are saved.
-	moved   map[string]string
+	// moved holds, per region, the regions its sessions went to and the start
+	// of the first one that did, until both files are saved.
+	moved   map[string]map[string]time.Time
 	region  string
 	active  *PlaySession
 	base    handlers.StatValues // gains when the active session started
@@ -96,7 +96,7 @@ func newPlayHistory(sample func() playSample) *playHistory {
 		now:    time.Now,
 		ended:  make(map[string][]PlaySession),
 		dirty:  make(map[string]bool),
-		moved:  make(map[string]string),
+		moved:  make(map[string]map[string]time.Time),
 	}
 }
 
@@ -195,8 +195,21 @@ func (p *playHistory) changeRegionLocked(region string) {
 	p.region = region
 	p.dirty[old] = true
 	p.dirty[region] = true
-	delete(p.moved, region)
-	p.moved[old] = region
+	// A session that moves back leaves nothing to wait for. Another session
+	// may still wait for the same file.
+	if at, ok := p.moved[region][old]; ok && at.Equal(p.active.StartedAt) {
+		delete(p.moved[region], old)
+	}
+	p.addMoveLocked(old, region, p.active.StartedAt)
+}
+
+func (p *playHistory) addMoveLocked(from, to string, startedAt time.Time) {
+	if p.moved[from] == nil {
+		p.moved[from] = make(map[string]time.Time)
+	}
+	if _, ok := p.moved[from][to]; !ok {
+		p.moved[from][to] = startedAt
+	}
 }
 
 // StartNew ends the active session and starts another one now. When no
@@ -219,16 +232,18 @@ func (p *playHistory) endLocked() {
 	if p.active == nil {
 		return
 	}
-	if !p.active.empty() {
+	if !p.activeEmptyLocked() {
 		p.ended[p.region] = capSessions(append(p.ended[p.region], *p.active))
 	}
 	p.active = nil
 	p.dirty[p.region] = true
 }
 
-// empty reports a session in which nothing was seen.
-func (s PlaySession) empty() bool {
-	return !s.EndedAt.After(s.StartedAt) && s.StatValues == (handlers.StatValues{})
+// activeEmptyLocked reports an active session in which nothing was seen. A
+// gain without traffic since the start came from a packet before it.
+func (p *playHistory) activeEmptyLocked() bool {
+	return !p.active.EndedAt.After(p.active.StartedAt) &&
+		(p.active.StatValues == (handlers.StatValues{}) || p.traffic.Before(p.active.StartedAt))
 }
 
 // Save updates the running session and writes the regions that changed. The
@@ -247,7 +262,7 @@ func (p *playHistory) Save() error {
 	pending := make(map[string][]PlaySession, len(p.dirty))
 	for region := range p.dirty {
 		sessions := slices.Clone(p.ended[region])
-		if p.active != nil && region == p.region && !p.active.empty() {
+		if p.active != nil && region == p.region && !p.activeEmptyLocked() {
 			sessions = append(sessions, *p.active)
 		}
 		pending[region] = capSessions(sessions)
@@ -268,11 +283,12 @@ func (p *playHistory) Save() error {
 		delete(pending, region)
 		// A moved session is removed from its old file only once the new one
 		// has it, so a failure in between cannot lose it.
-		to, isMoved := moved[region]
-		if isMoved {
+		blocked := false
+		for to := range moved[region] {
 			write(to)
+			blocked = blocked || failed[to]
 		}
-		if !isMoved || !failed[to] {
+		if !blocked {
 			err := p.write(region, sessions)
 			if err == nil {
 				return
@@ -282,8 +298,8 @@ func (p *playHistory) Save() error {
 		failed[region] = true
 		p.mu.Lock()
 		p.dirty[region] = true
-		if _, ok := p.moved[region]; !ok && isMoved {
-			p.moved[region] = to
+		for to, startedAt := range moved[region] {
+			p.addMoveLocked(region, to, startedAt)
 		}
 		p.mu.Unlock()
 	}
