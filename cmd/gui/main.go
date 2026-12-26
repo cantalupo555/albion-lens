@@ -139,9 +139,10 @@ func quitWhenRunning(app *application.App) func() {
 }
 
 // pickGameFolder asks for the game's folder. It returns nothing when the user
-// gives up.
-func pickGameFolder(app *application.App) (string, error) {
+// gives up. The dialog stays in front of window.
+func pickGameFolder(app *application.App, window application.Window) (string, error) {
 	return withoutCancelError(app.Dialog.OpenFile().
+		AttachToWindow(window).
 		SetTitle("Choose the Albion Online folder").
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
@@ -212,6 +213,7 @@ func main() {
 
 	emitter := &appEmitter{}
 	var app *application.App // set before the window, and so any click, exists
+	var window application.Window
 	svc := gui.NewService(gui.ServiceOptions{
 		NewSession: func(notify func(level, message string)) gui.SessionHandle {
 			mgr := session.New(session.Options{
@@ -222,7 +224,7 @@ func main() {
 			return gui.NewManagerHandle(mgr)
 		},
 		Emitter:    emitter,
-		PickFolder: func() (string, error) { return pickGameFolder(app) },
+		PickFolder: func() (string, error) { return pickGameFolder(app, window) },
 	})
 
 	app = application.New(appOptions(svc))
@@ -240,7 +242,7 @@ func main() {
 			return err
 		},
 		run: func() error {
-			app.Window.NewWithOptions(application.WebviewWindowOptions{
+			window = app.Window.NewWithOptions(application.WebviewWindowOptions{
 				Title:  title,
 				Width:  1280,
 				Height: 800,
