@@ -62,7 +62,8 @@ else
 fi
 STUB
 # Only root may chown, and only macOS has launchctl.
-printf '#!/bin/sh\necho "chown $*" >> "%s/service.log"\n' "$TMP" > "$TMP/fakebin/chown"
+# It also notes the modes that the files had when they were created.
+printf '#!/bin/sh\necho "chown $*" >> "%s/service.log"\nshift\nls -ld "$@" >> "%s/created.log"\n' "$TMP" "$TMP" > "$TMP/fakebin/chown"
 cat > "$TMP/fakebin/launchctl" <<STUB
 #!/bin/sh
 echo "launchctl \$*" >> "$TMP/service.log"
@@ -227,7 +228,9 @@ echo "ok (PATH pin ignores inherited fakebin)"
 rm -rf "${TMP:?}/root"; : > "$TMP/service.log"; : > "$TMP/sudo.log"
 mkdir -p "$SUPPORT"; chmod 777 "$SUPPORT"
 echo other > "$TMP/other"; ln -s "$TMP/other" "$SUPPORT/allow-capture.sh"
+: > "$TMP/created.log"
 (umask 000 && env -u SUDO_USER bash "$SCRIPT" >/dev/null 2>&1) || { echo "FAIL service: exit $?" >&2; exit 1; }
+[ "$(grep -c '^-rw-r--r--' "$TMP/created.log")" -eq 2 ] || { echo "FAIL service: others could write to a new file: $(cat "$TMP/created.log")" >&2; exit 1; }
 [ "$(ls -ld "$SUPPORT" | cut -c1-10)" = drwxr-xr-x ] || { echo "FAIL service: others can change the folder" >&2; exit 1; }
 [ ! -L "$SUPPORT/allow-capture.sh" ] && [ "$(cat "$TMP/other")" = other ] || { echo "FAIL service: the file from before was reused" >&2; exit 1; }
 first="$(grep -n "chmod 755 $SUPPORT\$" "$TMP/sudo.log" | cut -d: -f1)"
