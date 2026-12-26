@@ -3,8 +3,14 @@
 package main
 
 import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"flag"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -212,6 +218,9 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	if len(opts.Services) != 1 || opts.Services[0].Instance() != any(svc) {
 		t.Errorf("services = %v, want only the GUI service", opts.Services)
 	}
+	if !opts.DisableDefaultSignalHandler {
+		t.Error("two signal handlers would quit the app twice")
+	}
 	if opts.Assets.Handler == nil {
 		t.Fatal("no handler serves the frontend files")
 	}
@@ -250,6 +259,40 @@ func TestLinuxPackageMatchesAppID(t *testing.T) {
 		}
 		if _, err := os.Stat("build/" + src); err != nil {
 			t.Errorf("packaged file: %v", err)
+		}
+	}
+}
+
+// TestWindowsProgramsHaveTheIcon verifies both programs embed the icon file.
+// The path is relative to the repository root, where the resource is built.
+func TestWindowsProgramsHaveTheIcon(t *testing.T) {
+	for _, name := range []string{"tui", "gui"} {
+		info := readTrimmedLines(t, "../../packaging/windows/versioninfo."+name+".json")
+		if !slices.Contains(info, `"IconPath": "packaging/windows/icon.ico"`) {
+			t.Errorf("the %s executable has no icon", name)
+		}
+	}
+	icon, err := os.ReadFile("../../packaging/windows/icon.ico")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(icon), "\x00\x00\x01\x00") || len(icon) < 6 {
+		t.Fatal("icon.ico is not a Windows icon")
+	}
+	count := int(binary.LittleEndian.Uint16(icon[4:]))
+	if count == 0 || len(icon) < 6+16*count {
+		t.Fatalf("icon.ico lists %d images in %d bytes", count, len(icon))
+	}
+	for i := range count {
+		entry := icon[6+16*i:]
+		size, offset := uint64(binary.LittleEndian.Uint32(entry[8:])), uint64(binary.LittleEndian.Uint32(entry[12:]))
+		if offset < uint64(6+16*count) || size < 8 || offset+size > uint64(len(icon)) {
+			t.Errorf("image %d is outside the file: offset %d, size %d", i, offset, size)
+			continue
+		}
+		// Each image is a PNG or a bitmap, which starts with its header size.
+		if data := string(icon[offset:]); !strings.HasPrefix(data, "\x89PNG\r\n\x1a\n") && !strings.HasPrefix(data, "\x28\x00\x00\x00") {
+			t.Errorf("image %d has no image data", i)
 		}
 	}
 }
@@ -329,4 +372,143 @@ func readTrimmedLines(t *testing.T, path string) []string {
 		lines[i] = strings.TrimSpace(lines[i])
 	}
 	return lines
+}
+
+// TestParseFlagsJoinsTheTerminalFirst verifies a wrong flag is reported on the
+// stderr that attaching puts in place.
+func TestParseFlagsJoinsTheTerminalFirst(t *testing.T) {
+	original := os.Stderr
+	defer func() { os.Stderr = original }()
+	attached, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer attached.Close()
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	dialog := ""
+	term := terminal{
+		attach:    func() { os.Stderr = attached },
+		showError: func(_, message string) { dialog = message },
+	}
+	if err := parseFlags(term, flags, []string{"-wrong"}); err == nil {
+		t.Error("a wrong flag was accepted")
+	}
+	if got, err := os.ReadFile(attached.Name()); err != nil || !strings.Contains(string(got), "-wrong") {
+		t.Errorf("the terminal shows %q, %v", got, err)
+	} else if dialog != string(got) {
+		t.Errorf("the dialog shows %q, want %q", dialog, got)
+	}
+}
+
+// TestRunApp verifies the order of a run: Ctrl+C is handled before the capture
+// starts, and every error is shown, but only after the data was saved.
+func TestRunApp(t *testing.T) {
+	failed := errors.New("failed")
+	for _, tc := range []struct {
+		name                        string
+		startErr, runErr, finishErr error
+		want                        []string
+	}{
+		{"closes normally", nil, nil, nil, []string{"handle Ctrl+C", "start", "run", "finish"}},
+		{"no capture", failed, nil, nil, []string{"handle Ctrl+C", "start", "show: Could not start the capture"}},
+		{"no window", nil, failed, nil, []string{"handle Ctrl+C", "start", "run", "finish", "show: The window could not open"}},
+		{"events not saved", nil, nil, failed, []string{"handle Ctrl+C", "start", "run", "finish", "show: Could not save the discovered events"}},
+		{"neither", nil, failed, errors.New("full disk: failed"), []string{
+			"handle Ctrl+C", "start", "run", "finish", "show: The window could not open", "show: Could not save the discovered events",
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			step := func(name string) { got = append(got, name) }
+			term := terminal{
+				onClose: func(func()) { step("handle Ctrl+C") },
+				showError: func(_, message string) {
+					if !strings.HasSuffix(message, "failed") {
+						t.Errorf("message %q lacks the cause", message)
+					}
+					summary, _, _ := strings.Cut(message, ".")
+					step("show: " + summary)
+				},
+			}
+			err := runApp(term, nil, appSteps{
+				start:  func() error { step("start"); return tc.startErr },
+				run:    func() error { step("run"); return tc.runErr },
+				finish: func() error { step("finish"); return tc.finishErr },
+			})
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("steps = %q, want %q", got, tc.want)
+			}
+			for _, want := range []error{tc.startErr, tc.runErr, tc.finishErr} {
+				if want != nil && !errors.Is(err, want) {
+					t.Errorf("err = %v, want it to include %v", err, want)
+				}
+			}
+			if tc.name == "closes normally" && err != nil {
+				t.Errorf("err = %v, want none", err)
+			}
+		})
+	}
+}
+
+// mainArgs makes TestMainAsProgram run main with these arguments.
+const mainArgs = "ALBION_GUI_TEST_ARGS"
+
+// TestMainAsProgram is not a test: TestMainUsesTheTerminal runs it on its own.
+func TestMainAsProgram(t *testing.T) {
+	args, ok := os.LookupEnv(mainArgs)
+	if !ok {
+		t.Skip("run by TestMainUsesTheTerminal")
+	}
+	term = terminal{
+		attach: func() { fmt.Println("attach") },
+		onClose: func(quit func()) {
+			quit()
+			// Wails keeps here what waits for Run.
+			waiting := reflect.ValueOf(application.Get()).Elem().FieldByName("earlyDispatch")
+			fmt.Println("quit requests waiting:", waiting.Len())
+		},
+		showError: func(_, message string) {
+			summary, _, _ := strings.Cut(message, "\n")
+			fmt.Println("dialog:", summary)
+		},
+	}
+	listDevices = func() error { return errors.New("no driver") }
+	os.Args = append(os.Args[:1], strings.Fields(args)...)
+	main()
+}
+
+// TestMainUsesTheTerminal verifies main joins the terminal, reports errors in a
+// dialog too, and keeps a quit request made while the capture starts.
+func TestMainUsesTheTerminal(t *testing.T) {
+	for _, tc := range []struct {
+		args string
+		exit int
+		want []string
+	}{
+		{"-wrong", 2, []string{"attach", "dialog: flag provided but not defined: -wrong"}},
+		{"-help", 0, []string{"attach", "dialog: Usage of "}},
+		{"-list", 1, []string{"attach", "no driver", "dialog: Could not list the capture devices. " + captureHint}},
+		{"-device albion-lens-no-such-device", 1, []string{
+			"attach", "quit requests waiting: 1", captureHint, "dialog: Could not start the capture. " + captureHint,
+		}},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainAsProgram$")
+			cmd.Env = append(os.Environ(), mainArgs+"="+tc.args)
+			out, _ := cmd.CombinedOutput()
+			if got := cmd.ProcessState.ExitCode(); got != tc.exit {
+				t.Errorf("exit = %d, want %d", got, tc.exit)
+			}
+			rest := string(out)
+			for _, want := range tc.want {
+				_, after, found := strings.Cut(rest, want)
+				if !found {
+					t.Fatalf("missing %q, in this order, in:\n%s", want, out)
+				}
+				rest = after
+			}
+		})
+	}
 }

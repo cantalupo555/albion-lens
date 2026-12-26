@@ -46,7 +46,7 @@ Download the latest release for your platform from the [Releases](https://github
 |----------|--------------|------|
 | **Linux** | x64 (Intel/AMD) | `.deb`/`.rpm` (TUI + GUI), TUI binary |
 | **Linux** | ARM64 | `.deb`/`.rpm` (TUI + GUI), TUI binary |
-| **Windows** | x64 (Intel/AMD) | TUI/GUI `.exe` |
+| **Windows** | x64 (Intel/AMD) | `.zip` (TUI + GUI) |
 | **macOS** | Intel | `.zip` (TUI + GUI) |
 | **macOS** | Apple Silicon (M1/M2/M3) | `.zip` (TUI + GUI) |
 
@@ -78,9 +78,10 @@ The GUI needs the GTK 4 and WebKitGTK 6.0 libraries of Ubuntu 24.04+ / Debian 13
 If a postinstall prints a `setcap` warning, capture will require sudo until you grant it manually (`sudo setcap cap_net_raw+ep /usr/bin/albion-lens`, likewise for `albion-lens-gui`) — see the troubleshooting table in [BUILD.md](BUILD.md).
 
 #### Windows
-1. Download the TUI and/or GUI `.exe` file
+1. Download the `.zip` and extract it, keeping both files in the same folder
 2. Install [Npcap](https://npcap.com/) with WinPcap compatibility mode
-3. Run directly or add to PATH — both executables carry a
+3. Open `albion-lens-gui.exe` for the desktop GUI, or run `albion-lens.exe` in
+   a terminal for the TUI (add the folder to PATH if you like). Both carry a
    `requireAdministrator` manifest, so Windows shows a UAC prompt at launch
 
 #### macOS
@@ -131,13 +132,13 @@ Windows requires the WinPcap SDK (WpdPack) and CGO flags; macOS needs the Xcode 
 
 ## Usage
 
-Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual builds run the granted binary from Option 2. The examples below use the bare `albion-lens` name, which resolves for packaged installs; on macOS zip installs prefix it with `./`, on manual builds with `./bin/`, and on Windows use the version-suffixed `.exe` name. The Linux bare TUI binary is likewise version-suffixed (e.g. `./albion-lens_<version>_linux_<arch>`) and receives no postinstall capability grant: after downloading it (release assets arrive without the executable bit), run `chmod +x <path>` first, then use that `./` path after the one-time `sudo setcap cap_net_raw+ep <path>` grant from Option 2.
+Packaged installs run without sudo (`/usr/bin/albion-lens` on Linux); manual builds run the granted binary from Option 2. The examples below use the bare `albion-lens` name, which resolves for packaged installs; on macOS zip installs prefix it with `./`, on manual builds with `./bin/`, and on Windows run it from the extracted folder as `.\albion-lens.exe`. The Linux bare TUI binary is version-suffixed (e.g. `./albion-lens_<version>_linux_<arch>`) and receives no postinstall capability grant: after downloading it (release assets arrive without the executable bit), run `chmod +x <path>` first, then use that `./` path after the one-time `sudo setcap cap_net_raw+ep <path>` grant from Option 2.
 
 ```bash
 # Run (capture on all interfaces)
 albion-lens
 
-# Open the desktop GUI (Linux packages and the macOS zip)
+# Open the desktop GUI (Linux packages, and the Windows and macOS zips)
 albion-lens -gui
 
 # List network devices

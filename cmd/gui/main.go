@@ -4,12 +4,15 @@ package main
 
 import (
 	"embed"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 
+	"github.com/cantalupo555/albion-lens/internal/console"
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
@@ -80,8 +83,11 @@ func shouldExport(discover bool) bool {
 // appOptions configures the desktop application around svc.
 func appOptions(svc *gui.Service) application.Options {
 	return application.Options{
-		Name:  "Albion Lens",
-		Linux: application.LinuxOptions{ApplicationID: linuxAppID},
+		Name: title,
+		// The default starts too late: a request during startup would end the
+		// program without saving. runApp handles them all.
+		DisableDefaultSignalHandler: true,
+		Linux:                       application.LinuxOptions{ApplicationID: linuxAppID},
 		Services: []application.Service{
 			application.NewService(svc),
 		},
@@ -91,17 +97,92 @@ func appOptions(svc *gui.Service) application.Options {
 	}
 }
 
+// title names the app in its window and dialogs.
+const title = "Albion Lens"
+
+// captureHint goes with every capture error, printed or in a dialog.
+const captureHint = "Check that the capture driver is installed (Npcap on Windows) and that you may capture: " +
+	"run with sudo/admin, or grant the binary (see cmd/gui/README.md)."
+
+// terminal is what the program needs from package console.
+type terminal struct {
+	attach    func()
+	onClose   func(quit func())
+	showError func(title, message string)
+}
+
+// Replaced in tests, to see main using them.
+var (
+	term        = terminal{attach: console.Attach, onClose: console.OnClose, showError: console.ShowError}
+	listDevices = capture.PrintDevices
+)
+
+// parseFlags joins the terminal first, since a wrong flag is reported there, or
+// in a dialog without one.
+func parseFlags(term terminal, flags *flag.FlagSet, args []string) error {
+	term.attach()
+	var message strings.Builder
+	flags.Init(flags.Name(), flag.ContinueOnError) // exiting would skip the dialog
+	flags.SetOutput(&message)
+	defer flags.SetOutput(nil)
+	err := flags.Parse(args)
+	if err != nil {
+		fmt.Fprint(os.Stderr, message.String())
+		term.showError(title, message.String())
+	}
+	return err
+}
+
+// quitWhenRunning returns a function that closes app. Quit does nothing before
+// Run, so a request made earlier is queued until then.
+func quitWhenRunning(app *application.App) func() {
+	return func() { application.InvokeAsync(app.Quit) }
+}
+
+// appSteps are the parts of a run, in the order they happen.
+type appSteps struct {
+	start  func() error // begins the capture
+	run    func() error // shows the window until it closes
+	finish func() error // saves the data, also when run failed
+}
+
+// runApp goes through steps with Ctrl+C handled from the start. Errors are shown
+// last: a dialog waits for a click, and data must be saved by then.
+func runApp(term terminal, quit func(), steps appSteps) error {
+	term.onClose(quit)
+	if err := steps.start(); err != nil {
+		term.showError(title, "Could not start the capture. "+captureHint+"\n\n"+err.Error())
+		return fmt.Errorf("start capture session: %w", err)
+	}
+	runErr, finishErr := steps.run(), steps.finish()
+	if runErr != nil {
+		term.showError(title, "The window could not open.\n\n"+runErr.Error())
+		runErr = fmt.Errorf("run gui: %w", runErr)
+	}
+	if finishErr != nil {
+		term.showError(title, "Could not save the discovered events.\n\n"+finishErr.Error())
+		finishErr = fmt.Errorf("save discovered events: %w", finishErr)
+	}
+	return errors.Join(runErr, finishErr)
+}
+
 func main() {
 	listFlag := flag.Bool("list", false, "list capture devices and exit")
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
 	debugFlag := flag.Bool("debug", false, "enable handler debug output")
 	discoverFlag := flag.Bool("discover", false, "dump discovered events to output/ on exit")
 	itemsFlag := flag.String("items", "", "path to item database directory")
-	flag.Parse()
+	switch err := parseFlags(term, flag.CommandLine, os.Args[1:]); {
+	case errors.Is(err, flag.ErrHelp):
+		return
+	case err != nil:
+		os.Exit(2)
+	}
 
 	if *listFlag {
-		if err := capture.PrintDevices(); err != nil {
+		if err := listDevices(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
+			term.showError(title, "Could not list the capture devices. "+captureHint+"\n\n"+err.Error())
 			os.Exit(1)
 		}
 		return
@@ -125,38 +206,41 @@ func main() {
 	app := application.New(appOptions(svc))
 	emitter.wire(app)
 
-	if err := svc.Start(); err != nil {
-		for _, entry := range svc.GetSnapshot().Logs {
-			fmt.Fprintf(os.Stderr, "%s: %s\n", entry.Level, entry.Message)
-		}
-		fmt.Fprintln(os.Stderr, "Check capture permissions: run with sudo/admin, or grant the binary (see cmd/gui/README.md).")
-		log.Fatalf("start capture session: %v", err)
-	}
-
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Albion Lens",
-		Width:  1280,
-		Height: 800,
-	})
-
-	runErr := app.Run()
-	emitter.close()
-	svc.SetLogFallback(os.Stderr)
-	svc.Stop()
-
-	if shouldExport(*discoverFlag) {
-		if path, err := svc.ExportDiscoveredEvents(); err != nil {
-			if runErr != nil {
-				fmt.Fprintf(os.Stderr, "run gui: %v\n", runErr)
+	err := runApp(term, quitWhenRunning(app), appSteps{
+		start: func() error {
+			err := svc.Start()
+			if err != nil {
+				for _, entry := range svc.GetSnapshot().Logs {
+					fmt.Fprintf(os.Stderr, "%s: %s\n", entry.Level, entry.Message)
+				}
+				fmt.Fprintln(os.Stderr, captureHint)
 			}
-			fmt.Fprintf(os.Stderr, "Error saving discovered events: %v\n", err)
-			os.Exit(1)
-		} else {
+			return err
+		},
+		run: func() error {
+			app.Window.NewWithOptions(application.WebviewWindowOptions{
+				Title:  title,
+				Width:  1280,
+				Height: 800,
+			})
+			return app.Run()
+		},
+		finish: func() error {
+			emitter.close()
+			svc.SetLogFallback(os.Stderr)
+			svc.Stop()
+			if !shouldExport(*discoverFlag) {
+				return nil
+			}
+			path, err := svc.ExportDiscoveredEvents()
+			if err != nil {
+				return err
+			}
 			fmt.Printf("Discovered events saved to %s\n", path)
-		}
-	}
-
-	if runErr != nil {
-		log.Fatalf("run gui: %v", runErr)
+			return nil
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
 	}
 }

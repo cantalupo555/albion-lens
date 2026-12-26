@@ -304,7 +304,7 @@ jobs:
 
       - name: Build GUI binary
         shell: bash
-        run: CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" -o /tmp/albion-lens-gui.exe ./cmd/gui
+        run: CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" -o /tmp/albion-lens-gui.exe ./cmd/gui
 
       - name: Build TUI binary
         shell: bash
@@ -343,6 +343,37 @@ jobs:
           cp "$RUNNER_TEMP/npcap-extract/wpcap_x64.dll" "$RUNNER_TEMP/npcap-dlls/wpcap.dll"
           cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
           echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
+
+      # Without the Npcap driver -list may fail, so compare what the GUI says
+      # when it is started directly and through the TUI.
+      - name: Package both programs and open the GUI from the TUI
+        shell: bash
+        run: |
+          bash packaging/windows/package.test.sh
+          zip="$RUNNER_TEMP/zip/albion-lens_${{ env.SMOKE_VERSION }}_windows_amd64.zip"
+          bash packaging/windows/package.sh /tmp/albion-lens.exe /tmp/albion-lens-gui.exe "$zip"
+          mkdir "$RUNNER_TEMP/unzipped" && cd "$RUNNER_TEMP/unzipped"
+          7z x -y -bso0 "$zip"
+          [ "$(LC_ALL=C ls)" = "$(printf 'albion-lens-gui.exe\nalbion-lens.exe')" ] || { echo "unexpected files: $(ls)" >&2; exit 1; }
+          cmp /tmp/albion-lens.exe albion-lens.exe
+          cmp /tmp/albion-lens-gui.exe albion-lens-gui.exe
+          # 2 opens no console window, 3 does (PE optional header, Subsystem).
+          subsystem() { perl -e 'open(my $f,"<:raw",$ARGV[0]) or die; read($f,my $d,4096); print unpack("v",substr($d,unpack("V",substr($d,60,4))+92,2))' "$1"; }
+          [ "$(subsystem albion-lens-gui.exe)" = 2 ] || { echo "the GUI would open a console window" >&2; exit 1; }
+          [ "$(subsystem albion-lens.exe)" = 3 ] || { echo "the TUI would not get a console" >&2; exit 1; }
+          want_status=0; want="$(./albion-lens-gui.exe -list 2>&1)" || want_status=$?
+          got_status=0; got="$(./albion-lens.exe -gui -list 2>&1)" || got_status=$?
+          printf 'GUI (%s): %s\nThrough the TUI (%s): %s\n' "$want_status" "$want" "$got_status" "$got"
+          if [ -z "$want" ] || [ "$got" != "$want" ] || [ "$got_status" != "$want_status" ]; then
+            echo "albion-lens -gui did not run the GUI" >&2
+            exit 1
+          fi
+          rm albion-lens-gui.exe
+          if ./albion-lens.exe -gui -list 2> missing.txt; then
+            echo "albion-lens -gui worked without the GUI" >&2
+            exit 1
+          fi
+          grep -q "The GUI is not installed" missing.txt
 
       - name: Test GUI package
         shell: bash

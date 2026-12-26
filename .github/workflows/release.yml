@@ -329,85 +329,11 @@ jobs:
             bin/albion-lens_${{ steps.version.outputs.VERSION }}_linux_${{ matrix.arch }}.rpm
 
   # ===========================================================================
-  # Windows Builds (native builds - CGO required for WinPcap)
+  # Windows Builds (native builds - CGO required for WinPcap; one zip carries the
+  # TUI and the GUI)
   # NOTE: Only amd64 supported - WinPcap/Npcap doesn't have ARM64 binaries
   # ===========================================================================
   build-windows:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-
-      - name: Install WinPcap SDK
-        shell: powershell
-        run: |
-          Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
-          if ((Get-FileHash .\WpdPack.zip -Algorithm SHA256).Hash -ne "ea799cf2f26e4afb1892938070fd2b1ca37ce5cf75fec4349247df12b784edbd") { throw "WpdPack.zip SHA-256 mismatch" }
-          Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
-
-      - name: Get version from tag
-        id: version
-        shell: bash
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Install goversioninfo (pinned)
-        run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@${{ env.GOVERSIONINFO_VERSION }}
-
-      - name: Generate Windows manifest resource
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-        run: |
-          ver="${VERSION%%-*}"
-          IFS='.' read -r a b c d <<< "$ver"
-          sed "s/\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0/\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}/g" packaging/windows/versioninfo.tui.json > /tmp/versioninfo-stamped.json
-          sed "s/version=\"1.0.0.0\"/version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"/" packaging/windows/albion-lens.manifest > /tmp/albion-lens.manifest
-          grep -q "\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}" /tmp/versioninfo-stamped.json || { echo "versioninfo stamp did not apply" >&2; exit 1; }
-          grep -q "version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"" /tmp/albion-lens.manifest || { echo "manifest assemblyIdentity stamp did not apply" >&2; exit 1; }
-          goversioninfo -manifest=/tmp/albion-lens.manifest -o cmd/tui/resource.syso /tmp/versioninfo-stamped.json
-
-      - name: Build binary
-        shell: bash
-        env:
-          CGO_ENABLED: 1
-          CGO_CFLAGS: "-IC:/WpdPack/Include"
-          CGO_LDFLAGS: "-LC:/WpdPack/Lib/x64"
-        run: |
-          mkdir -p bin
-          go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
-            -o bin/albion-lens_${{ steps.version.outputs.VERSION }}_windows_amd64.exe \
-            ./cmd/tui
-
-      - name: Verify embedded manifest
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
-        run: |
-          exe="bin/albion-lens_${VERSION}_windows_amd64.exe"
-          ver="${VERSION%%-*}"; IFS='.' read -r a b c d <<< "$ver"; quad="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
-          grep -a -q "requireAdministrator" "$exe" || { echo "TUI exe missing requireAdministrator manifest" >&2; exit 1; }
-          grep -a -q "version=\"$quad\"" "$exe" || { echo "TUI exe missing stamped manifest version $quad (unstamped manifest embedded?)" >&2; exit 1; }
-          grep -a -q 'name="albion-lens"' "$exe" || { echo "TUI exe missing its own assemblyIdentity (swapped manifest inputs?)" >&2; exit 1; }
-          tr -d '\0' < "$exe" | grep -a -q "albion-lens.exe" || { echo "TUI exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
-          perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "TUI exe missing stamped FileVersion $quad" >&2; exit 1; }
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: binaries-windows
-          path: bin/*
-
-  # ===========================================================================
-  # GUI Windows Builds (native builds - CGO required for WinPcap)
-  # ===========================================================================
-  build-gui-windows:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -455,51 +381,69 @@ jobs:
       - name: Install goversioninfo (pinned)
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@${{ env.GOVERSIONINFO_VERSION }}
 
-      - name: Generate Windows manifest resource
+      - name: Generate Windows manifest resources
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
           ver="${VERSION%%-*}"
           IFS='.' read -r a b c d <<< "$ver"
-          sed "s/\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0/\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}/g" packaging/windows/versioninfo.gui.json > /tmp/versioninfo-stamped.json
-          sed "s/version=\"1.0.0.0\"/version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"/" packaging/windows/albion-lens-gui.manifest > /tmp/albion-lens-gui.manifest
-          grep -q "\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}" /tmp/versioninfo-stamped.json || { echo "versioninfo stamp did not apply" >&2; exit 1; }
-          grep -q "version=\"${a:-0}.${b:-0}.${c:-0}.${d:-0}\"" /tmp/albion-lens-gui.manifest || { echo "manifest assemblyIdentity stamp did not apply" >&2; exit 1; }
-          goversioninfo -manifest=/tmp/albion-lens-gui.manifest -o cmd/gui/resource.syso /tmp/versioninfo-stamped.json
+          numbers="\"Major\": ${a:-0}, \"Minor\": ${b:-0}, \"Patch\": ${c:-0}, \"Build\": ${d:-0}"
+          quad="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
+          stamp() { # <tui|gui> <manifest name>
+            sed "s/\"Major\": 0, \"Minor\": 0, \"Patch\": 0, \"Build\": 0/$numbers/g" "packaging/windows/versioninfo.$1.json" > "/tmp/versioninfo.$1.json"
+            sed "s/version=\"1.0.0.0\"/version=\"$quad\"/" "packaging/windows/$2.manifest" > "/tmp/$2.manifest"
+            grep -q "$numbers" "/tmp/versioninfo.$1.json" || { echo "$1 versioninfo stamp did not apply" >&2; exit 1; }
+            grep -q "version=\"$quad\"" "/tmp/$2.manifest" || { echo "$1 manifest assemblyIdentity stamp did not apply" >&2; exit 1; }
+            goversioninfo -manifest="/tmp/$2.manifest" -o "cmd/$1/resource.syso" "/tmp/versioninfo.$1.json"
+          }
+          stamp tui albion-lens
+          stamp gui albion-lens-gui
 
-      - name: Build GUI binary
+      - name: Build binaries
         shell: bash
         env:
           CGO_ENABLED: 1
           CGO_CFLAGS: "-IC:/WpdPack/Include"
           CGO_LDFLAGS: "-LC:/WpdPack/Lib/x64"
         run: |
-          mkdir -p bin
-          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
-            -o bin/albion-lens-gui_${{ steps.version.outputs.VERSION }}_windows_amd64.exe \
-            ./cmd/gui
+          mkdir -p build-out
+          go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
+            -o build-out/albion-lens.exe ./cmd/tui
+          go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" \
+            -o build-out/albion-lens-gui.exe ./cmd/gui
 
-      - name: Verify embedded manifest
+      - name: Verify embedded manifests
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
         run: |
-          exe="bin/albion-lens-gui_${VERSION}_windows_amd64.exe"
           ver="${VERSION%%-*}"; IFS='.' read -r a b c d <<< "$ver"; quad="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
-          grep -a -q "requireAdministrator" "$exe" || { echo "GUI exe missing requireAdministrator manifest" >&2; exit 1; }
-          grep -a -q "version=\"$quad\"" "$exe" || { echo "GUI exe missing stamped manifest version $quad (unstamped manifest embedded?)" >&2; exit 1; }
-          grep -a -q 'name="albion-lens-gui"' "$exe" || { echo "GUI exe missing its own assemblyIdentity (swapped manifest inputs?)" >&2; exit 1; }
-          tr -d '\0' < "$exe" | grep -a -q "albion-lens-gui.exe" || { echo "GUI exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
-          perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "GUI exe missing stamped FileVersion $quad" >&2; exit 1; }
+          for name in albion-lens albion-lens-gui; do
+            exe="build-out/$name.exe"
+            grep -a -q "requireAdministrator" "$exe" || { echo "$name.exe missing requireAdministrator manifest" >&2; exit 1; }
+            grep -a -q "version=\"$quad\"" "$exe" || { echo "$name.exe missing stamped manifest version $quad (unstamped manifest embedded?)" >&2; exit 1; }
+            grep -a -q "name=\"$name\"" "$exe" || { echo "$name.exe missing its own assemblyIdentity (swapped manifest inputs?)" >&2; exit 1; }
+            tr -d '\0' < "$exe" | grep -a -q "$name.exe" || { echo "$name.exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
+            perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "$name.exe missing stamped FileVersion $quad" >&2; exit 1; }
+          done
+          # 2 opens no console window, 3 does (PE optional header, Subsystem).
+          subsystem() { perl -e 'open(my $f,"<:raw",$ARGV[0]) or die; read($f,my $d,4096); print unpack("v",substr($d,unpack("V",substr($d,60,4))+92,2))' "$1"; }
+          [ "$(subsystem build-out/albion-lens-gui.exe)" = 2 ] || { echo "the GUI would open a console window" >&2; exit 1; }
+          [ "$(subsystem build-out/albion-lens.exe)" = 3 ] || { echo "the TUI would not get a console" >&2; exit 1; }
+          exe=build-out/albion-lens-gui.exe
           grep -a -q "http://schemas.microsoft.com/SMI/2016/WindowsSettings" "$exe" || { echo "GUI exe missing dpiAwareness SMI namespace (loader would reject the manifest)" >&2; exit 1; }
           grep -a -q "PerMonitorV2" "$exe" || { echo "GUI exe missing PerMonitorV2 dpiAwareness value" >&2; exit 1; }
+
+      - name: Package both programs
+        shell: bash
+        run: bash packaging/windows/package.sh build-out/albion-lens.exe build-out/albion-lens-gui.exe "bin/albion-lens_${{ steps.version.outputs.VERSION }}_windows_amd64.zip"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: binaries-gui-windows
-          path: bin/*
+          name: binaries-windows
+          path: bin/*.zip
 
   # ===========================================================================
   # macOS Builds (native builds - BSD BPF capture, pure Go; one zip carries the
@@ -582,7 +526,7 @@ jobs:
   release:
     permissions:
       contents: write
-    needs: [changelog, build-linux, build-windows, build-gui-windows, build-macos]
+    needs: [changelog, build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Download all artifacts

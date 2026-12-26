@@ -54,8 +54,8 @@ grant the capability (or run with sudo) and retry. Packaged installs
 apply this grant at install time (see the nfpm postinstall script under
 `packaging/nfpm/scripts/`), and it is reapplied on every package
 upgrade. Release builds publish the GUI alongside the TUI from one tag:
-Linux `.deb`/`.rpm` that carry both programs (`packaging/nfpm/`), a Windows executable
-with a `requireAdministrator` manifest (see `packaging/windows/` in the
+Linux `.deb`/`.rpm` that carry both programs (`packaging/nfpm/`), a Windows zip
+with both, each with a `requireAdministrator` manifest (see `packaging/windows/` in the
 repository root), and a macOS zip with the TUI, the unsigned `AlbionLens.app` and the
 one-time `install-access-bpf.sh` setup — log out/in or reboot afterwards
 if capture still fails (see `packaging/macos/`).
@@ -66,6 +66,10 @@ if capture still fails (see `packaging/macos/`).
 Mirrors the TUI flags: `-list` (devices, exits before the GUI),
 `-device`, `-debug`, `-discover` (dumps discovered events to
 `output/` on exit), `-items` (item database directory).
+
+On Windows the program has no console window. Started from a terminal, it
+prints there. Started with no output at all, as from the Explorer, it
+shows errors in a dialog.
 
 ## Development checks
 
