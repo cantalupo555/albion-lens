@@ -53,6 +53,10 @@ func TestGameZoneKeepsTheEmbeddedAreaAndTier(t *testing.T) {
 	if got := ClusterDisplay("4213"); got != "Renamed · T5 · Yellow" {
 		t.Errorf("got %q", got)
 	}
+	useGameZones([]gamedata.Zone{{Index: "4213"}}) // the game's file tells nothing
+	if got, _ := findCluster("4213"); got != clusterData["4213"] {
+		t.Errorf("got %+v, want %+v", got, clusterData["4213"])
+	}
 }
 
 func TestLoadGameDataMobsAndItems(t *testing.T) {

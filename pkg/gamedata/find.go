@@ -33,14 +33,17 @@ func Find(folder string) (string, bool) {
 	}
 	found, visited := "", 0
 	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.IsDir() {
+		if err != nil {
 			return nil // an unreadable folder must not end the search
 		}
-		if visited++; visited > maxFolders {
+		if entry.Name() == "GameData" && hasData(path) { // may be a link too
+			found = path
 			return filepath.SkipAll
 		}
-		if entry.Name() == "GameData" && hasData(path) {
-			found = path
+		if !entry.IsDir() {
+			return nil
+		}
+		if visited++; visited > maxFolders {
 			return filepath.SkipAll
 		}
 		rel, err := filepath.Rel(root, path)

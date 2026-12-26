@@ -326,4 +326,7 @@ func TestLoadGameWithoutItemsForgetsTheOldOnes(t *testing.T) {
 	if !db.IsLoaded() || db.ItemCount() != 0 {
 		t.Errorf("loaded = %v with %d items, want an empty list in use", db.IsLoaded(), db.ItemCount())
 	}
+	if got := db.GetItemName(3); got != "Item#3" {
+		t.Errorf("the old item is still %q", got)
+	}
 }

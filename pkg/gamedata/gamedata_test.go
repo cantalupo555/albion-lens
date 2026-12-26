@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/gametest"
+	"github.com/cantalupo555/albion-lens/internal/storage"
 )
 
 // install makes a game under root, in the layout of the Linux client, and
@@ -391,6 +392,8 @@ func TestDefaultFolders(t *testing.T) {
 			"snap/steam/common/.local/share/Steam/" + steamGame,
 			".var/app/com.valvesoftware.Steam/.local/share/Steam/" + steamGame,
 			"albiononline",
+			"AlbionOnline",
+			"Games/albiononline",
 			"/opt/albiononline",
 			"/usr/local/games/albiononline",
 		},
@@ -492,5 +495,81 @@ func TestLoadWorksWithoutACache(t *testing.T) {
 	}
 	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
 		t.Errorf("left %v, %v", files, err)
+	}
+}
+
+func TestWithoutRepeats(t *testing.T) {
+	folder, other := t.TempDir(), t.TempDir()
+	got := withoutRepeats([]string{folder, other, folder + string(filepath.Separator), folder})
+	if !slices.Equal(got, []string{folder, other}) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestFindFollowsALinkedDataFolder(t *testing.T) {
+	elsewhere, root := t.TempDir(), realPath(t, t.TempDir())
+	gametest.Write(t, elsewhere, nil)
+	link := filepath.Join(root, "game", "GameData")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, link); err != nil {
+		t.Skip(err) // Windows may not allow it
+	}
+	if got, ok := Find(root); !ok || got != link {
+		t.Errorf("got %q, %v; want %q", got, ok, link)
+	}
+}
+
+func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
+	gametest.Isolate(t)
+	folder := install(t, t.TempDir())
+	files, err := stampFiles(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := cacheFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{cacheVersion - 1, cacheVersion + 1} {
+		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := Load(folder); err != nil || len(data.Items) != 11 {
+			t.Errorf("version %d: got %+v, %v", version, data, err)
+		}
+	}
+}
+
+func TestLoadNoticesAChangeInEachFile(t *testing.T) {
+	gametest.Isolate(t)
+	folder := install(t, t.TempDir())
+	for _, name := range []string{itemsFile, mobsFile, localizationFile, worldFile} {
+		before, err := stampFiles(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		moment := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+		if err := os.Chtimes(filepath.Join(folder, name), moment, moment); err != nil {
+			t.Fatal(err)
+		}
+		if after, err := stampFiles(folder); err != nil || slices.EqualFunc(before, after, fileStamp.equal) {
+			t.Errorf("%s: change not seen (%v)", name, err)
+		}
+	}
+}
+
+func TestLoadWorksWhenTheCacheCannotBeSaved(t *testing.T) {
+	gametest.Isolate(t)
+	path, err := cacheFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "taken"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := Load(install(t, t.TempDir())); err != nil || len(data.Items) != 11 {
+		t.Errorf("got %+v, %v", data, err)
 	}
 }

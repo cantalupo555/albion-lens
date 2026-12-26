@@ -53,6 +53,7 @@ it("opens one folder dialog at a time", async () => {
   dispose?.();
   document.body.replaceChildren();
   open();
+  expect(document.querySelector('button[aria-busy="true"][aria-disabled="true"]')).not.toBeNull();
   clickChoose();
   expect(h.chooseGameFolder).toHaveBeenCalledTimes(1);
   close();

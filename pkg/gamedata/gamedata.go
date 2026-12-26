@@ -88,14 +88,7 @@ func LoadInstalled() (*Data, string, error) {
 		folders = append([]string{chosen}, folders...)
 	}
 	var firstErr error
-	tried := map[string]bool{}
-	for _, folder := range folders {
-		// Several places may point to the same folder, and searching it is slow.
-		key := folderKey(folder)
-		if tried[key] {
-			continue
-		}
-		tried[key] = true
+	for _, folder := range withoutRepeats(folders) {
 		found, ok := Find(folder)
 		if !ok {
 			continue
@@ -152,6 +145,18 @@ func chosenFolder() string {
 	}
 	folder, _ := storage.Load[string](path) // the game may still be in a usual place
 	return folder
+}
+
+// withoutRepeats keeps the first of each folder: several places may point to the
+// same one, and searching it is slow.
+func withoutRepeats(folders []string) []string {
+	seen := make(map[string]bool, len(folders))
+	return slices.DeleteFunc(slices.Clone(folders), func(folder string) bool {
+		key := folderKey(folder)
+		repeated := seen[key]
+		seen[key] = true
+		return repeated
+	})
 }
 
 // folderKey is the same for two spellings of a folder.

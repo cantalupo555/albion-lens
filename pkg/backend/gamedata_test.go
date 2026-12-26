@@ -1,11 +1,13 @@
 package backend
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/internal/gametest"
+	"github.com/cantalupo555/albion-lens/internal/storage"
 )
 
 // withGame gives the service a valid game, so that Start does not send the
@@ -108,5 +110,30 @@ func TestFolderWithoutTheGameIsReported(t *testing.T) {
 	s := New(WithGameFolder(folder), WithInstalledGame())
 	if warning := startQuiet(t, s); !strings.Contains(warning, "not found in "+folder) || !strings.Contains(warning, "-items") {
 		t.Errorf("warning = %q", warning)
+	}
+}
+
+func TestChooseGameFolderUsesWhatItCannotRemember(t *testing.T) {
+	gametest.Isolate(t)
+	game, err := filepath.EvalSymlinks(t.TempDir()) // a link on macOS
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(game, "game", "GameData")
+	gametest.Write(t, folder, nil)
+	choice, err := storage.DataFile("game-folder.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(choice, "taken"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := New()
+	startQuiet(t, s)
+	if err := s.ChooseGameFolder(game); err == nil {
+		t.Error("no error, though the choice was not saved")
+	}
+	if got, want := s.GameData(), (GameDataStatus{Folder: folder, Items: 11}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
