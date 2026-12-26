@@ -145,18 +145,6 @@ func TestEnumerateDevices_WindowsNPFMapping(t *testing.T) {
 	if devices[1].Name != "\\Device\\NPF_{FEDCBA98-7654-3210-FEDC-BA9876543210}" || len(devices[1].Addresses) != 1 || !devices[1].Addresses[0].Equal(net.ParseIP("172.16.0.2")) {
 		t.Errorf("second device = %+v, want the second NPF interface with 172.16.0.2", devices[1])
 	}
-
-	// Enumeration failures propagate instead of masquerading as empty.
-	pcapFindAllDevs = func() ([]pcap.Interface, error) {
-		return nil, errors.New("npcap missing")
-	}
-	devices, err = enumerateDevices()
-	if err == nil || !strings.Contains(err.Error(), "npcap missing") {
-		t.Errorf("enumerateDevices with failing FindAllDevs: err = %v, want the enumeration error propagated", err)
-	}
-	if len(devices) != 0 {
-		t.Errorf("enumerateDevices on error = %v devices, want none", devices)
-	}
 }
 
 func TestOpenCaptureDevice_WindowsLinkCacheAndFilterError(t *testing.T) {

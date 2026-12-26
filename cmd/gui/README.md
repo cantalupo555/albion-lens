@@ -16,7 +16,7 @@ tag, so default `go build ./...` is unaffected.
 - Linux build dependencies: the GTK4/WebKitGTK 6.0 development
   packages, e.g. on Ubuntu 24.04+ / Debian 13+ (the floor for this
   stack, per the nfpm manifest); `libcap2-bin` provides `setcap` for
-  the capability grant below (capture is pure Go — no `libpcap-dev`):
+  the capability grant below:
 
   ```sh
   sudo apt-get install libgtk-4-dev libwebkitgtk-6.0-dev libcap2-bin

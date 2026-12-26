@@ -5,6 +5,7 @@ package capture
 import (
 	"errors"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
@@ -42,9 +43,8 @@ var pcapOpenLive = func(device string, snaplen int32, promisc bool, timeout time
 	return pcap.OpenLive(device, snaplen, promisc, timeout)
 }
 
-// pcapSource adapts a libpcap handle to packetSource. Windows is the one
-// platform that keeps libpcap (via Npcap): there is no pure-Go live
-// capture for it, and the kernel filter compiler comes with the library.
+// pcapSource adapts a libpcap handle to packetSource. Windows uses libpcap
+// when Npcap is installed, and raw sockets otherwise (see raw_windows.go).
 // mu serializes ReadPacketData against Close (held across the read, which
 // the finite timeout bounds) and makes Close idempotent.
 type pcapSource struct {
@@ -84,10 +84,16 @@ func (s *pcapSource) Close() {
 	}
 }
 
+// openCaptureDevice opens an interface by its Windows name, as listed without
+// Npcap, with a raw socket. Any other name belongs to libpcap.
 func openCaptureDevice(device string, filter string) (packetSource, error) {
+	if iface, err := net.InterfaceByName(device); err == nil {
+		return openRawDevice(iface, filter)
+	}
 	handle, err := pcapOpenLive(device, SnapshotLen, Promiscuous, readTimeout)
 	if err != nil {
-		return nil, err
+		// Without Npcap a wrong name would only say that wpcap.dll is missing.
+		return nil, fmt.Errorf("%w (-list shows the available devices)", err)
 	}
 	if err := handle.SetBPFFilter(filter); err != nil {
 		handle.Close()
@@ -97,28 +103,35 @@ func openCaptureDevice(device string, filter string) (packetSource, error) {
 }
 
 // compileFilter is a no-op on Windows: libpcap compiles the full BPF
-// expression in openCaptureDevice, and the core's userspace check accepts
-// every UDP packet (nil set).
+// expression in openCaptureDevice, and rawSource checks the ports by itself,
+// so the core's userspace check accepts every UDP packet (nil set).
 func compileFilter(expr string) (map[uint16]struct{}, error) {
 	return nil, nil
 }
 
-// enumerateDevices keeps libpcap enumeration on Windows: OpenLive needs
-// NPF device names (\Device\NPF_{...}), which net.Interfaces friendly
-// names cannot provide, and pcap also supplies the device descriptions
-// -list prints.
+// enumerateDevices lists the devices of libpcap: OpenLive needs NPF device
+// names (\Device\NPF_{...}), which net.Interfaces friendly names cannot
+// provide, and pcap also supplies the device descriptions -list prints.
+// Without Npcap it lists the interfaces for raw sockets instead. The same when
+// libpcap finds no network, as its library without the driver still lists the
+// loopback device.
 func enumerateDevices() ([]Device, error) {
 	ifaces, err := pcapFindAllDevs()
 	if err != nil {
-		return nil, err
+		return rawDevices()
 	}
+	network := false
 	devices := make([]Device, 0, len(ifaces))
 	for _, iface := range ifaces {
 		device := Device{Name: iface.Name, Description: iface.Description}
 		for _, addr := range iface.Addresses {
 			device.Addresses = append(device.Addresses, addr.IP)
+			network = network || addr.IP.To4() != nil && !addr.IP.IsLoopback()
 		}
 		devices = append(devices, device)
+	}
+	if !network {
+		return rawDevices()
 	}
 	return devices, nil
 }

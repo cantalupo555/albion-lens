@@ -71,7 +71,6 @@ function Assert-Installed($step, $expectedTui, $expectedGui, [switch]$WithoutOpt
 $original = Get-RawPath
 Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
 Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'Npcap or WinPcap is already installed'
-Assert (-not (Test-Path "$system\Packet.dll")) 'Packet.dll is already installed'
 Assert ((Get-FileHash $Tui).Hash -ne (Get-FileHash $NewerTui).Hash) 'both installers have the same TUI'
 Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both installers have the same GUI'
 
@@ -79,10 +78,8 @@ Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both instal
 # these are read from the script.
 $script = Get-Content "$PSScriptRoot\installer.iss"
 Assert ($script -contains 'ChangesEnvironment=yes') 'open programs would not learn about the new PATH'
-Assert (@($script -match '^Filename: "https://npcap\.com/.*; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: NpcapMissing$').Count -eq 1) 'the Npcap page must be offered only when it is missing'
-Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: not NpcapMissing$').Count -eq 1) 'the program must be offered only when Npcap is there'
-Assert ($script -contains '  if (CurPageID <> wpFinished) or not NpcapMissing then') 'the last page must ask for Npcap only when it is missing'
-'ok (options for the last page)'
+Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser$').Count -eq 1) 'the last page must offer to open the program as the person at the screen'
+'ok (option for the last page)'
 
 Invoke-Silently $Setup @()
 Assert-Installed 'install' $Tui $Gui
@@ -106,8 +103,7 @@ Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
 Assert-Installed 'options again' $NewerTui $NewerGui
 'ok (options again)'
 
-# Without the Npcap driver -list may fail, so compare what the GUI says when it
-# is started directly and through the TUI.
+# Compares what the GUI says when started directly and through the TUI.
 $direct = Invoke-Program "$app\albion-lens-gui.exe" @('-list')
 $through = Invoke-Program "$app\albion-lens.exe" @('-gui', '-list')
 Assert ($direct.Output -ne '') 'the installed GUI printed nothing'
@@ -115,35 +111,25 @@ Assert ($direct.Output -eq $through.Output) "albion-lens -gui did not run the GU
 Assert ($direct.Status -eq $through.Status) "albion-lens -gui exited with $($through.Status), the GUI with $($direct.Status)"
 'ok (both programs run)'
 
-# Npcap always puts its files in System32\Npcap. Its WinPcap-compatible mode
-# also puts them in System32. The programs must load them from either one, and
-# the installer must agree. There is no driver here, so -list may still fail.
-function Assert-Npcap($step, $found) {
+# The programs must find the network without Npcap, and also when its libraries
+# are there but its driver is not running.
+function Assert-List($step) {
   $list = Invoke-Program "$app\albion-lens.exe" @('-list')
   "$step ($($list.Status)): $($list.Output)"
-  Assert (($list.Output -notlike "*couldn't load wpcap.dll*") -eq $found) "${step}: want the library loaded: $found"
-  Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
-  $want = if ($found) { 'Npcap: found' } else { 'Npcap: missing' }
-  Assert (@(Select-String -Path $log -Pattern $want -SimpleMatch).Count -eq 1) "${step}: the installer did not log '$want'"
+  Assert ($list.Status -eq 0) "${step}: -list failed"
+  # Npcap without its driver still lists the loopback device.
+  Assert ($list.Output -match 'IPv4: (?!127\.)\d') "${step}: no network"
 }
-# The tests of other parts have the libraries in PATH, which must not count.
-# System32\Npcap is not added either: the programs look there by themselves.
-$originalPath = $env:PATH
-$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'wpcap.dll')) }) -join ';'
-Assert (($env:PATH -split ';').TrimEnd('\') -notcontains "$system\Npcap") 'Npcap is in PATH, which would hide where the programs look'
 try {
-  Assert-Npcap 'without Npcap' $false
+  Assert-List 'without Npcap'
   New-Item -ItemType Directory "$system\Npcap" | Out-Null
   Copy-Item "$NpcapDlls\wpcap.dll", "$NpcapDlls\Packet.dll" "$system\Npcap"
-  Assert-Npcap 'Npcap without the WinPcap mode' $true
-  Move-Item "$system\Npcap\wpcap.dll", "$system\Npcap\Packet.dll" $system
-  Assert-Npcap 'only the WinPcap files' $true
+  Assert-List 'Npcap without its driver'
 } finally {
-  # None of them was there before, as checked at the start.
-  Remove-Item "$system\wpcap.dll", "$system\Packet.dll", "$system\Npcap" -Recurse -ErrorAction SilentlyContinue
-  $env:PATH = $originalPath
+  # It was not there before, as checked at the start.
+  Remove-Item "$system\Npcap" -Recurse -ErrorAction SilentlyContinue
 }
-'ok (Npcap found where it can be loaded)'
+'ok (devices with and without Npcap)'
 
 # Windows ignores case in folders, so the entry is neither added twice nor kept.
 # A folder that only starts with the same name is another one.
@@ -220,5 +206,5 @@ Assert (-not (Test-Path $desktop)) 'uninstall: the desktop shortcut is still the
 Assert ((Get-RawPath) -eq $original) "uninstall: PATH is $(Get-RawPath)"
 Assert ((Get-Item $environment).GetValueKind('Path') -eq 'ExpandString') 'uninstall: PATH is no longer an expandable string'
 'ok (uninstall)'
-# Without Npcap -list fails, and its status would become the one of this script.
+# Otherwise the status of the last program would become the one of this script.
 exit 0

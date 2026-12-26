@@ -101,8 +101,7 @@ func appOptions(svc *gui.Service) application.Options {
 const title = "Albion Lens"
 
 // captureHint goes with every capture error, printed or in a dialog.
-const captureHint = "Check that the capture driver is installed (Npcap on Windows) and that you may capture: " +
-	"run with sudo/admin, or grant the binary (see cmd/gui/README.md)."
+const captureHint = "Check that you may capture: run with sudo/admin, or grant the binary (see cmd/gui/README.md)."
 
 // terminal is what the program needs from package console.
 type terminal struct {

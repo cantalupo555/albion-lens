@@ -4,7 +4,7 @@ This document describes how to build **albion-lens** from source on Linux, Windo
 
 These instructions mirror the official release pipeline in [`.github/workflows/release.yml`](.github/workflows/release.yml), so a local build reproduces the binaries published on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
 
-Packet capture needs no [CGO](https://go.dev/blog/cgo) or libpcap on Linux/macOS: both use pure-Go backends (AF_PACKET on Linux, BSD BPF on macOS). **Windows** still requires CGO with libpcap (Npcap), so the build steps vary per OS. The Linux GUI build additionally needs CGO for the GTK/WebKit stack.
+Packet capture is pure Go on every system and needs no [CGO](https://go.dev/blog/cgo) or extra library: AF_PACKET on Linux, BSD BPF on macOS and raw sockets on Windows. Only the Linux and macOS GUI builds use CGO, for the desktop toolkit.
 
 
 ## Prerequisites (all platforms)
@@ -18,14 +18,12 @@ cd albion-lens
 go mod download
 ```
 
-- On Windows, CGO must be enabled with a C compiler and the WinPcap SDK (below). Linux/macOS capture builds need neither; the Linux/macOS GUI builds still use CGO for the desktop toolkit.
-
 
 ## Linux
 
 ### 1. Install the capability tooling
 
-Capture itself is pure Go (AF_PACKET) — no libpcap development package is needed. Only `setcap`/`getcap` (for the one-time capability grant in step 3) is required:
+Only `setcap`/`getcap` (for the one-time capability grant in step 3) is required:
 
 Debian / Ubuntu:
 
@@ -58,41 +56,20 @@ sudo setcap cap_net_raw+ep ./bin/albion-lens
 
 ## Windows
 
-Only **amd64** is built, since the WinPcap SDK has no ARM64 libraries. Windows on ARM can run these programs through emulation, and Npcap supports that, but nobody has tested Albion Lens there.
-
-### 1. Install the WinPcap SDK (WpdPack)
-
-Download and extract the WinPcap Developer's Pack (WpdPack 4.1.2) to `C:\` so that `C:\WpdPack\Include` and `C:\WpdPack\Lib\x64` exist:
+Only **amd64** is built. Windows on ARM can run these programs through emulation, but nobody has tested Albion Lens there.
 
 ```powershell
-Invoke-WebRequest -Uri "https://www.winpcap.org/install/bin/WpdPack_4_1_2.zip" -OutFile "WpdPack.zip"
-Expand-Archive -Path "WpdPack.zip" -DestinationPath "C:\"
+go build -o bin/albion-lens.exe ./cmd/tui
 ```
 
-You also need a C compiler (CGO requirement). Git Bash + [MinGW-w64](https://www.mingw-w64.org/) is the most common setup.
-
-### 2. Build
-
-Run from a shell that understands the environment-variable syntax below (Git Bash, WSL, or PowerShell with appropriate syntax adjustments):
-
-```bash
-mkdir -p bin
-CGO_ENABLED=1 \
-  CGO_CFLAGS="-IC:/WpdPack/Include" \
-  CGO_LDFLAGS="-LC:/WpdPack/Lib/x64" \
-  go build -o bin/albion-lens.exe ./cmd/tui
-```
-
-### 3. Runtime requirement
-
-Capturing packets at runtime requires [Npcap](https://npcap.com/). Its WinPcap-compatible mode is optional. The SDK above is only needed for building; Npcap is the runtime driver.
+Capture needs administrator rights, so run the program from a terminal opened with **Run as administrator**.
 
 
 ## macOS
 
 ### 1. Install Xcode Command Line Tools
 
-Capture on macOS uses BSD BPF (`/dev/bpf`) in pure Go — no libpcap install is needed (the system libpcap is no longer used). The Xcode Command Line Tools are only needed for the GUI build toolchain:
+The Xcode Command Line Tools are only needed for the GUI build toolchain:
 
 ```bash
 xcode-select --install
@@ -119,7 +96,7 @@ Run the one-time `access_bpf` setup shipped in `packaging/macos/` (or grant it m
 
 ## GUI (desktop)
 
-The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node 22.22.2+, 24.15+ or 26+ with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
+The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node 22.22.2+, 24.15+ or 26+ with pnpm for the frontend build:
 
 ```bash
 pnpm --dir cmd/gui/frontend install --frozen-lockfile
@@ -130,16 +107,13 @@ sudo setcap cap_net_raw+ep bin/albion-lens-gui   # Linux only
 ./bin/albion-lens-gui
 ```
 
-On Windows, in this order: install the pinned `goversioninfo` tool, point the CGO flags at the extracted WpdPack (see the Windows build section above), generate the elevation manifest resource, then build:
+On Windows, in this order: install the pinned `goversioninfo` tool, generate the elevation manifest resource, then build:
 
 ```powershell
 pnpm --dir cmd/gui/frontend install --frozen-lockfile
 pnpm --dir cmd/gui/frontend run build
 go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0
 $env:PATH = "$(go env GOPATH)\bin;$env:PATH"
-$env:CGO_CFLAGS = "-IC:/WpdPack/Include"
-$env:CGO_LDFLAGS = "-LC:/WpdPack/Lib/x64"
-$env:CGO_ENABLED = "1"
 $ver = "9.9.9.9"  # chosen version for this manual build (CI stamps the tag quad)
 $ver = ($ver -replace '^v', '') -replace '-.*$', ''
 $parts = @($ver -split '\.')
@@ -184,16 +158,11 @@ The Linux package is built with nfpm from `packaging/nfpm/albion-lens.yaml` and 
 
 | Symptom | Cause / Fix |
 |---|---|
-| `cgo: C compiler "gcc" not found` | No C compiler installed. Linux: `sudo apt-get install build-essential`. Windows: install MinGW-w64 and ensure `gcc` is on `PATH`. macOS: run `xcode-select --install`. |
-| `pcap.h: No such file or directory` | Windows-only: `CGO_CFLAGS` does not point to the extracted WpdPack `Include` folder. (Linux/macOS capture no longer uses libpcap.) |
-| Linker errors referencing `wpcap` / `Packet` | `CGO_LDFLAGS` does not point to `C:/WpdPack/Lib/x64`, or you are building for an unsupported architecture (only amd64 is supported on Windows). |
+| `cgo: C compiler "gcc" not found` | No C compiler installed. Linux: `sudo apt-get install build-essential`. macOS: run `xcode-select --install`. |
 | `You don't have permission to capture` / raw-socket error | Grant capture permission for your platform. Linux: packaged installs carry `cap_net_raw+ep` from their postinstall (verify with `getcap <binary>`; a postinstall warning means it was not granted) — manual builds need the one-time `sudo setcap cap_net_raw+ep <binary>` above. macOS: run `install-access-bpf.sh` once, then log out/in or reboot if capture still fails. Windows: the packaged executables elevate via their UAC manifest (a manual GUI build also elevates automatically through its generated manifest resource); manual TUI builds need "Run as administrator". On Linux/macOS, running under `sudo` also works as a fallback. |
-| Build works but no traffic is captured on Windows | Npcap is missing, or its driver is not running. Install or reinstall [Npcap](https://npcap.com/#download); any of its modes works. |
 
 
 ## Reference
 
 - Release pipeline: [`.github/workflows/release.yml`](.github/workflows/release.yml)
-- WinPcap Developer's Pack: [winpcap.org/devel](https://www.winpcap.org/devel.htm)
-- Npcap (runtime, Windows): [npcap.com](https://npcap.com/)
 - Go CGO: [go.dev/blog/cgo](https://go.dev/blog/cgo)

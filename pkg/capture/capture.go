@@ -1,7 +1,7 @@
 // Package capture handles network packet capture. Linux uses a pure-Go
-// AF_PACKET reader, macOS uses BSD BPF, and Windows uses libpcap via
-// Npcap (see the opener_*.go files). It filters for Albion Online traffic
-// on UDP ports 5055, 5056, and 5058.
+// AF_PACKET reader, macOS uses BSD BPF, and Windows uses libpcap when Npcap
+// is installed and raw sockets otherwise (see the opener_*.go files). It
+// filters for Albion Online traffic on UDP ports 5055, 5056, and 5058.
 package capture
 
 import (
@@ -46,8 +46,8 @@ var errCaptureClosed = errors.New("capture device closed")
 
 // packetSource is one opened capture device: a packet stream the gopacket
 // decoder can read, the link type its frames carry, and Close. Each
-// platform backend wraps its native handle to satisfy it; the Windows
-// adapter is the only one backed by libpcap.
+// platform backend wraps its native handle to satisfy it; only Windows with
+// Npcap is backed by libpcap.
 type packetSource interface {
 	ReadPacketData() ([]byte, gopacket.CaptureInfo, error)
 	LinkType() layers.LinkType
@@ -56,7 +56,7 @@ type packetSource interface {
 
 // deviceOpener opens one capture device and applies whatever filtering the
 // platform supports: Windows compiles the full BPF expression in the
-// kernel via libpcap; Linux attaches a best-effort generated kernel
+// kernel via libpcap, or checks the ports itself without Npcap; Linux attaches a best-effort generated kernel
 // pre-filter for the accepted ports (attachUDPFilter) while the core's
 // userspace port check stays authoritative; the macOS backend exposes
 // no filter hook, so
@@ -97,6 +97,10 @@ type Capture struct {
 
 	// Handles slice protection (append at startup, read at shutdown)
 	handlesMu sync.Mutex
+
+	// stopCheck ends checkOnlineStatus at once; nil when it is not running.
+	// Protected by handlesMu.
+	stopCheck chan struct{}
 
 	// WaitGroup for all goroutines
 	wg sync.WaitGroup
@@ -280,8 +284,7 @@ func (s *Capture) Start() error {
 	}
 
 	// Start online status checker only when at least one device is capturing.
-	s.wg.Add(1)
-	go s.checkOnlineStatus()
+	s.startOnlineCheck()
 
 	return nil
 }
@@ -308,8 +311,7 @@ func (s *Capture) StartOnDevice(deviceName string) error {
 
 	s.launchDevice(handle, deviceName)
 
-	s.wg.Add(1)
-	go s.checkOnlineStatus()
+	s.startOnlineCheck()
 
 	return nil
 }
@@ -497,16 +499,29 @@ func (s *Capture) processPacket(packet gopacket.Packet) {
 	}
 }
 
+// startOnlineCheck runs checkOnlineStatus until Stop.
+func (s *Capture) startOnlineCheck() {
+	stop := make(chan struct{})
+	s.handlesMu.Lock()
+	s.stopCheck = stop
+	s.handlesMu.Unlock()
+
+	s.wg.Add(1)
+	go s.checkOnlineStatus(stop)
+}
+
 // checkOnlineStatus periodically checks if the game is still sending packets
-func (s *Capture) checkOnlineStatus() {
+func (s *Capture) checkOnlineStatus(stop <-chan struct{}) {
 	defer s.wg.Done()
 
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		if !s.running.Load() {
+	for {
+		select {
+		case <-stop:
 			return
+		case <-ticker.C:
 		}
 
 		s.mu.Lock()
@@ -529,6 +544,10 @@ func (s *Capture) Stop() {
 	s.handlesMu.Lock()
 	for _, handle := range s.handles {
 		handle.Close()
+	}
+	if s.stopCheck != nil {
+		close(s.stopCheck)
+		s.stopCheck = nil
 	}
 	s.handlesMu.Unlock()
 

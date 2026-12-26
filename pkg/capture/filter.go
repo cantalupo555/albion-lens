@@ -11,8 +11,8 @@ import (
 // backends (Linux AF_PACKET, macOS BSD BPF), which have no BPF-expression
 // compiler: the kernel cannot be handed an arbitrary expression there, so
 // packets are decoded in userspace and dropped unless they are UDP traffic
-// on an accepted port. Windows keeps compiling the full expression with
-// libpcap (see compileFilter in opener_windows.go).
+// on an accepted port. Windows does the same without Npcap. With it,
+// libpcap compiles the full expression (see opener_windows.go).
 
 var (
 	// "port 5056", "udp port 5056", "port 5055 or port 5056", ...
