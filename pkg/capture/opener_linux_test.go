@@ -143,37 +143,49 @@ func TestLinuxSource_ConcurrentCloseDuringRead(t *testing.T) {
 		t.Fatalf("unix.Pipe: %v", err)
 	}
 	defer unix.Close(fds[1])
+
+	// The poll lasts until the test releases it, so the read is in flight
+	// for sure, however slow the computer is.
+	origPoll := linuxPoll
+	defer func() { linuxPoll = origPoll }()
+	polling, release := make(chan struct{}), make(chan struct{})
+	linuxPoll = func([]unix.PollFd, int) (int, error) {
+		close(polling)
+		<-release
+		return 0, nil
+	}
+
 	s := &linuxSource{fd: fds[0], buf: make([]byte, 1024)}
 	readErr := make(chan error, 1)
 	go func() {
 		_, _, err := s.ReadPacketData()
 		readErr <- err
 	}()
-	time.Sleep(50 * time.Millisecond) // let the read goroutine block in Poll holding mu
+	select {
+	case <-polling:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read never started")
+	}
 
 	closeDone := make(chan struct{})
 	go func() {
 		s.Close()
 		close(closeDone)
 	}()
-	// Close must wait for the in-flight read (poll timeout), not return
-	// immediately by closing the fd underneath it.
+	// Close must wait for the in-flight read, not return immediately by
+	// closing the fd underneath it.
 	select {
 	case <-closeDone:
-		t.Fatal("Close returned while the read was still in flight")
+		t.Error("Close returned while the read was still in flight")
 	case <-time.After(100 * time.Millisecond):
 	}
-	select {
-	case err := <-readErr:
-		if err == nil {
-			t.Error("expected read to fail after Close, got nil")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("read did not return after Close")
+	close(release)
+	if err := <-readErr; !errors.Is(err, errReadTimeout) {
+		t.Errorf("read: err = %v, want errReadTimeout", err)
 	}
 	select {
 	case <-closeDone:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("Close did not return after the read finished")
 	}
 	s.Close() // idempotent
