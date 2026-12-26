@@ -419,6 +419,18 @@ jobs:
           $new = "$env:RUNNER_TEMP\setup\new"
           ./packaging/windows/installer.test.ps1 "$old\setup.exe" "$old\albion-lens.exe" "$old\albion-lens-gui.exe" "$new\setup.exe" "$new\albion-lens.exe" "$new\albion-lens-gui.exe" 0.0.1 "$env:RUNNER_TEMP\npcap-dlls"
 
+      - name: Go through the installer pages
+        shell: pwsh
+        run: ./packaging/windows/installer-pages.test.ps1 "$env:RUNNER_TEMP\setup\new\setup.exe" "$env:RUNNER_TEMP\npcap-dlls" "$env:RUNNER_TEMP\pages"
+
+      - name: Keep the pictures of the installer
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-installer-pages
+          path: ${{ runner.temp }}/pages
+          retention-days: 7
+
       - name: Test GUI package
         shell: bash
         run: go test -tags gui ./cmd/gui/... -count=1

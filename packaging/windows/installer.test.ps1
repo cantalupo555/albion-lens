@@ -129,6 +129,16 @@ Assert-Npcap 'only the WinPcap files' $true
 Remove-Item "$system\wpcap.dll", "$system\Packet.dll", "$system\Npcap"
 'ok (Npcap found where it can be loaded)'
 
+# Windows ignores case in folders, so the entry is neither added twice nor kept.
+# A folder that only starts with the same name is another one.
+$similar = "$original;$app Old;$($app.ToLower())"
+Set-ItemProperty $environment Path $similar -Type ExpandString
+Invoke-Silently $NewerSetup @('/TASKS="addtopath"')
+Assert ((Get-RawPath) -eq $similar) "other case: PATH is $(Get-RawPath)"
+Invoke-Silently $NewerSetup @('/TASKS=""')
+Assert ((Get-RawPath) -eq "$original;$app Old") "similar folder: PATH is $(Get-RawPath)"
+'ok (other case and similar folder in PATH)'
+
 # The installer adds its folder at the end, but others may move it.
 Set-ItemProperty $environment Path "$app;$original" -Type ExpandString
 
