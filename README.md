@@ -22,6 +22,9 @@ Each link downloads the latest version directly. Every file has the desktop app 
 | **Ubuntu / Debian** (ARM64) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.deb) |
 | **Fedora / RHEL** (Intel/AMD) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.rpm) |
 | **Fedora / RHEL** (ARM64) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.rpm) |
+| **Arch / CachyOS** (Intel/AMD) | [Download .pkg.tar.zst](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.pkg.tar.zst) |
+
+**On Windows, also install [Npcap](https://npcap.com/#download)**, with the option "Install Npcap in WinPcap API-compatible Mode" checked. Albion Lens cannot read the game traffic without it.
 
 Then follow the steps for your system under [Installation](#installation). The Linux terminal version also comes as a single program without a package: [x64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64) or [ARM64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64), with its setup under [Usage](#usage). Older versions, checksums and release notes are on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
 
