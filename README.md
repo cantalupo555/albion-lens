@@ -55,6 +55,8 @@ Get the file for your system from the [Download](#download) table, then follow i
 
 ### macOS
 
+It needs macOS 13 (Ventura) or later.
+
 1. Open the `.pkg`. It is unsigned, so macOS blocks it the first time. On macOS 15 (Sequoia) and later, choose **Open Anyway** in **System Settings > Privacy & Security**. On older macOS, right-click (or Control-click; with VoiceOver, VO+Shift+M) the file and choose **Open**
 2. Follow the steps. The installer also allows your user to capture without sudo, through a small service that runs when the Mac starts. macOS may notify you about this background item: keep it on
 3. Open **AlbionLens** from the Applications folder, or run `albion-lens` in a terminal for the terminal version

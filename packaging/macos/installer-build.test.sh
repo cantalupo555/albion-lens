@@ -57,11 +57,12 @@ echo "ok (arguments)"
 for pair in amd64:x86_64 arm64:arm64; do
   rm -rf "${SEEN:?}"/*
   out="$TMP/new folder/${pair%:*}.pkg"
+  [ ! -d "$TMP/new folder" ] || echo previous > "$out"
   (umask 000 && bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 "${pair%:*}" "$out" >/dev/null) || fail "$pair: exit $?"
   [ "$(cat "$out")" = package ] || fail "$pair: wrong output"
   grep -q "hostArchitectures=\"${pair#*:}\"" "$SEEN/distribution.xml" || fail "$pair: wrong architecture"
 done
-echo "ok (both architectures, output in a new folder)"
+echo "ok (both architectures, output in a new folder or replaced)"
 
 cmp "$TMP/tui" "$SEEN/root/usr/local/bin/albion-lens" || fail "the TUI is not in the package"
 cmp "$TMP/gui" "$SEEN/root/Applications/AlbionLens.app/Contents/MacOS/albion-lens-gui" || fail "the GUI is not in the package"

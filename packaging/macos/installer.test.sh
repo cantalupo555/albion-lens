@@ -33,6 +33,7 @@ check_installed() { # <step> <tui> <gui>
   for file in "$support" "$support/install-access-bpf.sh" "$support/uninstall.sh" "$support/allow-capture.sh" "$tui"; do
     [ "$(stat -f '%Su:%Sg %Lp' "$file")" = "root:wheel 755" ] || fail "$1: others could change $file: $(stat -f '%Su:%Sg %Lp' "$file")"
   done
+  [ "$(defaults read "$app/Contents/Info" LSMinimumSystemVersion)" = "$oldest" ] || fail "$1: the app and the package accept different versions of macOS"
   [ "$(folders)" = "$before" ] || fail "$1: folder permissions changed: $(diff <(echo "$before") <(folders))"
 }
 check_removed() { # <step>
@@ -43,19 +44,26 @@ check_removed() { # <step>
 }
 
 echo "Capture devices on this machine:"; ls -l /dev/bpf* | head -3
-for path in "$app" "$tui" "$support" "$daemon" "$copy"; do [ ! -e "$path" ] || { echo "FAIL $path already exists" >&2; trap - EXIT; exit 1; }; done
+for path in "$app" "$tui" "$support" "$daemon" "$copy"; do [ ! -e "$path" ] || { echo "FAIL $path already exists" >&2; trap - EXIT; rm -rf "${tmp:?}"; exit 1; }; done
 ! cmp -s "$2" "$5" && ! cmp -s "$3" "$6" || fail "both packages have the same programs"
 sudo mkdir -p /usr/local/bin
 before="$(folders)"
 
 pkgutil --expand "$1" "$tmp/expanded"
 grep -q "hostArchitectures=\"$(uname -m)\"" "$tmp/expanded/Distribution" || fail "the package is not limited to $(uname -m)"
-grep -q '<os-version min="11.0"/>' "$tmp/expanded/Distribution" || fail "the package is not limited to macOS 11"
+# Go decides the oldest macOS that the programs open on. The package must not
+# be accepted by an older one.
+oldest="$(xmllint --xpath 'string(//os-version/@min)' "$tmp/expanded/Distribution")"
+for program in "$2" "$3"; do
+  needs="$(vtool -show-build "$program" | awk '$1 == "minos" || $1 == "version" { print $2; exit }')"
+  echo "$program needs macOS $needs, the package accepts $oldest"
+  [ -n "$needs" ] && [ "$(printf '%s\n' "$needs" "$oldest" | sort -V | tail -1)" = "$oldest" ] || fail "$program does not open on macOS $oldest"
+done
 for domain in anywhere:false currentUserHome:false localSystem:true; do
   [ "$(xmllint --xpath "string(//domains/@enable_${domain%:*})" "$tmp/expanded/Distribution")" = "${domain#*:}" ] || fail "the package can be installed outside the system disk"
 done
 [ "$(xmllint --xpath 'string(//options/@customize)' "$tmp/expanded/Distribution")" = never ] || fail "the programs can be left out of the installation"
-echo "ok (only for this architecture, macOS 11 or later and the system disk)"
+echo "ok (only for this architecture, macOS $oldest or later and the system disk)"
 [ "$(xmllint --xpath 'count(//relocate/bundle)' "$tmp/expanded/component.pkg/PackageInfo")" = 0 ] || fail "macOS could update a copy of the app found elsewhere"
 echo "ok (always installed in /Applications)"
 

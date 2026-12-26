@@ -260,7 +260,7 @@ assert plist["CFBundleShortVersionString"] == "1.2.3"
 assert plist["CFBundleVersion"] == "1.2.3", plist.get("CFBundleVersion")
 assert plist["CFBundleIdentifier"] == "io.github.cantalupo555.albionlens", plist.get("CFBundleIdentifier")
 assert plist["CFBundlePackageType"] == "APPL", plist.get("CFBundlePackageType")
-assert plist["LSMinimumSystemVersion"] == "11.0", plist.get("LSMinimumSystemVersion")
+assert plist["LSMinimumSystemVersion"] == "13.0", plist.get("LSMinimumSystemVersion")
 assert plist["NSHighResolutionCapable"] is True, plist.get("NSHighResolutionCapable")
 assert plist["CFBundleName"] == "Albion Lens", plist.get("CFBundleName")
 assert plist["CFBundleDisplayName"] == "Albion Lens", plist.get("CFBundleDisplayName")
