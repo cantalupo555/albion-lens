@@ -15,7 +15,7 @@ Each link downloads the latest version directly. Every file in this table has th
 
 | System | Download |
 |--------|----------|
-| **Windows** (Intel/AMD) | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64.zip) |
+| **Windows** (Intel/AMD) | [Download installer (.exe)](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64_setup.exe) |
 | **macOS** with Apple Silicon (M1 or newer) | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_arm64.zip) |
 | **macOS** with Intel | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_amd64.zip) |
 | **Ubuntu / Debian** (Intel/AMD) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.deb) |
@@ -50,8 +50,12 @@ Get the file for your system from the [Download](#download) table, then follow i
 ### Windows
 
 1. Install [Npcap](https://npcap.com/#download) with the option "Install Npcap in WinPcap API-compatible Mode" checked. It is required: Albion Lens captures the game traffic through it
-2. Extract the `.zip`, keeping both files in the same folder
-3. Open `albion-lens-gui.exe` for the desktop app, or run `albion-lens.exe` in a terminal for the terminal version. Windows asks for administrator permission each time
+2. Open `albion-lens_windows_amd64_setup.exe` and follow the steps. The installer is unsigned, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**
+3. Open **Albion Lens** from the Start menu, or **Albion Lens (terminal)** for the terminal version. Windows asks for administrator permission each time
+
+To update, run the newer installer. To remove it, use **Settings > Apps**.
+
+If you prefer not to install, get the [.zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64.zip) instead. Extract it, keep both files in the same folder, and open `albion-lens-gui.exe` or `albion-lens.exe`.
 
 ### macOS
 
@@ -118,7 +122,7 @@ Repeat the first two commands after each new download. If `setcap` is missing, i
 
 ## Usage
 
-On Linux the command is `albion-lens`, or `./albion-lens_linux_amd64` for the single program without a package. On macOS and Windows, run it from the extracted folder as `./albion-lens` or `.\albion-lens.exe`.
+On Linux the command is `albion-lens`, or `./albion-lens_linux_amd64` for the single program without a package. On Windows it is `albion-lens` too, in a terminal opened after the installation, or `.\albion-lens.exe` in the folder of the extracted `.zip`. On macOS, run `./albion-lens` from the extracted folder.
 
 ```bash
 # Run (capture on all interfaces)

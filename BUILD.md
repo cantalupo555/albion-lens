@@ -160,6 +160,8 @@ go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w -H win
 
 `packaging/windows/package.sh <tui-exe> <gui-exe> <output-zip>` puts both programs in the release zip. Run it from Git Bash with 7-Zip on the PATH.
 
+`packaging/windows/installer.sh <tui-exe> <gui-exe> <version> <output-exe>` builds the installer. Run it from Git Bash with [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed; set `ISCC` if `ISCC.exe` is not in the default folder.
+
 On macOS, assemble the unsigned app bundle and run the one-time `access_bpf` setup shipped in `packaging/macos/` (log out/in or reboot afterwards if capture still fails):
 
 ```bash

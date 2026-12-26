@@ -1,0 +1,88 @@
+# Installs, upgrades and uninstalls the Windows installer silently. Run it as
+# administrator on a disposable machine: it changes Program Files and PATH.
+# Usage: installer.test.ps1 <setup-exe> <newer-setup-exe> <newer-version> <tui-exe> <gui-exe>
+param(
+  [Parameter(Mandatory)][string]$Setup,
+  [Parameter(Mandatory)][string]$NewerSetup,
+  [Parameter(Mandatory)][string]$NewerVersion,
+  [Parameter(Mandatory)][string]$Tui,
+  [Parameter(Mandatory)][string]$Gui
+)
+$ErrorActionPreference = 'Stop'
+
+$app = "$env:ProgramFiles\Albion Lens"
+$menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
+$desktop = "$env:PUBLIC\Desktop\Albion Lens.lnk"
+$environment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+
+function Assert($condition, $message) { if (-not $condition) { throw "FAIL: $message" } }
+function Get-RawPath {
+  (Get-Item $environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+}
+function Get-Entry {
+  @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+    Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Albion Lens*' })
+}
+function Invoke-Silently($file, $options) {
+  $log = Join-Path $env:TEMP 'albion-lens-setup.log'
+  $all = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $options
+  $process = Start-Process $file -ArgumentList $all -Wait -PassThru
+  if ($process.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "FAIL: $file exited with $($process.ExitCode)" }
+}
+function Assert-Installed($step) {
+  foreach ($pair in @(@($Tui, 'albion-lens.exe'), @($Gui, 'albion-lens-gui.exe'))) {
+    $installed = Join-Path $app $pair[1]
+    Assert (Test-Path $installed) "${step}: $installed is missing"
+    Assert ((Get-FileHash $installed).Hash -eq (Get-FileHash $pair[0]).Hash) "${step}: $installed is not $($pair[0])"
+  }
+  $shell = New-Object -ComObject WScript.Shell
+  foreach ($pair in @(@('Albion Lens', 'albion-lens-gui.exe'), @('Albion Lens (terminal)', 'albion-lens.exe'))) {
+    $file = "$menu\$($pair[0]).lnk"
+    Assert (Test-Path $file) "${step}: no $file"
+    $link = $shell.CreateShortcut($file)
+    Assert ($link.TargetPath -eq (Join-Path $app $pair[1])) "${step}: $file opens $($link.TargetPath)"
+    Assert ($link.WorkingDirectory -eq '%USERPROFILE%') "${step}: $file starts in $($link.WorkingDirectory)"
+  }
+  Assert ((Get-Entry).Count -eq 1) "${step}: want one entry in the installed apps, got $((Get-Entry).Count)"
+}
+
+$original = Get-RawPath
+$kind = (Get-Item $environment).GetValueKind('Path')
+Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
+
+Invoke-Silently $Setup @()
+Assert-Installed 'install'
+Assert ((Get-RawPath) -eq "$original;$app") "install: PATH is $(Get-RawPath)"
+Assert (Test-Path $desktop) 'install: no desktop shortcut'
+'ok (install)'
+
+Invoke-Silently $NewerSetup @()
+Assert-Installed 'upgrade'
+Assert ((Get-Entry)[0].DisplayVersion -eq $NewerVersion) "upgrade: version is $((Get-Entry)[0].DisplayVersion)"
+Assert ((Get-RawPath) -eq "$original;$app") "upgrade: PATH is $(Get-RawPath)"
+'ok (upgrade)'
+
+# Installing again without the options must undo them.
+Invoke-Silently $NewerSetup @('/TASKS=""')
+Assert ((Get-RawPath) -eq $original) "no options: PATH is $(Get-RawPath)"
+'ok (no options)'
+Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
+
+# Without the Npcap driver -list may fail, so compare what the GUI says when it
+# is started directly and through the TUI.
+$direct = & "$app\albion-lens-gui.exe" -list 2>&1 | Out-String
+$through = & "$app\albion-lens.exe" -gui -list 2>&1 | Out-String
+Assert ($direct.Trim() -ne '') 'the installed GUI printed nothing'
+Assert ($direct -eq $through) "albion-lens -gui did not run the GUI: $through"
+'ok (both programs run)'
+
+# The uninstaller continues in a copy of itself, so wait for the folder to go.
+Invoke-Silently "$app\unins000.exe" @()
+for ($i = 0; $i -lt 60 -and ((Test-Path $app) -or (Get-Entry).Count); $i++) { Start-Sleep -Milliseconds 500 }
+Assert (-not (Test-Path $app)) "uninstall: $app is still there"
+Assert ((Get-Entry).Count -eq 0) 'uninstall: still in the installed apps'
+Assert (-not (Get-ChildItem $menu -Filter 'Albion Lens*')) 'uninstall: a Start menu shortcut is still there'
+Assert (-not (Test-Path $desktop)) 'uninstall: the desktop shortcut is still there'
+Assert ((Get-RawPath) -eq $original) "uninstall: PATH is $(Get-RawPath)"
+Assert ((Get-Item $environment).GetValueKind('Path') -eq $kind) 'uninstall: PATH changed its registry type'
+'ok (uninstall)'

@@ -1,0 +1,136 @@
+﻿; Inno Setup script for the Windows installer. installer.sh compiles it.
+; Defines: Version (0.9.0-rc.1), NumericVersion (0.9.0.0), SourceDir (folder
+; with both programs), OutputDir and OutputName.
+
+[Setup]
+; Never change AppId: it is how a newer version finds and replaces this one.
+AppId={{C5CB4B10-9306-46C1-8DC7-191AD8098CA9}
+AppName=Albion Lens
+AppVersion={#Version}
+AppVerName=Albion Lens {#Version}
+AppPublisher=cantalupo555
+AppPublisherURL=https://github.com/cantalupo555/albion-lens
+AppSupportURL=https://github.com/cantalupo555/albion-lens/issues
+AppUpdatesURL=https://github.com/cantalupo555/albion-lens/releases
+VersionInfoVersion={#NumericVersion}
+DefaultDirName={autopf}\Albion Lens
+DisableProgramGroupPage=yes
+; Both programs need administrator rights to capture, so all users share them.
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+ChangesEnvironment=yes
+WizardStyle=modern
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\albion-lens-gui.exe
+Compression=lzma2
+SolidCompression=yes
+OutputDir={#OutputDir}
+OutputBaseFilename={#OutputName}
+
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
+[CustomMessages]
+en.AddToPath=Allow running "albion-lens" from any terminal
+ptbr.AddToPath=Permitir usar o comando "albion-lens" em qualquer terminal
+en.TerminalShortcut=Albion Lens (terminal)
+ptbr.TerminalShortcut=Albion Lens (terminal)
+en.GetNpcap=Open the Npcap download page
+ptbr.GetNpcap=Abrir a página de download do Npcap
+en.NpcapMissing=Albion Lens is installed, but it still needs Npcap to read the game traffic.%n%nDownload Npcap, and in its installer check "Install Npcap in WinPcap API-compatible Mode".
+ptbr.NpcapMissing=O Albion Lens foi instalado, mas ainda precisa do Npcap para ler os dados do jogo.%n%nBaixe o Npcap e, no instalador dele, marque a opção "Install Npcap in WinPcap API-compatible Mode".
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "addtopath"; Description: "{cm:AddToPath}"
+
+[Files]
+; albion-lens -gui looks for the GUI next to itself under this exact name.
+Source: "{#SourceDir}\albion-lens.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\albion-lens-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+; Windows expands %USERPROFILE% for whoever opens the shortcut. Program Files is
+; no place for the files that -discover writes to the current folder.
+Name: "{autoprograms}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; WorkingDir: "%USERPROFILE%"
+Name: "{autoprograms}\{cm:TerminalShortcut}"; Filename: "{app}\albion-lens.exe"; WorkingDir: "%USERPROFILE%"
+Name: "{autodesktop}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; WorkingDir: "%USERPROFILE%"; Tasks: desktopicon
+
+[Run]
+; The free Npcap may not be bundled or installed silently.
+Filename: "https://npcap.com/#download"; Description: "{cm:GetNpcap}"; Flags: shellexec postinstall skipifsilent nowait; Check: NpcapMissing
+; shellexec, because the program asks for administrator rights by itself.
+Filename: "{app}\albion-lens-gui.exe"; Description: "{cm:LaunchProgram,Albion Lens}"; WorkingDir: "{%USERPROFILE}"; Flags: shellexec postinstall skipifsilent nowait; Check: not NpcapMissing
+
+[Code]
+const
+  EnvironmentKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+
+function NpcapMissing: Boolean;
+begin
+  { The second path is where the WinPcap-compatible mode puts it. }
+  Result := not FileExists(ExpandConstant('{sys}\Npcap\wpcap.dll')) and
+    not FileExists(ExpandConstant('{sys}\wpcap.dll'));
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID <> wpFinished) or not NpcapMissing then
+    exit;
+  WizardForm.FinishedLabel.Caption := CustomMessage('NpcapMissing');
+  { The text is longer than the default one, so the options below move down. }
+  WizardForm.RunList.Top := WizardForm.RunList.Top + WizardForm.FinishedLabel.AdjustHeight;
+end;
+
+{ Returns where Dir starts in the list of folders, or 0. }
+function FindInPath(Dir, Paths: String): Integer;
+begin
+  Result := Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Paths) + ';');
+end;
+
+procedure RemoveFromPath(Dir: String);
+var
+  Paths: String;
+  Start: Integer;
+begin
+  if not RegQueryStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
+    exit;
+  Start := FindInPath(Dir, Paths);
+  if Start = 0 then
+    exit;
+  { Takes the separator before it too, or the one after it at the start. }
+  if Start > 1 then
+    Start := Start - 1;
+  Delete(Paths, Start, Length(Dir) + 1);
+  RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Paths);
+end;
+
+procedure AddToPath(Dir: String);
+var
+  Paths: String;
+begin
+  { Without the current value, writing would erase everyone else's folders. }
+  if not RegQueryStringValue(HKLM, EnvironmentKey, 'Path', Paths) then
+    exit;
+  if FindInPath(Dir, Paths) = 0 then
+    RegWriteExpandStringValue(HKLM, EnvironmentKey, 'Path', Paths + ';' + Dir);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then
+    exit;
+  if WizardIsTaskSelected('addtopath') then
+    AddToPath(ExpandConstant('{app}'))
+  else
+    RemoveFromPath(ExpandConstant('{app}'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RemoveFromPath(ExpandConstant('{app}'));
+end;
