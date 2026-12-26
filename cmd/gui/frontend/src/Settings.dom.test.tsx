@@ -57,6 +57,9 @@ it("opens one folder dialog at a time", async () => {
   clickChoose();
   expect(h.chooseGameFolder).toHaveBeenCalledTimes(1);
   close();
+  await vi.waitFor(() =>
+    expect(document.querySelector("button[aria-busy], button[aria-disabled]")).toBeNull(),
+  );
   await vi.waitFor(() => {
     clickChoose();
     expect(h.chooseGameFolder).toHaveBeenCalledTimes(2);

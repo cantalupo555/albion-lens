@@ -8,6 +8,7 @@ import (
 
 	"github.com/cantalupo555/albion-lens/internal/gametest"
 	"github.com/cantalupo555/albion-lens/internal/storage"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
 // withGame gives the service a valid game, so that Start does not send the
@@ -135,5 +136,26 @@ func TestChooseGameFolderUsesWhatItCannotRemember(t *testing.T) {
 	}
 	if got, want := s.GameData(), (GameDataStatus{Folder: folder, Items: 11}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestChooseGameFolderReplacesTheData(t *testing.T) {
+	gametest.Isolate(t)
+	first, second := t.TempDir(), t.TempDir()
+	gametest.Write(t, first, nil)
+	gametest.Write(t, second, map[string]string{
+		"items":         `<items><simpleitem uniquename="T4_ONLY" /></items>`,
+		"cluster/world": `<world><clusters><cluster id="8888" file="8888_WRL_FR_AUTO_T4_KPR_ROY.cluster.xml" displayname="Only Here" type="SAFEAREA" /></clusters></world>`,
+	})
+	s := New(WithGameFolder(first))
+	startQuiet(t, s)
+	if err := s.ChooseGameFolder(second); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.GameData(), (GameDataStatus{Folder: second, Items: 1}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got := handlers.ClusterName("8888"); got != "Only Here" {
+		t.Errorf("zone = %q", got)
 	}
 }

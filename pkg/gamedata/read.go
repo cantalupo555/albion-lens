@@ -190,7 +190,7 @@ func readNames(folder string, items []Item, names []itemName) error {
 	err := parseFile(folder, localizationFile, func(decoder *xml.Decoder) error {
 		key, wanted, english, text := "", false, false, false
 		for {
-			token, err := decoder.RawToken() // twice as fast, and the names need no more
+			token, err := decoder.RawToken() // twice as fast, and it expands &amp; too
 			if errors.Is(err, io.EOF) {
 				return nil
 			}

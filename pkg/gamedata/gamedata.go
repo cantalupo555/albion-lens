@@ -159,8 +159,12 @@ func withoutRepeats(folders []string) []string {
 	})
 }
 
-// folderKey is the same for two spellings of a folder.
+// folderKey is the same for two spellings of a folder and for a link to it:
+// Steam on Linux has one to its own folder.
 func folderKey(folder string) string {
+	if real, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = real
+	}
 	folder = filepath.Clean(folder)
 	if runtime.GOOS == "windows" {
 		return strings.ToLower(folder)
@@ -179,7 +183,7 @@ func Load(folder string) (*Data, error) {
 	if cacheErr == nil {
 		// A cache that cannot be read is simply made again.
 		if stored, err := storage.Load[cache](path); err == nil && stored.Version == cacheVersion &&
-			stored.Folder == folder && slices.EqualFunc(stored.Files, files, fileStamp.equal) {
+			folderKey(stored.Folder) == folderKey(folder) && slices.EqualFunc(stored.Files, files, fileStamp.equal) {
 			return &stored.Data, nil
 		}
 	}

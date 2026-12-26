@@ -1,7 +1,9 @@
 package gamedata
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -355,7 +357,7 @@ func TestLoadInstalledSkipsAnUnreadableGame(t *testing.T) {
 
 func TestFindFollowsALink(t *testing.T) {
 	game := t.TempDir()
-	install(t, game)
+	gametest.Write(t, filepath.Join(game, "game", "GameData"), nil) // below the link
 	link := filepath.Join(t.TempDir(), "Albion Online")
 	if err := os.Symlink(game, link); err != nil {
 		t.Skip("links are not available:", err)
@@ -545,18 +547,66 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 func TestLoadNoticesAChangeInEachFile(t *testing.T) {
 	gametest.Isolate(t)
 	folder := install(t, t.TempDir())
+	if _, err := Load(folder); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{itemsFile, mobsFile, localizationFile, worldFile} {
-		before, err := stampFiles(folder)
+		path := filepath.Join(folder, name)
+		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		moment := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-		if err := os.Chtimes(filepath.Join(folder, name), moment, moment); err != nil {
+		content, err := os.ReadFile(path)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if after, err := stampFiles(folder); err != nil || slices.EqualFunc(before, after, fileStamp.equal) {
-			t.Errorf("%s: change not seen (%v)", name, err)
+		change := func(content []byte, moment time.Time) {
+			if err := os.WriteFile(path, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, moment, moment); err != nil {
+				t.Fatal(err)
+			}
 		}
+		change(make([]byte, len(content)), info.ModTime().Add(time.Minute))
+		if _, err := Load(folder); err == nil {
+			t.Errorf("%s: the changed file was not read again", name)
+		}
+		change(content, info.ModTime())
+		if _, err := Load(folder); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestFolderKeyFollowsLinks(t *testing.T) {
+	folder := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		t.Skip("links are not available:", err)
+	}
+	if got := withoutRepeats([]string{folder, link}); !slices.Equal(got, []string{folder}) {
+		t.Errorf("got %q", got)
+	}
+}
+
+// The real files are much larger than the buffer that decrypts them.
+func TestLoadReadsALargeFile(t *testing.T) {
+	gametest.Isolate(t)
+	folder := t.TempDir()
+	var want []Mob
+	var mobs strings.Builder
+	for i := range 2000 {
+		name := fmt.Sprintf("%x", sha256.Sum256([]byte{byte(i), byte(i >> 8)})) // hard to compress
+		want = append(want, Mob{name, i%8 + 1})
+		fmt.Fprintf(&mobs, `<Mob uniquename="%s" tier="%d" />`, name, i%8+1)
+	}
+	gametest.Write(t, folder, map[string]string{"mobs": "<Mobs>" + mobs.String() + "</Mobs>"})
+	if info, err := os.Stat(filepath.Join(folder, mobsFile)); err != nil || info.Size() < 3*4096 {
+		t.Fatalf("the file is too small for this test: %v, %v", info, err)
+	}
+	if data, err := Load(folder); err != nil || !slices.Equal(data.Mobs, want) {
+		t.Errorf("the mobs differ: %v", err)
 	}
 }
 
