@@ -77,6 +77,15 @@ The GUI needs the GTK 4 and WebKitGTK 6.0 libraries of Ubuntu 24.04+ / Debian 13
 
 If a postinstall prints a `setcap` warning, capture will require sudo until you grant it manually (`sudo setcap cap_net_raw+ep /usr/bin/albion-lens`, likewise for `albion-lens-gui`) — see the troubleshooting table in [BUILD.md](BUILD.md).
 
+#### Linux (Arch/CachyOS)
+```bash
+# Download and install the package (TUI + GUI, x64 only; pacman resolves
+# the dependencies, and the same capability grant runs)
+sudo pacman -U ./albion-lens_linux_amd64.pkg.tar.zst
+```
+
+This also works on other distributions based on Arch, such as EndeavourOS and Manjaro. Unlike on Debian and Fedora, the GUI libraries are always installed.
+
 #### Windows
 1. Download the `.zip` and extract it, keeping both files in the same folder
 2. Install [Npcap](https://npcap.com/) with WinPcap compatibility mode

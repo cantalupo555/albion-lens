@@ -225,6 +225,17 @@ jobs:
             albion-lens-${{ env.SMOKE_VERSION }}-1.*.rpm \
             smoke.pkg.tar.zst
 
+      # Arch has no official ARM64 port, so only the amd64 package is released.
+      - name: Install and upgrade the Arch package
+        if: matrix.arch == 'amd64'
+        run: |
+          mkdir arch-smoke
+          for version in 0.0.1-rc.1 0.0.1; do
+            bash packaging/nfpm/package-arch.sh "$version" "arch-smoke/$version.pkg.tar.zst"
+          done
+          docker run --rm --cap-add NET_RAW -v "$PWD:/src:ro" archlinux:latest bash /src/packaging/nfpm/check-arch.sh \
+            /src/arch-smoke/0.0.1-rc.1.pkg.tar.zst /src/arch-smoke/0.0.1.pkg.tar.zst
+
       - name: Test packaging scripts
         run: |
           bash packaging/nfpm/scripts/postinstall.test.sh
