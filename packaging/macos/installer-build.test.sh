@@ -23,6 +23,8 @@ while [ "$#" -gt 1 ]; do
   esac
   shift
 done
+echo partial > "$1"
+[ -z "${FAIL_PKGBUILD:-}" ] || exit 1
 echo component > "$1"
 EOF
 cat > "$TMP/fakebin/productbuild" <<'EOF'
@@ -83,7 +85,10 @@ cmp "$here/installer/components.plist" "$SEEN/components.plist" || fail "the com
 echo "ok (content)"
 
 echo previous > "$TMP/kept.pkg"
-! FAIL_PRODUCTBUILD=1 bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 arm64 "$TMP/kept.pkg" >/dev/null 2>&1 || fail "a failed productbuild was ignored"
-[ "$(cat "$TMP/kept.pkg")" = previous ] || fail "a failed productbuild changed the previous package"
-[ -z "$(ls -A "$TMPDIR")" ] || fail "temporary files left behind: $(ls -A "$TMPDIR")"
+for tool in pkgbuild productbuild; do
+  rm -rf "${SEEN:?}"/*
+  ! env "FAIL_$(echo "$tool" | tr '[:lower:]' '[:upper:]')=1" bash "$SCRIPT" "$TMP/tui" "$TMP/gui" 1.2.3 arm64 "$TMP/kept.pkg" >/dev/null 2>&1 || fail "a failed $tool was ignored"
+  [ "$(cat "$TMP/kept.pkg")" = previous ] || fail "a failed $tool changed the previous package"
+  [ -z "$(ls -A "$TMPDIR")" ] || fail "$tool: temporary files left behind: $(ls -A "$TMPDIR")"
+done
 echo "ok (a failure keeps the previous package, nothing left behind)"

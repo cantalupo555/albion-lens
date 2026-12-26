@@ -80,6 +80,8 @@ unzip albion-lens_macOS_arm64.zip   # albion-lens_macOS_amd64.zip on Intel Macs
 ./albion-lens             # terminal version
 ```
 
+The app in the .zip is unsigned too. The first time macOS blocks it, allow `AlbionLens.app` the same way as the `.pkg` in step 1.
+
 `-gui` finds `AlbionLens.app` in the same folder as `albion-lens` or in `/Applications`.
 
 ### Linux
