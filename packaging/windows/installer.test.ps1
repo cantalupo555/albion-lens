@@ -1,7 +1,7 @@
 # Installs, upgrades and uninstalls the Windows installer silently. Run it as
 # administrator on a disposable machine: it changes Program Files and PATH.
 # The programs of the two installers must differ, to tell an upgrade apart.
-# Usage: installer.test.ps1 <setup> <tui> <gui> <newer-setup> <newer-tui> <newer-gui> <newer-version>
+# Usage: installer.test.ps1 <setup> <tui> <gui> <newer-setup> <newer-tui> <newer-gui> <newer-version> <folder with wpcap.dll and Packet.dll>
 param(
   [Parameter(Mandatory)][string]$Setup,
   [Parameter(Mandatory)][string]$Tui,
@@ -9,15 +9,18 @@ param(
   [Parameter(Mandatory)][string]$NewerSetup,
   [Parameter(Mandatory)][string]$NewerTui,
   [Parameter(Mandatory)][string]$NewerGui,
-  [Parameter(Mandatory)][string]$NewerVersion
+  [Parameter(Mandatory)][string]$NewerVersion,
+  [Parameter(Mandatory)][string]$NpcapDlls
 )
 $ErrorActionPreference = 'Stop'
 
 $app = "$env:ProgramFiles\Albion Lens"
 $menu = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs"
 $desktop = "$env:PUBLIC\Desktop\Albion Lens.lnk"
+$system = [Environment]::SystemDirectory
 $environment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 
+$log = Join-Path $env:TEMP 'albion-lens-setup.log'
 function Assert($condition, $message) { if (-not $condition) { throw "FAIL: $message" } }
 function Get-RawPath {
   (Get-Item $environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -27,7 +30,6 @@ function Get-Entry {
     Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'Albion Lens*' })
 }
 function Invoke-Silently($file, $options) {
-  $log = Join-Path $env:TEMP 'albion-lens-setup.log'
   $all = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $options
   $process = Start-Process $file -ArgumentList $all -Wait -PassThru
   if ($process.ExitCode -ne 0) { Get-Content $log -Tail 40; throw "FAIL: $file exited with $($process.ExitCode)" }
@@ -68,6 +70,7 @@ function Assert-Installed($step, $expectedTui, $expectedGui, [switch]$WithoutOpt
 
 $original = Get-RawPath
 Assert ((Get-Entry).Count -eq 0) 'Albion Lens is already installed'
+Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'Npcap or WinPcap is already installed'
 Assert ((Get-FileHash $Tui).Hash -ne (Get-FileHash $NewerTui).Hash) 'both installers have the same TUI'
 Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both installers have the same GUI'
 
@@ -75,8 +78,9 @@ Assert ((Get-FileHash $Gui).Hash -ne (Get-FileHash $NewerGui).Hash) 'both instal
 # these are read from the script.
 $script = Get-Content "$PSScriptRoot\installer.iss"
 Assert ($script -contains 'ChangesEnvironment=yes') 'open programs would not learn about the new PATH'
-Assert (@($script -match '^Filename: "https://npcap\.com/.*; Check: NpcapMissing$').Count -eq 1) 'the Npcap page must be offered only when it is missing'
-Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Check: not NpcapMissing$').Count -eq 1) 'the program must be offered only when Npcap is there'
+Assert (@($script -match '^Filename: "https://npcap\.com/.*; Flags: shellexec postinstall skipifsilent nowait; Check: NpcapMissing$').Count -eq 1) 'the Npcap page must be offered only when it is missing'
+Assert (@($script -match '^Filename: .*Albion Lens\.lnk.*; Flags: shellexec postinstall skipifsilent nowait; Check: not NpcapMissing$').Count -eq 1) 'the program must be offered only when Npcap is there'
+Assert ($script -contains '  if (CurPageID <> wpFinished) or not NpcapMissing then') 'the last page must ask for Npcap only when it is missing'
 'ok (options for the last page)'
 
 Invoke-Silently $Setup @()
@@ -104,6 +108,29 @@ Assert ($direct.Output -ne '') 'the installed GUI printed nothing'
 Assert ($direct.Output -eq $through.Output) "albion-lens -gui did not run the GUI: $($through.Output)"
 Assert ($direct.Status -eq $through.Status) "albion-lens -gui exited with $($through.Status), the GUI with $($direct.Status)"
 'ok (both programs run)'
+
+# Npcap always puts its files in System32\Npcap. Its WinPcap-compatible mode
+# also puts them in System32. The programs must load them from either one, and
+# the installer must agree. There is no driver here, so -list may still fail.
+function Assert-Npcap($step, $found) {
+  $list = Invoke-Program "$app\albion-lens.exe" @('-list')
+  "$step ($($list.Status)): $($list.Output)"
+  Assert (($list.Output -notlike "*couldn't load wpcap.dll*") -eq $found) "${step}: want the library loaded: $found"
+  Invoke-Silently $NewerSetup @('/TASKS="desktopicon,addtopath"')
+  $want = if ($found) { 'Npcap: found' } else { 'Npcap: missing' }
+  Assert (@(Select-String $log -SimpleMatch $want).Count -eq 1) "${step}: the installer did not log '$want'"
+}
+Assert-Npcap 'without Npcap' $false
+New-Item -ItemType Directory "$system\Npcap" | Out-Null
+Copy-Item "$NpcapDlls\wpcap.dll", "$NpcapDlls\Packet.dll" "$system\Npcap"
+Assert-Npcap 'Npcap without the WinPcap mode' $true
+Move-Item "$system\Npcap\wpcap.dll", "$system\Npcap\Packet.dll" $system
+Assert-Npcap 'only the WinPcap files' $true
+Remove-Item "$system\wpcap.dll", "$system\Packet.dll", "$system\Npcap"
+'ok (Npcap found where it can be loaded)'
+
+# The installer adds its folder at the end, but others may move it.
+Set-ItemProperty $environment Path "$app;$original" -Type ExpandString
 
 # The uninstaller continues in a copy of itself, so wait for the folder to go.
 Invoke-Silently "$app\unins000.exe" @()

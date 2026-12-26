@@ -141,6 +141,10 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
     exit;
+  if NpcapMissing then
+    Log('Npcap: missing')
+  else
+    Log('Npcap: found');
   if WizardIsTaskSelected('addtopath') then
     AddToPath(ExpandConstant('{app}'))
   else

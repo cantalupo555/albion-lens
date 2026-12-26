@@ -417,7 +417,7 @@ jobs:
         run: |
           $old = "$env:RUNNER_TEMP\setup\old"
           $new = "$env:RUNNER_TEMP\setup\new"
-          ./packaging/windows/installer.test.ps1 "$old\setup.exe" "$old\albion-lens.exe" "$old\albion-lens-gui.exe" "$new\setup.exe" "$new\albion-lens.exe" "$new\albion-lens-gui.exe" 0.0.1
+          ./packaging/windows/installer.test.ps1 "$old\setup.exe" "$old\albion-lens.exe" "$old\albion-lens-gui.exe" "$new\setup.exe" "$new\albion-lens.exe" "$new\albion-lens-gui.exe" 0.0.1 "$env:RUNNER_TEMP\npcap-dlls"
 
       - name: Test GUI package
         shell: bash
