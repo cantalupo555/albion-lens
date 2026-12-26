@@ -756,6 +756,7 @@ describe("store", () => {
     expect(store.logs().map((l) => [l.level, l.message])).toEqual([
       ["error", "Could not start a new session: Error: boom"],
     ]);
+    expect(Number.isNaN(Date.parse(store.logs()[0].timestamp))).toBe(false);
     const second = start();
     expect(calls).toBe(2);
     settle?.resolve();

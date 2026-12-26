@@ -18,6 +18,7 @@ import (
 const (
 	america = "UserData-AMERICA"
 	europe  = "UserData-EUROPE"
+	asia    = "UserData-ASIA"
 )
 
 var playStart = time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)
@@ -233,6 +234,24 @@ func TestPlayHistorySaveAndLoad(t *testing.T) {
 		wantSession{"Americas", 0, 10, 100, false})
 }
 
+// A gain is handled after its packet was timed, so it can show up in an
+// update without newer traffic.
+func TestPlayHistorySavesGainsWithoutNewerTraffic(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(10, 100)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	r.in.gains = gainsOf(130)
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 || got[0].StatValues != gainsOf(130) {
+		t.Errorf("stored = %+v, want the late gain", got)
+	}
+}
+
 func TestPlayHistoryRetention(t *testing.T) {
 	r := newPlayRig(t)
 	for i := range maxPlaySessions + 5 {
@@ -313,6 +332,18 @@ func TestPlayHistoryRegionChangeWhileIdle(t *testing.T) {
 	r.play(40, 5)
 	r.expect(t,
 		wantSession{"Europe", 40, 40, 5, true},
+		wantSession{"Americas", 0, 10, 100, false})
+}
+
+// The new session starts at the last traffic, not when the change is noticed.
+func TestPlayHistoryRegionChangeWithinGap(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(10, 100)
+	r.in.region = europe
+	r.idle(20)
+	r.expect(t,
+		wantSession{"Europe", 10, 10, 0, true},
 		wantSession{"Americas", 0, 10, 100, false})
 }
 
@@ -435,16 +466,22 @@ func TestPlayHistoryRecentLimit(t *testing.T) {
 
 func TestPlayHistoryRecentIsNewestFirstAcrossServers(t *testing.T) {
 	r := newPlayRig(t)
-	for i, region := range []string{europe, america, europe, america} {
+	for i, region := range []string{europe, america, asia, america} {
 		r.in.region = region
 		r.play(float64(i*60), 1)
 		r.idle(float64(i*60 + 20))
 	}
 	r.expect(t,
 		wantSession{"Americas", 180, 180, 1, false},
-		wantSession{"Europe", 120, 120, 1, false},
+		wantSession{"Asia", 120, 120, 1, false},
 		wantSession{"Americas", 60, 60, 1, false},
 		wantSession{"Europe", 0, 0, 1, false})
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); !slices.Equal(got, r.Recent(10)) {
+		t.Errorf("stored = %+v, want the same sessions", got)
+	}
 }
 
 // Without a data directory the history stays in memory: an empty root would
@@ -654,15 +691,11 @@ func TestManagerStartPlaySessionWaitsForLifecycle(t *testing.T) {
 	defer m.Stop()
 	done := make(chan error, 1)
 	m.lifecycleMu.Lock()
+	unlock := sync.OnceFunc(m.lifecycleMu.Unlock)
+	defer unlock() // before the deferred Stop, which needs the lock
 	go func() { done <- m.StartPlaySession() }()
-	select {
-	case <-done:
-		t.Error("StartPlaySession ran while a Start or Stop was in progress")
-		m.lifecycleMu.Unlock()
-		return
-	case <-time.After(50 * time.Millisecond):
-	}
-	m.lifecycleMu.Unlock()
+	waitForMutexBlock(t, "(*Manager).StartPlaySession")
+	unlock()
 	if err := <-done; err != nil {
 		t.Errorf("StartPlaySession = %v", err)
 	}
