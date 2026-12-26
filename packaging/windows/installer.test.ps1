@@ -86,3 +86,5 @@ Assert ((Get-RawPath) -eq $original) "uninstall: PATH is $(Get-RawPath)"
 # The Windows default. As plain text, entries such as %SystemRoot% would break.
 Assert ((Get-Item $environment).GetValueKind('Path') -eq 'ExpandString') 'uninstall: PATH is no longer an expandable string'
 'ok (uninstall)'
+# Without Npcap -list fails, and its status would become the one of this script.
+exit 0
