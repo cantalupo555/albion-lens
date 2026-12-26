@@ -215,14 +215,57 @@ env -u ACCESS_BPF_PATH -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" >/d
 echo "ok (PATH pin ignores inherited fakebin without override)"
 
 # Case 16: the service is installed for the system, even when it was not loaded.
-rm -rf "$TMP/root"; : > "$TMP/service.log"
+rm -rf "${TMP:?}/root"; : > "$TMP/service.log"; : > "$TMP/sudo.log"
 env -u SUDO_USER bash "$SCRIPT" >/dev/null 2>&1 || { echo "FAIL service: exit $?" >&2; exit 1; }
-sh -n "$SUPPORT/allow-capture.sh" || { echo "FAIL service: allow-capture.sh has a syntax error" >&2; exit 1; }
-[ -x "$SUPPORT/allow-capture.sh" ] || { echo "FAIL service: allow-capture.sh is not executable" >&2; exit 1; }
-grep -qF "<string>$SUPPORT/allow-capture.sh</string>" "$DAEMON" || { echo "FAIL service: the daemon does not run allow-capture.sh" >&2; exit 1; }
-[ "$(tail -n 1 "$TMP/service.log")" = "launchctl bootstrap system $DAEMON" ] || { echo "FAIL service: not loaded: $(cat "$TMP/service.log")" >&2; exit 1; }
-grep -qF "chown root:wheel $SUPPORT/allow-capture.sh $DAEMON" "$TMP/service.log" || { echo "FAIL service: files not given to root" >&2; exit 1; }
+want="launchctl bootout system/io.github.cantalupo555.albionlens.bpf
+launchctl bootstrap system $DAEMON"
+[ "$(grep launchctl "$TMP/service.log")" = "$want" ] || { echo "FAIL service: not loaded: $(cat "$TMP/service.log")" >&2; exit 1; }
+while IFS= read -r call; do
+  grep -qxF "sudo $call" "$TMP/sudo.log" || { echo "FAIL service: not run via sudo: $call" >&2; exit 1; }
+done <<CALLS
+mkdir -p $SUPPORT $(dirname "$DAEMON")
+tee $SUPPORT/allow-capture.sh
+tee $DAEMON
+chown root:wheel $SUPPORT/allow-capture.sh $DAEMON
+chmod 755 $SUPPORT/allow-capture.sh
+chmod 644 $DAEMON
+$want
+CALLS
+[ "$(ls -l "$SUPPORT/allow-capture.sh" | cut -c1-10)" = -rwxr-xr-x ] || { echo "FAIL service: wrong mode on allow-capture.sh" >&2; exit 1; }
+[ "$(ls -l "$DAEMON" | cut -c1-10)" = -rw-r--r-- ] || { echo "FAIL service: wrong mode on the daemon" >&2; exit 1; }
+python3 - "$DAEMON" "$SUPPORT/allow-capture.sh" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    got = plistlib.load(f)
+want = {
+    "Label": "io.github.cantalupo555.albionlens.bpf",
+    "ProgramArguments": ["/bin/sh", sys.argv[2]],
+    "RunAtLoad": True,
+    "KeepAlive": {"SuccessfulExit": False},
+    "ThrottleInterval": 60,
+}
+if got != want:
+    sys.exit(f"FAIL service: daemon is {got}")
+PY
 echo "ok (service installed and loaded)"
+
+# Case 16b: the service opens bpf0 to bpf98 and gives every device to the
+# group. One that fails is reported without stopping the others.
+mkdir -p "$TMP/dev" "$TMP/devbin"
+for i in $(seq 0 98); do echo x > "$TMP/dev/bpf$i"; done
+sed "s|/dev/bpf|$TMP/dev/bpf|g" "$SUPPORT/allow-capture.sh" > "$TMP/allow.sh"
+printf '#!/bin/sh\necho "$*" >> "%s/chgrp.log"\ncase "$2" in */"${FAIL_DEVICE:-none}") exit 1 ;; esac\n' "$TMP" > "$TMP/devbin/chgrp"
+chmod +x "$TMP/devbin/chgrp"
+chmod 600 "$TMP"/dev/*; : > "$TMP/chgrp.log"
+PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || { echo "FAIL allow-capture: exit $?" >&2; exit 1; }
+[ "$(grep -c "^access_bpf $TMP/dev/bpf" "$TMP/chgrp.log")" -eq 99 ] || { echo "FAIL allow-capture: not every device got the group" >&2; exit 1; }
+[ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 99 ] || { echo "FAIL allow-capture: not every device is open to the group" >&2; exit 1; }
+grep -qF 'while [ "$i" -le 98 ]' "$TMP/allow.sh" || { echo "FAIL allow-capture: it must open devices up to bpf98" >&2; exit 1; }
+chmod 600 "$TMP"/dev/*; rc=0
+FAIL_DEVICE=bpf0 PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL allow-capture: a failed device was not reported" >&2; exit 1; }
+[ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 98 ] || { echo "FAIL allow-capture: one failure stopped the others" >&2; exit 1; }
+echo "ok (devices given to the group)"
 
 # Case 17: a service that does not load is an error.
 out="$(FAKE_FAIL_BOOTSTRAP=1 env -u SUDO_USER bash "$SCRIPT" 2>&1)" && { echo "FAIL bootstrap: expected nonzero exit" >&2; exit 1; }
@@ -230,10 +273,12 @@ echo "$out" | grep -q "Done\." && { echo "FAIL bootstrap: printed Done" >&2; exi
 echo "ok (service failure propagates)"
 
 # Case 18: --remove works as root without an account and leaves the group alone.
-: > "$TMP/dseditgroup.log"; : > "$TMP/service.log"
+: > "$TMP/dseditgroup.log"; : > "$TMP/service.log"; : > "$TMP/sudo.log"
 FAKE_UID=0 env -u SUDO_USER bash "$SCRIPT" --remove >/dev/null || { echo "FAIL remove: exit $?" >&2; exit 1; }
 [ ! -e "$DAEMON" ] && [ ! -e "$SUPPORT/allow-capture.sh" ] || { echo "FAIL remove: files left behind" >&2; exit 1; }
-grep -q "launchctl bootout" "$TMP/service.log" || { echo "FAIL remove: service not unloaded" >&2; exit 1; }
+for call in "launchctl bootout system/io.github.cantalupo555.albionlens.bpf" "rm -f $DAEMON $SUPPORT/allow-capture.sh"; do
+  grep -qxF "sudo $call" "$TMP/sudo.log" || { echo "FAIL remove: not run via sudo: $call" >&2; exit 1; }
+done
 [ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL remove: the group was touched" >&2; exit 1; }
 echo "ok (remove)"
 

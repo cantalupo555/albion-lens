@@ -79,7 +79,12 @@ while [ "$i" -le 98 ]; do
   (: <"/dev/bpf$i") 2>/dev/null
   i=$((i + 1))
 done
-chgrp access_bpf /dev/bpf* && chmod g+rw /dev/bpf*
+# One device that fails does not stop the others, and launchd tries again.
+status=0
+for device in /dev/bpf*; do
+  { chgrp access_bpf "$device" && chmod g+rw "$device"; } || status=1
+done
+exit "$status"
 EOF
 sudo tee "$daemon" >/dev/null <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -95,6 +100,13 @@ sudo tee "$daemon" >/dev/null <<EOF
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
 </dict>
 </plist>
 EOF

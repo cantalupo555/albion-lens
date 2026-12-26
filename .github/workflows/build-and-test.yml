@@ -497,10 +497,15 @@ jobs:
 
       - name: Install, upgrade and uninstall the package
         run: |
-          for version in 0.0.1-rc.1 0.0.1; do
-            bash packaging/macos/installer.sh /tmp/albion-lens /tmp/albion-lens-gui "$version" ${{ matrix.arch }} "$RUNNER_TEMP/pkg/$version.pkg"
-          done
-          bash packaging/macos/installer.test.sh "$RUNNER_TEMP/pkg/0.0.1-rc.1.pkg" "$RUNNER_TEMP/pkg/0.0.1.pkg" 0.0.1 /tmp/albion-lens /tmp/albion-lens-gui
+          # Other linker flags make other files, so the test sees an upgrade that keeps the old ones.
+          old="$RUNNER_TEMP/old"
+          go build -ldflags="-w" -o "$old/albion-lens" ./cmd/tui
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-w" -o "$old/albion-lens-gui" ./cmd/gui
+          pkg="$RUNNER_TEMP/pkg"
+          bash packaging/macos/installer.sh "$old/albion-lens" "$old/albion-lens-gui" 0.0.1-rc.1 ${{ matrix.arch }} "$pkg/old.pkg"
+          bash packaging/macos/installer.sh /tmp/albion-lens /tmp/albion-lens-gui 0.0.1 ${{ matrix.arch }} "$pkg/new.pkg"
+          bash packaging/macos/installer.test.sh "$pkg/old.pkg" "$old/albion-lens" "$old/albion-lens-gui" \
+            "$pkg/new.pkg" /tmp/albion-lens /tmp/albion-lens-gui 0.0.1
 
       - name: Test macOS packaging scripts
         run: |
