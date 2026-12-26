@@ -3,7 +3,6 @@ package session
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -267,9 +266,10 @@ func (p *playHistory) Save() error {
 		}
 		pending[region] = capSessions(sessions)
 	}
-	moved := maps.Clone(p.moved)
+	// This save now owns the moves, so it can read them without the lock.
+	moved := p.moved
+	p.moved = make(map[string]map[string]time.Time)
 	clear(p.dirty)
-	clear(p.moved)
 	p.mu.Unlock()
 
 	var errs []error

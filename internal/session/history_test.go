@@ -628,6 +628,47 @@ func TestPlayHistoryStartNewIgnoresLateGain(t *testing.T) {
 	}
 }
 
+// The server can change while a save that keeps failing is running.
+func TestPlayHistoryMovesDuringSave(t *testing.T) {
+	r := newPlayRig(t)
+	r.play(0, 0)
+	r.play(0.1, 0)
+	if err := os.MkdirAll(r.path(europe), 0o755); err != nil { // blocks the file
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 300 {
+			_ = r.Save()
+		}
+	}()
+	// Moving back is what changes the pending moves over and over.
+	regions := []string{europe, america, asia, america}
+	for i, saving := 0, true; saving; i++ {
+		select {
+		case <-done:
+			saving = false
+		default:
+		}
+		r.mu.Lock() // the save reads the sample too
+		r.in.region = regions[i%len(regions)]
+		r.mu.Unlock()
+		r.Update()
+	}
+	r.in.region = asia
+	r.Update()
+	if err := os.Remove(r.path(europe)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got := reload(t); len(got) != 1 || got[0].Server.DirName() != asia {
+		t.Errorf("stored = %+v, want one Asia session", got)
+	}
+}
+
 func TestPlayHistoryMovedBackIsSavedOnce(t *testing.T) {
 	r := newPlayRig(t)
 	r.play(0, 0)
@@ -734,6 +775,27 @@ func TestManagerSamplePlay(t *testing.T) {
 	m.Service().SetLastTrafficForTest(playStart)
 	m.paths = newPersistPaths(america, nil)
 	want := playSample{region: america, gains: handlers.StatValues{Fame: 7}, traffic: playStart}
+	if got := m.samplePlay(); got != want {
+		t.Errorf("sample = %+v, want %+v", got, want)
+	}
+}
+
+// The totals of a server restart when the server changes; the gains must not.
+func TestManagerSamplePlayKeepsGainsAcrossServers(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	m := New(Options{BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")}})
+	_ = m.Service().Start() // creates the handler, then fails to capture
+	h := m.Service().Handler()
+	h.SetEventCallback(nil)
+	m.paths = newPersistPaths(america, nil)
+	seedFame(t, h, 7)
+	if err := m.paths.SwitchRegion(europe, h); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.GetTotalFame(); got != 0 {
+		t.Fatalf("total fame on the new server = %d, want 0", got)
+	}
+	want := playSample{region: europe, gains: handlers.StatValues{Fame: 7}}
 	if got := m.samplePlay(); got != want {
 		t.Errorf("sample = %+v, want %+v", got, want)
 	}
