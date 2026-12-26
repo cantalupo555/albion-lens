@@ -120,6 +120,9 @@ function Assert-Npcap($step, $found) {
   $want = if ($found) { 'Npcap: found' } else { 'Npcap: missing' }
   Assert (@(Select-String -Path $log -Pattern $want -SimpleMatch).Count -eq 1) "${step}: the installer did not log '$want'"
 }
+# The tests of other parts have the libraries in PATH, which must not count.
+$originalPath = $env:PATH
+$env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'wpcap.dll')) }) -join ';'
 Assert-Npcap 'without Npcap' $false
 New-Item -ItemType Directory "$system\Npcap" | Out-Null
 Copy-Item "$NpcapDlls\wpcap.dll", "$NpcapDlls\Packet.dll" "$system\Npcap"
@@ -127,6 +130,7 @@ Assert-Npcap 'Npcap without the WinPcap mode' $true
 Move-Item "$system\Npcap\wpcap.dll", "$system\Npcap\Packet.dll" $system
 Assert-Npcap 'only the WinPcap files' $true
 Remove-Item "$system\wpcap.dll", "$system\Packet.dll", "$system\Npcap"
+$env:PATH = $originalPath
 'ok (Npcap found where it can be loaded)'
 
 # Windows ignores case in folders, so the entry is neither added twice nor kept.
@@ -139,14 +143,17 @@ Invoke-Silently $NewerSetup @('/TASKS=""')
 Assert ((Get-RawPath) -eq "$original;$app Old") "similar folder: PATH is $(Get-RawPath)"
 'ok (other case and similar folder in PATH)'
 
-# A PATH that cannot be read must stay as it is, with a warning.
+# A PATH that cannot be read must stay as it is, with a warning. A silent
+# installation writes the message to the log instead of showing it.
+$warning = ($script -match '^en\.PathFailed=') -replace '^en\.PathFailed='
 Set-ItemProperty $environment Path ([byte[]](1, 2, 3)) -Type Binary
 try {
   foreach ($options in '/TASKS="addtopath"', '/TASKS=""') {
-    Invoke-Silently $NewerSetup @($options)
+    Invoke-Silently $NewerSetup @('/LANG=en', $options)
     Assert ((Get-Item $environment).GetValueKind('Path') -eq 'Binary') "unreadable PATH, ${options}: it was replaced"
     Assert (((Get-Item $environment).GetValue('Path') -join ',') -eq '1,2,3') "unreadable PATH, ${options}: it was changed"
-    Assert (@(Select-String -Path $log -Pattern 'PATH: could not be read' -SimpleMatch).Count -eq 1) "unreadable PATH, ${options}: no warning"
+    Assert (@(Select-String -Path $log -Pattern 'PATH: could not be read' -SimpleMatch).Count -eq 1) "unreadable PATH, ${options}: no reason in the log"
+    Assert (@(Select-String -Path $log -Pattern $warning -SimpleMatch).Count -eq 1) "unreadable PATH, ${options}: no message for the user"
   }
 } finally {
   Set-ItemProperty $environment Path $original -Type ExpandString

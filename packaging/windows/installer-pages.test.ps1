@@ -28,6 +28,15 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   public static string Class(IntPtr w) { var s = new StringBuilder(256); GetClassName(w, s, 256); return s.ToString(); }
+  public static string[] Items(IntPtr list) {
+    var items = new string[(int)SendMessage(list, 0x018B, IntPtr.Zero, null)]; // LB_GETCOUNT
+    for (int i = 0; i < items.Length; i++) {
+      var s = new StringBuilder(4096);
+      SendMessage(list, 0x0189, (IntPtr)i, s); // LB_GETTEXT
+      items[i] = s.ToString();
+    }
+    return items;
+  }
   public static string Text(IntPtr w) { var s = new StringBuilder(4096); SendMessage(w, 0x000D, (IntPtr)4096, s); return s.ToString(); }
   static List<IntPtr> Visible(Action<Callback> list, string name) {
     var found = new List<IntPtr>();
@@ -82,11 +91,11 @@ function Close-Setup {
   Get-Process | Where-Object { $_.Path -and ($_.Path -eq $Setup -or $_.Path -like '*\is-*.tmp\*.tmp') } | Stop-Process -Force
   Start-Sleep 1
 }
-# The message in the script, with one space between words.
-function Get-Message($language) {
-  $line = Get-Content "$PSScriptRoot\installer.iss" -Encoding UTF8 | Where-Object { $_.StartsWith("$language.NpcapMissing=") }
-  Assert $line "no Npcap message in $language"
-  ($line.Substring("$language.NpcapMissing=".Length) -replace '%n', ' ' -replace '\s+', ' ').Trim()
+# A message in the script, with one space between words.
+function Get-Message($language, $name) {
+  $line = Get-Content "$PSScriptRoot\installer.iss" -Encoding UTF8 | Where-Object { $_.StartsWith("$language.$name=") }
+  Assert $line "no message $name in $language"
+  ($line.Substring("$language.$name=".Length) -replace '%n', ' ' -replace '\s+', ' ').Trim()
 }
 function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   $labels = [Win]::Children($wizard, 'TNewStaticText')
@@ -95,7 +104,7 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   Assert ([bool]$label -eq $wantNpcap) "${name}: want the Npcap text: $wantNpcap, got: $($texts -join ' | ')"
   if ($wantNpcap) {
     $text = [Win]::Text($label)
-    Assert (($text -replace '\s+', ' ').Trim() -ceq (Get-Message $language)) "${name}: wrong Npcap text: $text"
+    Assert (($text -replace '\s+', ' ').Trim() -ceq (Get-Message $language NpcapMissing)) "${name}: wrong Npcap text: $text"
     # The modern style uses this font. A label too short cuts the last lines.
     $rect = Get-Rect $label
     $font = New-Object Drawing.Font 'Segoe UI', 9
@@ -107,6 +116,9 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
   }
   $lists = @([Win]::Children($wizard, 'TNewCheckListBox'))
   Assert ($lists.Count -eq 1) "${name}: want one list of options, got $($lists.Count)"
+  $want = if ($wantNpcap) { Get-Message $language GetNpcap } else { 'Launch Albion Lens' }
+  $items = [Win]::Items($lists[0])
+  Assert (($items -join '|') -ceq $want) "${name}: want the option '$want', got '$($items -join '|')'"
   $list = Get-Rect $lists[0]
   foreach ($one in $labels) {
     $rect = Get-Rect $one
