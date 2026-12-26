@@ -87,7 +87,20 @@ describe("Sessions view", () => {
         session({ ended_at: "2026-12-06T15:01:00Z", fame: 10 }),
       ],
     });
-    const rows = render()
+    const html = render();
+    const headers = [...html.matchAll(/<th\b[^>]*>(.*?)<\/th>/gs)].map((m) => m[1].trim());
+    expect(headers).toEqual([
+      "Date",
+      "Duration",
+      "Server",
+      "Fame",
+      "Fame/h",
+      "Silver",
+      "Loot",
+      "Kills",
+      "Deaths",
+    ]);
+    const rows = html
       .split("<tr")
       .slice(2)
       .map((row) => row.replace(/<!--.*?-->/g, ""));
