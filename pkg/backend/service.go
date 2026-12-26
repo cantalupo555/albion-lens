@@ -496,6 +496,24 @@ func (s *Service) IsOnline() bool {
 	return c.IsOnline()
 }
 
+// LastTraffic returns when the last game packet arrived, zero when none did.
+func (s *Service) LastTraffic() time.Time {
+	c := s.currentCapture()
+	if c == nil {
+		return time.Time{}
+	}
+	return c.LastPacketTime()
+}
+
+// SetLastTrafficForTest replaces the last packet time of the capture, which
+// exists once Start has run, also when Start failed. Intended only for tests
+// that need known game traffic without live packet capture.
+func (s *Service) SetLastTrafficForTest(t time.Time) {
+	if c := s.currentCapture(); c != nil {
+		c.SetLastPacketTimeForTest(t)
+	}
+}
+
 // TotalFame returns the cumulative fame gained across all launches.
 func (s *Service) TotalFame() int64 {
 	h := s.currentHandler()

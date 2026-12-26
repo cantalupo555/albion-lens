@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -892,6 +893,9 @@ func TestManagerPersistenceDisabledWarns(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("missing persistence-disabled warning at warning level; notes=%v", notes)
+	}
+	if slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "session history") }) {
+		t.Errorf("extra session history warning with persistence disabled; notes=%v", notes)
 	}
 	if watcherFired {
 		t.Error("region watcher started despite disabled persistence")

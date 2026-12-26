@@ -542,6 +542,21 @@ func (s *Capture) IsOnline() bool {
 	return s.isOnline
 }
 
+// LastPacketTime returns when the last game packet arrived, zero when none did.
+func (s *Capture) LastPacketTime() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastPacketTime
+}
+
+// SetLastPacketTimeForTest replaces the last packet time. Intended only for
+// tests that need known game traffic without live packet capture.
+func (s *Capture) SetLastPacketTimeForTest(t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastPacketTime = t
+}
+
 // BPFFilter returns the BPF expression currently applied when opening devices.
 func (s *Capture) BPFFilter() string {
 	return s.bpfFilter

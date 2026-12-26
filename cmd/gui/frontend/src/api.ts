@@ -54,6 +54,14 @@ export interface DungeonRunDTO {
   loot: number;
 }
 
+export interface PlaySessionDTO extends StatValues {
+  started_at: string;
+  /** Last game traffic seen, also while the session is active. */
+  ended_at: string;
+  active: boolean;
+  server: string;
+}
+
 export interface LogDTO {
   level: string;
   message: string;
@@ -73,6 +81,7 @@ export interface Snapshot {
   parser: ParserDTO;
   active_dungeon?: DungeonRunDTO;
   recent_runs: DungeonRunDTO[];
+  play_sessions: PlaySessionDTO[];
   logs: LogDTO[];
   debug_filter: DebugCodeDTO[];
 }
@@ -158,6 +167,9 @@ export const METHOD_SET_DEBUG = "github.com/cantalupo555/albion-lens/internal/gu
 export const METHOD_SET_DEBUG_HIDDEN =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDebugHidden";
 
+export const METHOD_START_PLAY_SESSION =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.StartPlaySession";
+
 export function getSnapshot(): Promise<Snapshot> {
   return Call.ByName(METHOD_GET_SNAPSHOT) as Promise<Snapshot>;
 }
@@ -168,6 +180,10 @@ export function setDebug(enabled: boolean): Promise<void> {
 
 export function setDebugHidden(code: number, hidden: boolean): Promise<void> {
   return Call.ByName(METHOD_SET_DEBUG_HIDDEN, code, hidden) as Promise<void>;
+}
+
+export function startPlaySession(): Promise<void> {
+  return Call.ByName(METHOD_START_PLAY_SESSION) as Promise<void>;
 }
 
 export function onSnapshot(handler: (snapshot: Snapshot) => void): () => void {

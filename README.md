@@ -16,8 +16,8 @@ Each link downloads the latest version directly. Every file in this table has th
 | System | Download |
 |--------|----------|
 | **Windows** (Intel/AMD) | [Download installer (.exe)](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64_setup.exe) |
-| **macOS** with Apple Silicon (M1 or newer) | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_arm64.zip) |
-| **macOS** with Intel | [Download .zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_amd64.zip) |
+| **macOS** with Apple Silicon (M1 or newer) | [Download installer (.pkg)](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_arm64.pkg) |
+| **macOS** with Intel | [Download installer (.pkg)](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_amd64.pkg) |
 | **Ubuntu / Debian** (Intel/AMD) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.deb) |
 | **Ubuntu / Debian** (ARM64) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.deb) |
 | **Fedora / RHEL / openSUSE** (Intel/AMD) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.rpm) |
@@ -38,6 +38,7 @@ Looking for an older version? See all [releases](https://github.com/cantalupo555
 - Protocol18 decoding
 - Fame (XP) tracking with session counting
 - Silver tracking
+- History of past play sessions in the desktop app, with duration, server and fame per hour. Sessions are detected from the game traffic, or you can start one yourself
 - Loot events with item names (via ao-bin-dumps)
 - Discovery Mode - Discover unknown event codes
 - Cross-platform (Linux, Windows, macOS)
@@ -59,16 +60,34 @@ If you prefer not to install, get the [.zip](https://github.com/cantalupo555/alb
 
 ### macOS
 
+It needs macOS 13 (Ventura) or later.
+
+1. Open the `.pkg`. It is unsigned, so macOS blocks it the first time. On macOS 15 (Sequoia) and later, choose **Open Anyway** in **System Settings > Privacy & Security**. On older macOS, right-click (or Control-click; with VoiceOver, VO+Shift+M) the file and choose **Open**
+2. Follow the steps. The installer also allows your user to capture without sudo, through a small service that runs when the Mac starts. macOS may notify you about this background item: keep it on
+3. Open **AlbionLens** from the Applications folder, or run `albion-lens` in a terminal for the terminal version
+
+If capture still fails, log out and in again, or restart. To let another user of the same Mac capture, run this from their account, which needs to be an administrator:
+
+```bash
+"/Library/Application Support/AlbionLens/install-access-bpf.sh"
+```
+
+To update, open the newer `.pkg`. To remove everything except your saved data:
+
+```bash
+sudo "/Library/Application Support/AlbionLens/uninstall.sh"
+```
+
+If you prefer not to install, get the .zip for [Apple Silicon](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_arm64.zip) or [Intel](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_macOS_amd64.zip) instead:
+
 ```bash
 unzip albion-lens_macOS_arm64.zip   # albion-lens_macOS_amd64.zip on Intel Macs
-./install-access-bpf.sh   # once: lets your user capture without sudo
+./install-access-bpf.sh   # once: lets your user capture without sudo; --remove ends that at the next restart
 ./albion-lens -gui        # desktop app, the same as opening AlbionLens.app
 ./albion-lens             # terminal version
 ```
 
-If capture still fails after the setup, log out and in again, or restart.
-
-The app is unsigned. On macOS 15 (Sequoia) and later, open it once, then choose **Open Anyway** in **System Settings > Privacy & Security**. On older macOS, right-click (or Control-click; with VoiceOver, VO+Shift+M) the app and choose **Open**.
+The app in the .zip is unsigned too. The first time macOS blocks it, allow `AlbionLens.app` the same way as the `.pkg` in step 1.
 
 `-gui` finds `AlbionLens.app` in the same folder as `albion-lens` or in `/Applications`.
 
@@ -122,7 +141,7 @@ Repeat the first two commands after each new download. If `setcap` is missing, i
 
 ## Usage
 
-On Linux the command is `albion-lens`, or `./albion-lens_linux_amd64` for the single program without a package. On Windows it is `albion-lens` too, in a terminal opened after the installation, or `.\albion-lens.exe` in the folder of the extracted `.zip`. On macOS, run `./albion-lens` from the extracted folder.
+On Linux the command is `albion-lens`, or `./albion-lens_linux_amd64` for the single program without a package. On Windows it is `albion-lens` too, in a terminal opened after the installation, or `.\albion-lens.exe` in the folder of the extracted `.zip`. On macOS it is also `albion-lens` after the `.pkg`, or `./albion-lens` in the folder of the extracted `.zip`.
 
 ```bash
 # Run (capture on all interfaces)

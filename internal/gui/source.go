@@ -39,9 +39,15 @@ type SessionHandle interface {
 	Source() Source
 	// SetDebug forwards the debug toggle to the backend handler.
 	SetDebug(bool)
+	// StartPlaySession ends the current play session and starts a new one.
+	StartPlaySession() error
 	// ExportDiscoveredEvents writes discovered events under dir.
 	ExportDiscoveredEvents(dir string) (string, error)
 }
+
+// maxSnapshotSessions bounds the play sessions in one snapshot, which is sent
+// every second.
+const maxSnapshotSessions = 500
 
 type managerSource struct {
 	mgr *session.Manager
@@ -50,7 +56,11 @@ type managerSource struct {
 func (s managerSource) Events() <-chan backend.GameEvent { return s.mgr.Service().Events }
 func (s managerSource) Stats() <-chan *photon.Stats      { return s.mgr.Service().Stats }
 func (s managerSource) OnlineStatus() <-chan bool        { return s.mgr.Service().OnlineStatus }
-func (s managerSource) Snapshot() Snapshot               { return BuildSnapshot(s.mgr.Service()) }
+func (s managerSource) Snapshot() Snapshot {
+	snap := BuildSnapshot(s.mgr.Service())
+	snap.PlaySessions = toPlaySessionDTOs(s.mgr.PlaySessions(maxSnapshotSessions))
+	return snap
+}
 
 type managerHandle struct {
 	mgr *session.Manager
@@ -61,7 +71,8 @@ func (h managerHandle) Stop()        { h.mgr.Stop() }
 func (h managerHandle) Source() Source {
 	return managerSource{mgr: h.mgr}
 }
-func (h managerHandle) SetDebug(enabled bool) { h.mgr.Service().SetDebug(enabled) }
+func (h managerHandle) SetDebug(enabled bool)   { h.mgr.Service().SetDebug(enabled) }
+func (h managerHandle) StartPlaySession() error { return h.mgr.StartPlaySession() }
 func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
 	return h.mgr.ExportDiscoveredEvents(dir)
 }

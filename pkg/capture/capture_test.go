@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/gopacket"
@@ -598,6 +599,10 @@ func TestStartOnDevice_FakeSourceDeliversPacket(t *testing.T) {
 	src := newFakeSource(layers.LinkTypeRaw, rawUDPFrame("10.0.0.1", "10.0.0.2", 40000, 5056, []byte("hello")))
 	ch := make(chan packetResult, 1)
 	c := newCaptureWithOpener(packetResultHandler(ch), fakeOpener(src))
+	if got := c.LastPacketTime(); !got.IsZero() {
+		t.Errorf("LastPacketTime before any packet = %v, want zero", got)
+	}
+	before := time.Now()
 	if err := c.StartOnDevice("fake0"); err != nil {
 		t.Fatalf("StartOnDevice with fake source: %v", err)
 	}
@@ -608,6 +613,9 @@ func TestStartOnDevice_FakeSourceDeliversPacket(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for fake-source packet delivery")
+	}
+	if got := c.LastPacketTime(); got.Before(before) || got.After(time.Now()) {
+		t.Errorf("LastPacketTime = %v, want the delivery time", got)
 	}
 	c.Stop()
 	if !src.closed.Load() {
@@ -1198,4 +1206,50 @@ func TestSelectDevices_MixedIPVersions(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("selectDevices(mixed) = %v, want %v (any IPv4 address selects the device exactly once)", got, want)
 	}
+}
+
+// TestLastPacketTime_FollowsGameTraffic verifies every game packet moves the
+// time and other traffic does not, while another goroutine reads it.
+func TestLastPacketTime_FollowsGameTraffic(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := NewCapture(noopHandler)
+		c.acceptedPorts = defaultPortSet()
+		send := func(src, dst uint16) {
+			frame := rawUDPFrame("10.0.0.1", "10.0.0.2", src, dst, []byte("payload"))
+			c.processPacket(gopacket.NewPacket(frame, layers.LayerTypeIPv4, gopacket.Default))
+		}
+		started, stop, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = c.LastPacketTime()
+			close(started)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = c.LastPacketTime()
+				}
+			}
+		}()
+		<-started
+		for range 100 { // the reader is running meanwhile
+			send(40000, 5056)
+		}
+		close(stop)
+		<-done
+		first := c.LastPacketTime()
+		if !first.Equal(time.Now()) {
+			t.Fatalf("after the first packet = %v, want %v", first, time.Now())
+		}
+		time.Sleep(time.Minute)
+		send(40000, 9999)
+		if got := c.LastPacketTime(); !got.Equal(first) {
+			t.Errorf("after unrelated traffic = %v, want %v", got, first)
+		}
+		send(5056, 40000) // from the server
+		if got := c.LastPacketTime(); !got.Equal(first.Add(time.Minute)) {
+			t.Errorf("after the second packet = %v, want %v", got, first.Add(time.Minute))
+		}
+	})
 }

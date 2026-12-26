@@ -253,6 +253,7 @@ jobs:
           bash packaging/nfpm/scripts/postinstall.test.sh
           bash packaging/macos/install-access-bpf.test.sh
           bash packaging/macos/package.test.sh
+          bash packaging/macos/installer-build.test.sh
           bash packaging/release/previous-tag.test.sh
 
   build-windows:
@@ -527,8 +528,22 @@ jobs:
           fi
           grep -q "The GUI is not installed" missing.txt
 
+      - name: Install, upgrade and uninstall the package
+        run: |
+          # Other linker flags make other files, so the test sees an upgrade that keeps the old ones.
+          old="$RUNNER_TEMP/old"
+          mkdir -p "$old"
+          go build -ldflags="-w" -o "$old/albion-lens" ./cmd/tui
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-w" -o "$old/albion-lens-gui" ./cmd/gui
+          pkg="$RUNNER_TEMP/pkg"
+          bash packaging/macos/installer.sh "$old/albion-lens" "$old/albion-lens-gui" 0.0.1-rc.1 ${{ matrix.arch }} "$pkg/old.pkg"
+          bash packaging/macos/installer.sh /tmp/albion-lens /tmp/albion-lens-gui 0.0.1 ${{ matrix.arch }} "$pkg/new.pkg"
+          bash packaging/macos/installer.test.sh "$pkg/old.pkg" "$old/albion-lens" "$old/albion-lens-gui" \
+            "$pkg/new.pkg" /tmp/albion-lens /tmp/albion-lens-gui 0.0.1
+
       - name: Test macOS packaging scripts
         run: |
           bash packaging/macos/bundle-app.test.sh
           bash packaging/macos/package.test.sh
+          bash packaging/macos/installer-build.test.sh
           bash -n packaging/macos/install-access-bpf.sh

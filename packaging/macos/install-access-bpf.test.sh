@@ -8,9 +8,19 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SCRIPT="$SCRIPT_DIR/install-access-bpf.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# The script reads no test setting from the environment, since it runs as root.
+# The cases use copies instead: PINNED writes under $TMP/root, and SCRIPT also
+# finds the stand-ins below. Copying first keeps the permissions of the file.
+PINNED="$TMP/pinned.sh"
+SCRIPT="$TMP/install-access-bpf.sh"
+cp "$SCRIPT_DIR/install-access-bpf.sh" "$PINNED"
+cp "$SCRIPT_DIR/install-access-bpf.sh" "$SCRIPT"
+sed "s|^support=\"/Library/|support=\"$TMP/root/Library/|; s|^daemon=\"/Library/|daemon=\"$TMP/root/Library/|" "$SCRIPT_DIR/install-access-bpf.sh" > "$PINNED"
+sed "s|^export PATH=/usr/bin:/bin:/usr/sbin:/sbin\$|export PATH=\"$TMP/fakebin:$PATH\"|" "$PINNED" > "$SCRIPT"
+[ "$(grep -cE "^(support|daemon)=\"$TMP/root/Library/" "$PINNED")" -eq 2 ] || { echo "FAIL: the script no longer has both fixed folders" >&2; exit 1; }
+! cmp -s "$PINNED" "$SCRIPT" || { echo "FAIL: the script no longer has a fixed PATH" >&2; exit 1; }
 mkdir -p "$TMP/fakebin"
 
 # Stub sudo: log the invocation, then execute the wrapped command.
@@ -51,8 +61,19 @@ else
   echo "dseditgroup stub: unexpected args: \$*" >&2; exit 9
 fi
 STUB
+# Only root may chown, and only macOS has launchctl.
+# It also notes the modes that the files had when they were created.
+printf '#!/bin/sh\necho "chown $*" >> "%s/service.log"\nshift\nls -ld "$@" >> "%s/created.log"\n' "$TMP" "$TMP" > "$TMP/fakebin/chown"
+cat > "$TMP/fakebin/launchctl" <<STUB
+#!/bin/sh
+echo "launchctl \$*" >> "$TMP/service.log"
+[ "\$1" != bootout ] || exit 3
+[ "\${FAKE_FAIL_BOOTSTRAP:-0}" != 1 ] || exit 5
+STUB
+chmod +x "$TMP/fakebin/chown" "$TMP/fakebin/launchctl"
+SUPPORT="$TMP/root/Library/Application Support/AlbionLens"
+DAEMON="$TMP/root/Library/LaunchDaemons/io.github.cantalupo555.albionlens.bpf.plist"
 chmod +x "$TMP/fakebin/sudo" "$TMP/fakebin/uname" "$TMP/fakebin/id" "$TMP/fakebin/dseditgroup"
-export ACCESS_BPF_PATH="$TMP/fakebin:$PATH"  # script pins PATH; harness injects stubs via its override
 
 # Case 1: stubbed non-Darwin uname -> guard exits 1 with guidance,
 # before any dseditgroup/sudo invocation.
@@ -193,13 +214,114 @@ echo "$out" | grep -q "READ-MARKER" && { echo "FAIL race-create: READ-MARKER lea
 grep -q -- "-o read" "$TMP/sudo.log" && { echo "FAIL race-create: recheck read ran via sudo" >&2; exit 1; } || true
 echo "ok (create race recheck proceeds to edit)"
 
-# Case 15: PATH pin — with fakebin first in the inherited PATH but no
-# ACCESS_BPF_PATH override, the script must ignore the stubs entirely
-# (system tools only), so neither stub log may be written.
+# Case 15: PATH pin — with fakebin first in the inherited PATH, the script
+# must ignore the stubs entirely (system tools only), so neither stub log
+# may be written.
 : > "$TMP/dseditgroup.log"; : > "$TMP/sudo.log"; rm -f "$TMP/group_exists"
-env -u ACCESS_BPF_PATH -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$SCRIPT" >/dev/null 2>&1 || true
+env -u SUDO_USER PATH="$TMP/fakebin:$PATH" bash "$PINNED" >/dev/null 2>&1 || true
 [ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL pin: fake dseditgroup invoked despite PATH pin" >&2; exit 1; }
 [ ! -s "$TMP/sudo.log" ] || { echo "FAIL pin: fake sudo invoked despite PATH pin" >&2; exit 1; }
-echo "ok (PATH pin ignores inherited fakebin without override)"
+echo "ok (PATH pin ignores inherited fakebin)"
+
+# Case 16: the service is installed for the system, even when it was not loaded.
+# A folder and a file that others can change were left there before.
+rm -rf "${TMP:?}/root"; : > "$TMP/service.log"; : > "$TMP/sudo.log"
+mkdir -p "$SUPPORT"; chmod 777 "$SUPPORT"
+echo other > "$TMP/other"; ln -s "$TMP/other" "$SUPPORT/allow-capture.sh"
+: > "$TMP/created.log"
+(umask 000 && env -u SUDO_USER bash "$SCRIPT" >/dev/null 2>&1) || { echo "FAIL service: exit $?" >&2; exit 1; }
+[ "$(grep -c '^-rw-r--r--' "$TMP/created.log")" -eq 2 ] || { echo "FAIL service: others could write to a new file: $(cat "$TMP/created.log")" >&2; exit 1; }
+[ "$(ls -ld "$SUPPORT" | cut -c1-10)" = drwxr-xr-x ] || { echo "FAIL service: others can change the folder" >&2; exit 1; }
+[ ! -L "$SUPPORT/allow-capture.sh" ] && [ "$(cat "$TMP/other")" = other ] || { echo "FAIL service: the file from before was reused" >&2; exit 1; }
+first="$(grep -n "chmod 755 $SUPPORT\$" "$TMP/sudo.log" | cut -d: -f1)"
+[ "${first:-999}" -lt "$(grep -n "tee $SUPPORT/" "$TMP/sudo.log" | cut -d: -f1)" ] || { echo "FAIL service: the folder was not closed before writing" >&2; exit 1; }
+want="launchctl bootout system/io.github.cantalupo555.albionlens.bpf
+launchctl bootstrap system $DAEMON"
+[ "$(grep launchctl "$TMP/service.log")" = "$want" ] || { echo "FAIL service: not loaded: $(cat "$TMP/service.log")" >&2; exit 1; }
+while IFS= read -r call; do
+  grep -qxF "sudo $call" "$TMP/sudo.log" || { echo "FAIL service: not run via sudo: $call" >&2; exit 1; }
+done <<CALLS
+mkdir -p $SUPPORT $(dirname "$DAEMON")
+chown root:wheel $SUPPORT
+chmod 755 $SUPPORT
+rm -f $SUPPORT/allow-capture.sh $DAEMON
+tee $SUPPORT/allow-capture.sh
+tee $DAEMON
+chown root:wheel $SUPPORT/allow-capture.sh $DAEMON
+chmod 755 $SUPPORT/allow-capture.sh
+chmod 644 $DAEMON
+$want
+CALLS
+[ "$(ls -l "$SUPPORT/allow-capture.sh" | cut -c1-10)" = -rwxr-xr-x ] || { echo "FAIL service: wrong mode on allow-capture.sh" >&2; exit 1; }
+[ "$(ls -l "$DAEMON" | cut -c1-10)" = -rw-r--r-- ] || { echo "FAIL service: wrong mode on the daemon" >&2; exit 1; }
+python3 - "$DAEMON" "$SUPPORT/allow-capture.sh" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    got = plistlib.load(f)
+want = {
+    "Label": "io.github.cantalupo555.albionlens.bpf",
+    "ProgramArguments": ["/bin/sh", sys.argv[2]],
+    "RunAtLoad": True,
+}
+if got != want:
+    sys.exit(f"FAIL service: daemon is {got}")
+PY
+echo "ok (service installed and loaded)"
+
+# Case 16b: the service opens bpf0 to bpf98 and gives every device to the
+# group. One that fails is reported without stopping the others.
+mkdir -p "$TMP/dev" "$TMP/devbin"
+for i in $(seq 0 98); do echo x > "$TMP/dev/bpf$i"; done
+sed "s|/dev/bpf|$TMP/dev/bpf|g" "$SUPPORT/allow-capture.sh" > "$TMP/allow.sh"
+printf '#!/bin/sh\necho "$*" >> "%s/chgrp.log"\ncase " $FAIL_DEVICES " in *" ${2##*/} "*) exit 1 ;; esac\n' "$TMP" > "$TMP/devbin/chgrp"
+printf '#!/bin/sh\necho "$*" >> "%s/sleep.log"\n' "$TMP" > "$TMP/devbin/sleep"
+printf '#!/bin/sh\necho "$*" >> "%s/logger.log"\n' "$TMP" > "$TMP/devbin/logger"
+chmod +x "$TMP"/devbin/*
+chmod 600 "$TMP"/dev/*; : > "$TMP/chgrp.log"
+PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || { echo "FAIL allow-capture: exit $?" >&2; exit 1; }
+[ ! -e "$TMP/sleep.log" ] || { echo "FAIL allow-capture: tried again after it worked" >&2; exit 1; }
+[ "$(grep -c "^access_bpf $TMP/dev/bpf" "$TMP/chgrp.log")" -eq 99 ] || { echo "FAIL allow-capture: not every device got the group" >&2; exit 1; }
+[ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 99 ] || { echo "FAIL allow-capture: not every device is open to the group" >&2; exit 1; }
+chmod 600 "$TMP"/dev/*; rc=0
+FAIL_DEVICES="bpf0 bpf7" PATH="$TMP/devbin:$PATH" sh "$TMP/allow.sh" || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL allow-capture: exit $rc with a failed device" >&2; exit 1; }
+[ "$(cat "$TMP/logger.log")" = "-t albion-lens could not allow capture on: $TMP/dev/bpf0 $TMP/dev/bpf7" ] || { echo "FAIL allow-capture: the failed devices were not logged once" >&2; exit 1; }
+[ "$(xargs < "$TMP/sleep.log")" = "5 10 20 0" ] || { echo "FAIL allow-capture: waited $(xargs < "$TMP/sleep.log")" >&2; exit 1; }
+[ "$(ls -l "$TMP/dev" | grep -c '^-rw-rw----')" -eq 97 ] || { echo "FAIL allow-capture: one failure stopped the others" >&2; exit 1; }
+echo "ok (devices given to the group)"
+
+# Case 16c: macOS creates a device only when the one before it is opened, so
+# they are opened in order and get the group afterwards. Opening is replaced by
+# a function that does what macOS does.
+mkdir "$TMP/lazy"
+(umask 077 && : > "$TMP/lazy/bpf0")
+{
+  echo 'open_device() { [ -e "$LAZY/bpf$1" ] && : > "$LAZY/bpf$(($1 + 1))"; }'
+  sed -e 's|(: <"/dev/bpf$i")|open_device "$i"|' -e "s|/dev/bpf|$TMP/lazy/bpf|g" "$SUPPORT/allow-capture.sh"
+} > "$TMP/allow-lazy.sh"
+(umask 077 && LAZY="$TMP/lazy" PATH="$TMP/devbin:$PATH" sh "$TMP/allow-lazy.sh") || { echo "FAIL allow-capture: exit $? with devices created on demand" >&2; exit 1; }
+ready="$(ls -l "$TMP/lazy" | grep -c '^-rw-rw----')" || true
+[ "$ready" -eq 100 ] || { echo "FAIL allow-capture: $ready devices ready, want bpf0 to bpf98 and the one macOS adds" >&2; exit 1; }
+echo "ok (devices opened in order, then given to the group)"
+
+# Case 17: a service that does not load is an error.
+out="$(FAKE_FAIL_BOOTSTRAP=1 env -u SUDO_USER bash "$SCRIPT" 2>&1)" && { echo "FAIL bootstrap: expected nonzero exit" >&2; exit 1; }
+echo "$out" | grep -q "Done\." && { echo "FAIL bootstrap: printed Done" >&2; exit 1; } || true
+echo "ok (service failure propagates)"
+
+# Case 18: --remove works as root without an account and leaves the group alone.
+: > "$TMP/dseditgroup.log"; : > "$TMP/service.log"; : > "$TMP/sudo.log"
+FAKE_UID=0 env -u SUDO_USER bash "$SCRIPT" --remove >/dev/null || { echo "FAIL remove: exit $?" >&2; exit 1; }
+[ ! -e "$DAEMON" ] && [ ! -e "$SUPPORT/allow-capture.sh" ] || { echo "FAIL remove: files left behind" >&2; exit 1; }
+for call in "launchctl bootout system/io.github.cantalupo555.albionlens.bpf" "rm -f $DAEMON $SUPPORT/allow-capture.sh"; do
+  grep -qxF "sudo $call" "$TMP/sudo.log" || { echo "FAIL remove: not run via sudo: $call" >&2; exit 1; }
+done
+[ ! -s "$TMP/dseditgroup.log" ] || { echo "FAIL remove: the group was touched" >&2; exit 1; }
+echo "ok (remove)"
+
+# Case 19: an unknown option changes nothing.
+rc=0; bash "$SCRIPT" --unknown >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$DAEMON" ] || { echo "FAIL unknown option: exit $rc" >&2; exit 1; }
+echo "ok (unknown option)"
 
 echo "install-access-bpf.test.sh: all cases pass"

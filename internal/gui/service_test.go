@@ -85,6 +85,7 @@ type fakeSession struct {
 	stopped   atomic.Bool
 	debug     atomic.Bool
 	exportErr error
+	playErr   error
 }
 
 func (f *fakeSession) Start() error {
@@ -101,6 +102,14 @@ func (f *fakeSession) Stop() { f.stopped.Store(true) }
 func (f *fakeSession) Source() Source {
 	*f.order = append(*f.order, "source")
 	return f.src
+}
+
+func (f *fakeSession) StartPlaySession() error {
+	if f.playErr != nil {
+		return f.playErr
+	}
+	f.src.setSnap(Snapshot{PlaySessions: []PlaySessionDTO{{Server: "Asia", Active: true}}})
+	return nil
 }
 
 func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
@@ -1094,10 +1103,11 @@ func TestServiceLogFallbackBeforeReady(t *testing.T) {
 // factory-result guard in Start.
 type nilSourceSession struct{}
 
-func (nilSourceSession) Start() error   { return nil }
-func (nilSourceSession) Stop()          {}
-func (nilSourceSession) Source() Source { return nil }
-func (nilSourceSession) SetDebug(bool)  {}
+func (nilSourceSession) Start() error            { return nil }
+func (nilSourceSession) Stop()                   {}
+func (nilSourceSession) Source() Source          { return nil }
+func (nilSourceSession) StartPlaySession() error { return nil }
+func (nilSourceSession) SetDebug(bool)           {}
 func (nilSourceSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -1565,8 +1575,9 @@ func (s *closingSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *closingSession) Source() Source { return s.src }
-func (s *closingSession) SetDebug(bool)  {}
+func (s *closingSession) Source() Source          { return s.src }
+func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) SetDebug(bool)           {}
 func (s *closingSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -1625,8 +1636,9 @@ func (s *stopEnqueueSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *stopEnqueueSession) Source() Source { return s.src }
-func (s *stopEnqueueSession) SetDebug(bool)  {}
+func (s *stopEnqueueSession) Source() Source          { return s.src }
+func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) SetDebug(bool)           {}
 func (s *stopEnqueueSession) ExportDiscoveredEvents(string) (string, error) {
 	return "", nil
 }
@@ -2179,5 +2191,71 @@ func TestServiceDebugFilterStateIsPerService(t *testing.T) {
 			t.Fatalf("entries = %#v, want Move counted with default-hidden preserved", entries)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestServiceStartPlaySession(t *testing.T) {
+	var order []string
+	sess := newFakeSession(&order)
+	svc, emitter, _ := newTestService(t, sess)
+	if err := svc.StartPlaySession(); err == nil {
+		t.Error("StartPlaySession before Start = nil, want an error")
+	}
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if snap := svc.GetSnapshot(); snap.PlaySessions == nil {
+		t.Error("GetSnapshot().PlaySessions = nil, want an empty slice")
+	}
+	if err := svc.StartPlaySession(); err != nil {
+		t.Fatal(err)
+	}
+	emits := emitter.byName(EventNameSnapshot)
+	if len(emits) != 1 {
+		t.Fatalf("snapshots after the start = %d, want 1", len(emits))
+	}
+	// Both the pushed and the polled snapshot carry the new session.
+	for _, snap := range []Snapshot{emits[0].data.(Snapshot), svc.GetSnapshot()} {
+		if len(snap.PlaySessions) != 1 || snap.PlaySessions[0].Server != "Asia" {
+			t.Errorf("PlaySessions = %+v, want the new session", snap.PlaySessions)
+		}
+	}
+	sess.playErr = errors.New("boom")
+	if err := svc.StartPlaySession(); !errors.Is(err, sess.playErr) {
+		t.Errorf("StartPlaySession = %v, want the session error", err)
+	}
+	if got := emitter.count(EventNameSnapshot); got != 1 {
+		t.Errorf("snapshots after a failed start = %d, want still 1", got)
+	}
+}
+
+// The frontend can ask for a session while the service is still starting.
+func TestServiceStartPlaySessionDuringStart(t *testing.T) {
+	for range 50 {
+		var order []string
+		svc, _, _ := newTestService(t, newFakeSession(&order))
+		svc.logMu.Lock()
+		svc.ready = true // so a start emits a snapshot, which reads the source
+		svc.logMu.Unlock()
+		running := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for i := 0; ; i++ {
+				if i == 1 {
+					close(running)
+				}
+				if svc.StartPlaySession() == nil && i > 0 {
+					return
+				}
+			}
+		}()
+		<-running
+		if err := svc.Start(); err != nil {
+			t.Fatal(err)
+		}
+		<-done
+		svc.Stop()
 	}
 }

@@ -1,7 +1,7 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { formatClock, formatElapsedMs, formatInt, formatUptime } from "./format";
+import { formatClock, formatDateTime, formatElapsedMs, formatInt, formatUptime } from "./format";
 
 describe("formatInt", () => {
   it("groups thousands", () => {
@@ -14,6 +14,17 @@ describe("formatInt", () => {
     expect(formatInt(1234.567)).toBe("1,235");
     expect(formatInt(1234.4)).toBe("1,234");
     expect(formatInt(1234.5)).toBe("1,235");
+  });
+});
+
+describe("formatDateTime", () => {
+  it("shows zero-padded local date and time", () => {
+    expect(formatDateTime("2026-03-05T06:07:08")).toBe("2026-03-05 06:07");
+    expect(formatDateTime("2026-01-10T02:30:00Z")).toBe("2026-01-09 21:30");
+  });
+
+  it("falls back on invalid input", () => {
+    expect(formatDateTime("garbage")).toBe("—");
   });
 });
 

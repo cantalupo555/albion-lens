@@ -402,6 +402,9 @@ func TestServiceIsOnlineWithoutCapture(t *testing.T) {
 	if s.IsOnline() {
 		t.Error("service should not be online without capture")
 	}
+	if got := s.LastTraffic(); !got.IsZero() {
+		t.Errorf("LastTraffic without capture = %v, want zero", got)
+	}
 }
 
 // TestServiceSessionMetricsWithoutHandler tests session metrics without handler
@@ -853,6 +856,7 @@ func TestServiceAccessorsConcurrentWithStart(t *testing.T) {
 				_ = s.Handler()
 				_ = s.ParserStats()
 				_ = s.IsOnline()
+				_ = s.LastTraffic()
 				_ = s.CurrentServer()
 				_ = s.CurrentZone()
 				_ = s.TotalFame()
@@ -1218,4 +1222,15 @@ func waitForMutexBlock(t *testing.T, fnName string) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("goroutine blocked on mutex in %s not observed", fnName)
+}
+
+func TestServiceLastTrafficComesFromCapture(t *testing.T) {
+	s := New()
+	s.captureStarter = func() error { return errors.New("boom") }
+	_ = s.Start() // creates the capture, then fails
+	want := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	s.SetLastTrafficForTest(want)
+	if got := s.LastTraffic(); !got.Equal(want) {
+		t.Errorf("LastTraffic = %v, want %v", got, want)
+	}
 }

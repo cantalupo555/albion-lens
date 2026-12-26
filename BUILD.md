@@ -119,7 +119,7 @@ Run the one-time `access_bpf` setup shipped in `packaging/macos/` (or grant it m
 
 ## GUI (desktop)
 
-The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node >=22.12.0 with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
+The GUI lives in `cmd/gui` (Wails v3 + SolidJS frontend). Build it the same way CI does — frontend first, then the tagged Go build (the two `pnpm` lines below are shared by every platform; repeat them in the Windows/macOS sequences). Linux example — Linux needs the GTK4/WebKitGTK 6.0 development packages (`libgtk-4-dev`, `libwebkitgtk-6.0-dev`), `libcap2-bin` (`setcap`/`getcap`), and Node 22.22.2+, 24.15+ or 26+ with pnpm for the frontend build. Capture is pure Go — no libpcap development package is needed:
 
 ```bash
 pnpm --dir cmd/gui/frontend install --frozen-lockfile
@@ -175,6 +175,8 @@ open dist-macos/AlbionLens.app
 ```
 
 `packaging/macos/package.sh <tui-binary> <gui-binary> <version> <output-zip>` builds the release zip: the TUI, the app bundle and the permission setup.
+
+`packaging/macos/installer.sh <tui-binary> <gui-binary> <version> <amd64|arm64> <output-pkg>` builds the installer with the same content.
 
 The Linux package is built with nfpm from `packaging/nfpm/albion-lens.yaml` and carries both programs. It expects them in `bin/albion-lens` and `bin/albion-lens-gui`, and its postinstall script grants `cap_net_raw+ep` on each. `albion-lens -gui` starts the `albion-lens-gui` in its own folder, so it also works from `bin/`.
 

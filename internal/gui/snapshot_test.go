@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
@@ -225,6 +226,9 @@ func TestBuildSnapshotNilGuards(t *testing.T) {
 			snap := BuildSnapshot(src)
 			if snap.RecentRuns == nil {
 				t.Error("RecentRuns = nil, want empty non-nil slice")
+			}
+			if snap.PlaySessions == nil {
+				t.Error("PlaySessions = nil, want empty non-nil slice")
 			}
 			if snap.Logs == nil {
 				t.Error("Logs = nil, want empty non-nil slice")
@@ -578,6 +582,10 @@ func literalSnapshot() Snapshot {
 			EnteredAt: entered, ExitedAt: entered.Add(10 * time.Minute),
 			Mode: "Solo", Status: "Done", Tier: 3, Level: -1,
 			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7,
+		}},
+		PlaySessions: []PlaySessionDTO{{
+			StartedAt: entered, EndedAt: entered.Add(2 * time.Hour), Active: true, Server: "Europe",
+			StatValuesDTO: StatValuesDTO{Fame: 8000, Silver: 900, Respec: 11, RespecSilver: 13, Kills: 4, Deaths: 1, Loot: 14},
 		}},
 		Logs: []LogDTO{{Level: "warning", Message: "could not load persisted state: corrupt", Timestamp: entered}},
 		DebugFilter: []DebugCodeDTO{
@@ -977,5 +985,36 @@ func TestEventWireFixture(t *testing.T) {
 		if !bytes.Equal(want, append(data, '\n')) {
 			t.Errorf("event wire fixture mismatch (%s)\ngot:\n%s\nwant:\n%s", name, data, want)
 		}
+	}
+}
+
+func TestToPlaySessionDTOs(t *testing.T) {
+	start := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	got := toPlaySessionDTOs([]session.PlaySessionInfo{
+		{
+			PlaySession: session.PlaySession{
+				StartedAt: start, EndedAt: start.Add(time.Hour),
+				StatValues: handlers.StatValues{Fame: 1, Silver: 2, Respec: 3, RespecSilver: 4, Kills: 5, Deaths: 6, Loot: 7},
+			},
+			Server: serverdetect.ServerLocationAsia,
+			Active: true,
+		},
+		{},
+	})
+	want := []PlaySessionDTO{
+		{
+			StartedAt: start, EndedAt: start.Add(time.Hour), Active: true, Server: "Asia",
+			StatValuesDTO: StatValuesDTO{Fame: 1, Silver: 2, Respec: 3, RespecSilver: 4, Kills: 5, Deaths: 6, Loot: 7},
+		},
+		{Server: "Unknown"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("DTOs = %+v, want %+v", got, want)
+	}
+}
+
+func TestToPlaySessionDTOsIsNeverNil(t *testing.T) {
+	if got := toPlaySessionDTOs(nil); got == nil || len(got) != 0 {
+		t.Errorf("DTOs of nil = %#v, want an empty non-nil slice", got)
 	}
 }

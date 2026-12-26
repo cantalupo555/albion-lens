@@ -12,7 +12,7 @@ tag, so default `go build ./...` is unaffected.
 
 ## Prerequisites
 
-- Go (see `go.mod`), Node >=22.12.0 + pnpm, `wails3` CLI in the go.mod version (from this repository, `go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"`)
+- Go (see `go.mod`), Node 22.22.2+, 24.15+ or 26+, pnpm, `wails3` CLI in the go.mod version (from this repository, `go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"`)
 - Linux build dependencies: the GTK4/WebKitGTK 6.0 development
   packages, e.g. on Ubuntu 24.04+ / Debian 13+ (the floor for this
   stack, per the nfpm manifest); `libcap2-bin` provides `setcap` for
@@ -56,8 +56,8 @@ apply this grant at install time (see the nfpm postinstall script under
 upgrade. Release builds publish the GUI alongside the TUI from one tag:
 Linux `.deb`/`.rpm`/`.pkg.tar.zst` that carry both programs (`packaging/nfpm/`), a Windows zip
 with both, each with a `requireAdministrator` manifest (see `packaging/windows/` in the
-repository root), and a macOS zip with the TUI, the unsigned `AlbionLens.app` and the
-one-time `install-access-bpf.sh` setup — log out/in or reboot afterwards
+repository root), and a macOS `.pkg` and zip with the TUI, the unsigned `AlbionLens.app` and the
+one-time `install-access-bpf.sh` setup, which the `.pkg` runs by itself — log out/in or reboot afterwards
 if capture still fails (see `packaging/macos/`).
 
 ## Flags
