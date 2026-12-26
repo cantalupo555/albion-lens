@@ -26,7 +26,9 @@ Each link downloads the latest version directly. Every file has the desktop app 
 
 **On Windows, also install [Npcap](https://npcap.com/#download)**, with the option "Install Npcap in WinPcap API-compatible Mode" checked. Albion Lens cannot read the game traffic without it.
 
-Then follow the steps for your system under [Installation](#installation). The Linux terminal version also comes as a single program without a package: [x64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64) or [ARM64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64), with its setup under [Linux](#linux). Older versions, checksums and release notes are on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
+After downloading, follow the [installation steps](#installation) for your system.
+
+Looking for an older version? See all [releases](https://github.com/cantalupo555/albion-lens/releases).
 
 
 ## Features
@@ -95,13 +97,17 @@ Good to know:
 - `apt` may end with `Notice: Download is performed unsandboxed as root ... Permission denied`. The installation still worked: `apt`'s restricted user just cannot read your home folder.
 - If the installation prints a `setcap` warning, allow capture by hand: `sudo setcap cap_net_raw+ep /usr/bin/albion-lens`, and the same for `/usr/bin/albion-lens-gui`.
 
-**Without a package:** the single terminal program needs `setcap`, from `libcap2-bin` on Debian/Ubuntu or `libcap` on Fedora and Arch. Repeat both commands after each new download:
+**Other distributions**
+
+The terminal version also comes as a single program that needs no installation: [Intel/AMD](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64) or [ARM64](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64). Allow it to capture, then run it:
 
 ```bash
 chmod +x albion-lens_linux_amd64
 sudo setcap cap_net_raw+ep albion-lens_linux_amd64
 ./albion-lens_linux_amd64
 ```
+
+Repeat the first two commands after each new download. If `setcap` is missing, install `libcap2-bin` (Debian/Ubuntu) or `libcap` (most others).
 
 
 ## Usage
