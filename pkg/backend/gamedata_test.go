@@ -35,13 +35,14 @@ func TestLoadItemDatabaseFindsFormattedList(t *testing.T) {
 	t.Chdir(work)
 	t.Setenv("HOME", t.TempDir())
 	writeGameData(t, filepath.Join(root, "a", "ao-bin-dumps", "items.json"), groupedItems)
-	writeGameData(t, filepath.Join(root, "ao-bin-dumps", "formatted", "items.json"), formattedItems)
+	writeGameData(t, filepath.Join(root, "ao-bin-dumps", "formatted", "items.json"),
+		`[{"Index": "7", "UniqueName": "T6_CAPE"}]`) // no other test loads this item: the database is global
 
 	if err := New().loadItemDatabase(handlers.NewAlbionHandler()); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := items.GetDatabase().GetItemName(1501), "T5 Artefact 2h Knuckles Hell"; got != want {
-		t.Errorf("item 1501 = %q, want %q", got, want)
+	if got, want := items.GetDatabase().GetItemName(7), "T6 Cape"; got != want {
+		t.Errorf("item 7 = %q, want %q", got, want)
 	}
 }
 
