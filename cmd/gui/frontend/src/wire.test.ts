@@ -161,6 +161,7 @@ describe("wire fixture", () => {
         data: {
           loot: {
             item_name: "Adept's Bag",
+            unique_name: "T4_BAG",
             quantity: 3,
             looted_by: "Tester",
             looted_from: "Mob",

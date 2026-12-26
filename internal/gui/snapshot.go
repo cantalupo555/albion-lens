@@ -188,6 +188,7 @@ type SilverDataDTO struct {
 // LootDataDTO carries the loot payload for one loot event.
 type LootDataDTO struct {
 	ItemName   string `json:"item_name"`
+	UniqueName string `json:"unique_name"` // for the icon; empty when unknown
 	Quantity   int32  `json:"quantity"`
 	LootedBy   string `json:"looted_by"`
 	LootedFrom string `json:"looted_from"`
@@ -373,7 +374,7 @@ func ConvertEvent(ev backend.GameEvent) EventDTO {
 		if d == nil {
 			return dto
 		}
-		data.Loot = &LootDataDTO{ItemName: d.ItemName, Quantity: d.Quantity, LootedBy: d.LootedBy, LootedFrom: d.LootedFrom}
+		data.Loot = &LootDataDTO{ItemName: d.ItemName, UniqueName: d.UniqueName, Quantity: d.Quantity, LootedBy: d.LootedBy, LootedFrom: d.LootedFrom}
 		if dto.Message == "" {
 			dto.Message = fmt.Sprintf("🎒 %s x%d looted by %s from %s", d.ItemName, d.Quantity, d.LootedBy, d.LootedFrom)
 		}

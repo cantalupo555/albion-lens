@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/internal/gametest"
@@ -56,6 +57,35 @@ func TestOurZoneNamesWinInTheGameToo(t *testing.T) {
 		if got := ClusterName(index); got != want {
 			t.Errorf("ClusterName(%q) = %q, want %q", index, got, want)
 		}
+	}
+}
+
+func TestLootTellsTheUniqueName(t *testing.T) {
+	h := NewAlbionHandler()
+	var loot []LootEventData
+	h.SetEventCallback(func(_, _ string, data interface{}) {
+		if event, ok := data.(*LootEventData); ok {
+			loot = append(loot, *event)
+		}
+	})
+	grab := func(item int32) {
+		h.OnEvent(0, photon.MapParams{
+			1: "Mob", 2: "Tester", 3: false, 4: item, 5: int32(1),
+			events.ParamEventCode: int16(events.EventOtherGrabbedLoot),
+		})
+	}
+	h.itemDB.Store(nil)
+	grab(3) // before the game is read
+	loadGame(t, h)
+	grab(3)
+	grab(9999)
+	want := []LootEventData{
+		{ItemName: "Item#3", Quantity: 1, LootedBy: "Tester", LootedFrom: "Mob"},
+		{ItemName: "T4.1 Adept's Bag", UniqueName: "T4_BAG@1", Quantity: 1, LootedBy: "Tester", LootedFrom: "Mob"},
+		{ItemName: "Item#9999", Quantity: 1, LootedBy: "Tester", LootedFrom: "Mob"},
+	}
+	if !slices.Equal(loot, want) {
+		t.Errorf("got  %+v\nwant %+v", loot, want)
 	}
 }
 

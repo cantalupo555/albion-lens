@@ -118,6 +118,7 @@ export interface SilverDataDTO {
 
 export interface LootDataDTO {
   item_name: string;
+  unique_name: string; // for the icon, at /icons/<unique_name>.png; empty when unknown
   quantity: number;
   looted_by: string;
   looted_from: string;
