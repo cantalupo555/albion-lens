@@ -36,6 +36,7 @@ check "rpm conflicts" "albion-lens-gui" "$(rpm -qp --conflicts "$rpm")"
 info=$(tar --zstd -xOf "$arch" .PKGINFO)
 field() { sed -n "s/^$1 = //p" <<<"$info"; }
 check "arch depends" "libcap gtk4 webkitgtk-6.0 desktop-file-utils" "$(field depend)"
+check "arch optional" "" "$(field optdepend)"
 check "arch replaces" "albion-lens-gui" "$(field replaces)"
 check "arch conflicts" "albion-lens-gui" "$(field conflict)"
 

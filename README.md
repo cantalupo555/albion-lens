@@ -22,6 +22,7 @@ Each link downloads the latest version directly. Every file in this table has th
 | **Ubuntu / Debian** (ARM64) | [Download .deb](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.deb) |
 | **Fedora / RHEL** (Intel/AMD) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.rpm) |
 | **Fedora / RHEL** (ARM64) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.rpm) |
+| **Arch / CachyOS** (Intel/AMD) | [Download .pkg.tar.zst](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.pkg.tar.zst) |
 
 **On Windows, also install [Npcap](https://npcap.com/#download)**, with the option "Install Npcap in WinPcap API-compatible Mode" checked. Albion Lens cannot read the game traffic without it.
 
@@ -83,6 +84,12 @@ sudo apt install ./albion-lens_linux_amd64.deb   # or ./albion-lens_linux_arm64.
 sudo dnf install ./albion-lens_linux_amd64.rpm   # or ./albion-lens_linux_arm64.rpm
 ```
 
+**Arch / CachyOS** and others based on Arch, such as EndeavourOS and Manjaro
+
+```bash
+sudo pacman -U ./albion-lens_linux_amd64.pkg.tar.zst
+```
+
 Good to know:
 
 - The desktop app needs Ubuntu 24.04+, Debian 13+ or another system with GTK 4 and WebKitGTK 6.0. On older releases and on servers the `.deb` and `.rpm` still install, and only the terminal version works. To skip those libraries on purpose, pass `--no-install-recommends` to `apt` or `--setopt=install_weak_deps=False` to `dnf`.
@@ -105,7 +112,7 @@ Repeat the first two commands after each new download. If `setcap` is missing, i
 
 ## Usage
 
-On Linux the command is `albion-lens`. On macOS and Windows, run it from the extracted folder as `./albion-lens` or `.\albion-lens.exe`.
+On Linux the command is `albion-lens`, or `./albion-lens_linux_amd64` for the single program without a package. On macOS and Windows, run it from the extracted folder as `./albion-lens` or `.\albion-lens.exe`.
 
 ```bash
 # Run (capture on all interfaces)

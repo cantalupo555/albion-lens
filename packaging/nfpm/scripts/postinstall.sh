@@ -17,7 +17,7 @@ for bin in /usr/bin/albion-lens /usr/bin/albion-lens-gui; do
       echo "Warning: failed to grant cap_net_raw+ep on $bin; capture will require sudo (fix: sudo setcap cap_net_raw+ep $bin)." >&2
     fi
   else
-    echo "Warning: setcap not found; capture will require sudo (fix: install libcap2-bin (Debian/Ubuntu) or libcap (Fedora/RHEL), then sudo setcap cap_net_raw+ep $bin)." >&2
+    echo "Warning: setcap not found; capture will require sudo (fix: install libcap2-bin (Debian/Ubuntu) or libcap (Fedora/RHEL/Arch), then sudo setcap cap_net_raw+ep $bin)." >&2
   fi
 done
 

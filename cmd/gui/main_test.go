@@ -345,11 +345,12 @@ func TestLocalBuildUsesSharedPackage(t *testing.T) {
 func TestLinuxPackageDependencyNames(t *testing.T) {
 	nfpm := strings.Join(readTrimmedLines(t, "../../packaging/nfpm/albion-lens.yaml"), "\n")
 	common, overrides, _ := strings.Cut(nfpm, "\noverrides:\n")
-	rpm, arch, _ := strings.Cut(overrides, "\narchlinux:\n")
+	deb, rest, _ := strings.Cut(overrides, "\nrpm:\n")
+	rpm, arch, _ := strings.Cut(rest, "\narchlinux:\n")
 	for format, c := range map[string]struct{ section, want string }{
 		"deb capture": {common, "\ndepends:\n- libcap2-bin\n"},
 		"rpm capture": {rpm, "\ndepends:\n- libcap\n"},
-		"deb":         {common, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
+		"deb":         {deb, "\nrecommends:\n- libgtk-4-1\n- libwebkitgtk-6.0-4\n- desktop-file-utils"},
 		"rpm":         {rpm, "\nrecommends:\n- gtk4\n- webkitgtk6.0\n- desktop-file-utils"},
 		"archlinux":   {arch, "\ndepends:\n- libcap\n- gtk4\n- webkitgtk-6.0\n- desktop-file-utils\nscripts:"},
 	} {

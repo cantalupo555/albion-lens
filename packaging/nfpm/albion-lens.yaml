@@ -44,11 +44,12 @@ depends:
 # terminal UI still installs and runs where they are unavailable or declined.
 # WebKitGTK 6.0 is libwebkitgtk-6.0-4 on every supported Debian and Ubuntu, 24.04
 # included, and webkitgtk6.0 on Fedora. Only 4.1 and older are "webkit2gtk".
-recommends:
-  - libgtk-4-1
-  - libwebkitgtk-6.0-4
-  - desktop-file-utils
 overrides:
+  deb:
+    recommends:
+      - libgtk-4-1
+      - libwebkitgtk-6.0-4
+      - desktop-file-utils
   rpm:
     replaces:
       - albion-lens-gui
@@ -65,7 +66,7 @@ overrides:
       - albion-lens-gui
     conflicts:
       - albion-lens-gui
-    # Arch packages have no "recommends".
+    # Arch only has optional packages, which pacman lists but does not install.
     depends:
       - libcap
       - gtk4
@@ -73,3 +74,7 @@ overrides:
       - desktop-file-utils
 scripts:
   postinstall: ./packaging/nfpm/scripts/postinstall.sh
+# deb and rpm also run postinstall on an upgrade; pacman has its own step for it.
+archlinux:
+  scripts:
+    postupgrade: ./packaging/nfpm/scripts/postinstall.sh
