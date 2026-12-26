@@ -88,6 +88,9 @@ func TestChooseGameFolder(t *testing.T) {
 	if err := first.ChooseGameFolder(game); err != nil || first.GameData().Folder != game {
 		t.Errorf("got %v, %+v", err, first.GameData())
 	}
+	if err := first.ChooseGameFolder(t.TempDir()); err == nil || first.GameData() != (GameDataStatus{Folder: game, Items: 11}) {
+		t.Errorf("a refused folder replaced the data in use: %v, %+v", err, first.GameData())
+	}
 
 	next := New(WithInstalledGame())
 	if warning := startQuiet(t, next); warning != "" || next.GameData().Folder != game {

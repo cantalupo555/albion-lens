@@ -518,3 +518,20 @@ func TestMainUsesTheTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestWithoutCancelError(t *testing.T) {
+	failed := errors.New("no dialog")
+	for _, tc := range []struct {
+		folder       string
+		err, wantErr error
+	}{
+		{"/games", nil, nil},
+		{"", nil, nil},
+		{"", errors.New("cancelled by user"), nil},
+		{"", failed, failed},
+	} {
+		if folder, err := withoutCancelError(tc.folder, tc.err); folder != tc.folder || err != tc.wantErr {
+			t.Errorf("%q, %v: got %q, %v", tc.folder, tc.err, folder, err)
+		}
+	}
+}

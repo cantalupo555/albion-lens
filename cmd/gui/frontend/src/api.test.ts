@@ -109,6 +109,11 @@ describe("api runtime wrappers", () => {
     ]);
   });
 
+  it("chooseGameFolder propagates ByName rejection", async () => {
+    h.nextError = new Error("boom");
+    await expect(chooseGameFolder()).rejects.toThrow("boom");
+  });
+
   it("startPlaySession propagates ByName rejection", async () => {
     h.nextError = new Error("boom");
     await expect(startPlaySession()).rejects.toThrow("boom");

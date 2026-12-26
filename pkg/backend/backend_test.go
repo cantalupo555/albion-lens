@@ -103,12 +103,12 @@ func TestWithDiscovery(t *testing.T) {
 	}
 }
 
-// TestWithGameFolder tests item database path option
+// TestWithGameFolder tests the option with the folder of the game
 func TestWithGameFolder(t *testing.T) {
-	s := New(WithGameFolder("/path/to/items"))
+	s := New(WithGameFolder("/path/to/game"))
 
-	if s.gameFolder != "/path/to/items" {
-		t.Errorf("expected '/path/to/items', got '%s'", s.gameFolder)
+	if s.gameFolder != "/path/to/game" {
+		t.Errorf("expected '/path/to/game', got '%s'", s.gameFolder)
 	}
 }
 

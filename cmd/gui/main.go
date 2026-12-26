@@ -141,15 +141,20 @@ func quitWhenRunning(app *application.App) func() {
 // pickGameFolder asks for the game's folder. It returns nothing when the user
 // gives up.
 func pickGameFolder(app *application.App) (string, error) {
-	folder, err := app.Dialog.OpenFile().
+	return withoutCancelError(app.Dialog.OpenFile().
 		SetTitle("Choose the Albion Online folder").
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		ShowHiddenFiles(true). // Steam is in one on Linux
 		TreatsFilePackagesAsDirectories(true).
-		PromptForSingleSelection()
+		PromptForSingleSelection())
+}
+
+// withoutCancelError hides that Wails reports a closed dialog as an error on
+// Windows.
+func withoutCancelError(folder string, err error) (string, error) {
 	if err != nil && strings.Contains(err.Error(), "cancelled by user") {
-		return "", nil // how Wails reports it on Windows
+		return "", nil
 	}
 	return folder, err
 }

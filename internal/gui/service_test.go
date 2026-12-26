@@ -2289,14 +2289,15 @@ func TestChooseGameFolder(t *testing.T) {
 			var order []string
 			sess := newFakeSession(&order)
 			sess.folderErr = tc.folderErr
+			asked := 0
 			emitter := &fakeEmitter{}
 			svc := NewService(ServiceOptions{
 				NewSession: func(func(string, string)) SessionHandle { return sess },
 				Emitter:    emitter,
-				PickFolder: func() (string, error) { return tc.picked, tc.pickErr },
+				PickFolder: func() (string, error) { asked++; return tc.picked, tc.pickErr },
 			})
-			if err := svc.ChooseGameFolder(); err == nil {
-				t.Error("no error before Start")
+			if err := svc.ChooseGameFolder(); err == nil || asked != 0 {
+				t.Errorf("before Start: error = %v, asked %d times", err, asked)
 			}
 			if err := svc.Start(); err != nil {
 				t.Fatal(err)
@@ -2311,9 +2312,25 @@ func TestChooseGameFolder(t *testing.T) {
 			if sess.folder != tc.wantFolder {
 				t.Errorf("folder = %q, want %q", sess.folder, tc.wantFolder)
 			}
-			if sent := emitter.count(EventNameSnapshot) > before; sent != (tc.wantFolder != "") {
-				t.Errorf("snapshot sent = %v", sent)
+			sent := emitter.byName(EventNameSnapshot)[before:]
+			if (len(sent) > 0) != (tc.wantFolder != "") {
+				t.Fatalf("%d snapshots sent", len(sent))
+			}
+			if len(sent) > 0 && sent[len(sent)-1].data.(Snapshot).GameData.Folder != tc.wantFolder {
+				t.Errorf("sent %+v", sent[len(sent)-1].data)
 			}
 		})
+	}
+}
+
+func TestChooseGameFolderWithoutADialog(t *testing.T) {
+	var order []string
+	svc, _, _ := newTestService(t, newFakeSession(&order))
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if err := svc.ChooseGameFolder(); err == nil {
+		t.Error("no error")
 	}
 }

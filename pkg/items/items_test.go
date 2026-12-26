@@ -285,3 +285,35 @@ func TestLoadGameReplacesTheItems(t *testing.T) {
 		t.Errorf("loaded = %v, count = %d; want true, 4", db.IsLoaded(), db.ItemCount())
 	}
 }
+
+func TestGetItemNameUsesTheEnglishName(t *testing.T) {
+	resetDatabase()
+	db := GetDatabase()
+	db.LoadGame([]gamedata.Item{{Index: 3, UniqueName: "T4_BAG@1", Name: "Adept's Bag"}})
+	for _, id := range []any{int(3), int32(3), int64(3)} {
+		if got := db.GetItemName(id); got != "T4.1 Adept's Bag" {
+			t.Errorf("%T: %q", id, got)
+		}
+	}
+}
+
+// The game can be chosen while loot arrives; the race detector checks the rest.
+func TestLoadGameWhileReading(t *testing.T) {
+	resetDatabase()
+	db := GetDatabase()
+	list := []gamedata.Item{{Index: 3, UniqueName: "T4_BAG", Name: "Adept's Bag"}}
+	db.LoadGame(list)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 200 {
+			db.LoadGame(list)
+		}
+	})
+	for range 200 {
+		if got := db.GetItemName(3); got != "T4 Adept's Bag" {
+			t.Errorf("got %q", got)
+			break
+		}
+	}
+	wg.Wait()
+}

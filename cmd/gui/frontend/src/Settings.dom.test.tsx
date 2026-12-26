@@ -47,6 +47,14 @@ it("opens one folder dialog at a time", async () => {
   clickChoose();
   clickChoose();
   expect(h.chooseGameFolder).toHaveBeenCalledTimes(1);
+  flush();
+  expect(document.querySelector('button[aria-busy="true"][aria-disabled="true"]')).not.toBeNull();
+  // The dialog is still open after a visit to another view.
+  dispose?.();
+  document.body.replaceChildren();
+  open();
+  clickChoose();
+  expect(h.chooseGameFolder).toHaveBeenCalledTimes(1);
   close();
   await vi.waitFor(() => {
     clickChoose();
@@ -61,6 +69,10 @@ it("shows why a folder was refused", async () => {
   await vi.waitFor(() =>
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("not found in /tmp"),
   );
+  expect(document.querySelector("button[aria-busy]")).toBeNull();
+  h.chooseGameFolder.mockResolvedValue();
+  clickChoose();
+  await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).toBeNull());
 });
 
 it("still shows the error after leaving the view during the dialog", async () => {
