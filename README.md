@@ -24,8 +24,6 @@ Each link downloads the latest version directly. Every file in this table has th
 | **Fedora / RHEL / openSUSE** (ARM64) | [Download .rpm](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_arm64.rpm) |
 | **Arch / CachyOS** (Intel/AMD) | [Download .pkg.tar.zst](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_linux_amd64.pkg.tar.zst) |
 
-**On Windows, also install [Npcap](https://npcap.com/#download)**. Albion Lens cannot read the game traffic without it.
-
 After downloading, follow the [installation steps](#installation) for your system.
 
 Looking for an older version? See all [releases](https://github.com/cantalupo555/albion-lens/releases).
@@ -50,13 +48,14 @@ Get the file for your system from the [Download](#download) table, then follow i
 
 ### Windows
 
-1. Install [Npcap](https://npcap.com/#download); its default options are fine. It is required: Albion Lens captures the game traffic through it
-2. Open `albion-lens_windows_amd64_setup.exe` and follow the steps. The installer is unsigned, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**
-3. Open **Albion Lens** from the Start menu, or **Albion Lens (terminal)** for the terminal version. Windows asks for administrator permission each time
+1. Open `albion-lens_windows_amd64_setup.exe` and follow the steps. The installer is unsigned, so Windows may show "Windows protected your PC": choose **More info**, then **Run anyway**
+2. Open **Albion Lens** from the Start menu, or **Albion Lens (terminal)** for the terminal version. Windows asks for administrator permission each time
 
 To update, run the newer installer. To remove it, use **Settings > Apps**.
 
 If you prefer not to install, get the [.zip](https://github.com/cantalupo555/albion-lens/releases/latest/download/albion-lens_windows_amd64.zip) instead. Extract it, keep both files in the same folder, and open `albion-lens-gui.exe` or `albion-lens.exe`.
+
+If nothing appears while you play, for example with a VPN, install [Npcap](https://npcap.com/#download) and open Albion Lens again. It uses Npcap when it is there.
 
 ### macOS
 

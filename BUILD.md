@@ -4,7 +4,7 @@ This document describes how to build **albion-lens** from source on Linux, Windo
 
 These instructions mirror the official release pipeline in [`.github/workflows/release.yml`](.github/workflows/release.yml), so a local build reproduces the binaries published on the [Releases](https://github.com/cantalupo555/albion-lens/releases) page.
 
-Packet capture needs no [CGO](https://go.dev/blog/cgo) or libpcap on Linux/macOS: both use pure-Go backends (AF_PACKET on Linux, BSD BPF on macOS). **Windows** still requires CGO with libpcap (Npcap), so the build steps vary per OS. The Linux GUI build additionally needs CGO for the GTK/WebKit stack.
+Packet capture needs no [CGO](https://go.dev/blog/cgo) or libpcap on Linux/macOS: both use pure-Go backends (AF_PACKET on Linux, BSD BPF on macOS). **Windows** uses raw sockets, or libpcap when Npcap is installed. The Windows build below uses CGO and the WinPcap SDK, so the build steps vary per OS. The Linux GUI build additionally needs CGO for the GTK/WebKit stack.
 
 
 ## Prerequisites (all platforms)
@@ -58,7 +58,7 @@ sudo setcap cap_net_raw+ep ./bin/albion-lens
 
 ## Windows
 
-Only **amd64** is built, since the WinPcap SDK has no ARM64 libraries. Windows on ARM can run these programs through emulation, and Npcap supports that, but nobody has tested Albion Lens there.
+Only **amd64** is built, since the WinPcap SDK has no ARM64 libraries. Windows on ARM can run these programs through emulation, but nobody has tested Albion Lens there.
 
 ### 1. Install the WinPcap SDK (WpdPack)
 
@@ -83,9 +83,9 @@ CGO_ENABLED=1 \
   go build -o bin/albion-lens.exe ./cmd/tui
 ```
 
-### 3. Runtime requirement
+### 3. Capture at runtime
 
-Capturing packets at runtime requires [Npcap](https://npcap.com/). Its WinPcap-compatible mode is optional. The SDK above is only needed for building; Npcap is the runtime driver.
+Nothing else has to be installed. Without [Npcap](https://npcap.com/), the programs capture with a raw socket for each network interface, which needs administrator rights. When Npcap is installed, they use it instead, in any of its modes. `-list` shows which one is in use: the devices of Npcap start with `\Device\NPF_`, the others have names such as `Ethernet`. `-device Ethernet` uses a raw socket even with Npcap installed.
 
 
 ## macOS
@@ -188,12 +188,12 @@ The Linux package is built with nfpm from `packaging/nfpm/albion-lens.yaml` and 
 | `pcap.h: No such file or directory` | Windows-only: `CGO_CFLAGS` does not point to the extracted WpdPack `Include` folder. (Linux/macOS capture no longer uses libpcap.) |
 | Linker errors referencing `wpcap` / `Packet` | `CGO_LDFLAGS` does not point to `C:/WpdPack/Lib/x64`, or you are building for an unsupported architecture (only amd64 is supported on Windows). |
 | `You don't have permission to capture` / raw-socket error | Grant capture permission for your platform. Linux: packaged installs carry `cap_net_raw+ep` from their postinstall (verify with `getcap <binary>`; a postinstall warning means it was not granted) — manual builds need the one-time `sudo setcap cap_net_raw+ep <binary>` above. macOS: run `install-access-bpf.sh` once, then log out/in or reboot if capture still fails. Windows: the packaged executables elevate via their UAC manifest (a manual GUI build also elevates automatically through its generated manifest resource); manual TUI builds need "Run as administrator". On Linux/macOS, running under `sudo` also works as a fallback. |
-| Build works but no traffic is captured on Windows | Npcap is missing, or its driver is not running. Install or reinstall [Npcap](https://npcap.com/#download); any of its modes works. |
+| Build works but no traffic is captured on Windows | A VPN or another network driver may hide the traffic from raw sockets. Install [Npcap](https://npcap.com/#download), which is then used instead; any of its modes works. |
 
 
 ## Reference
 
 - Release pipeline: [`.github/workflows/release.yml`](.github/workflows/release.yml)
 - WinPcap Developer's Pack: [winpcap.org/devel](https://www.winpcap.org/devel.htm)
-- Npcap (runtime, Windows): [npcap.com](https://npcap.com/)
+- Npcap (optional at runtime, Windows): [npcap.com](https://npcap.com/)
 - Go CGO: [go.dev/blog/cgo](https://go.dev/blog/cgo)

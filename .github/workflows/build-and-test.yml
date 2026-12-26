@@ -369,8 +369,7 @@ jobs:
           cp "$RUNNER_TEMP/npcap-extract/Packet_x64.dll" "$RUNNER_TEMP/npcap-dlls/Packet.dll"
           echo "$RUNNER_TEMP\\npcap-dlls" >> "$GITHUB_PATH"
 
-      # Without the Npcap driver -list may fail, so compare what the GUI says
-      # when it is started directly and through the TUI.
+      # Compares what the GUI says when it is started directly and through the TUI.
       - name: Package both programs and open the GUI from the TUI
         shell: bash
         run: |
@@ -429,7 +428,7 @@ jobs:
 
       - name: Go through the installer pages
         shell: pwsh
-        run: ./packaging/windows/installer-pages.test.ps1 "$env:RUNNER_TEMP\setup\new\setup.exe" "$env:RUNNER_TEMP\npcap-dlls" "$env:RUNNER_TEMP\pages"
+        run: ./packaging/windows/installer-pages.test.ps1 "$env:RUNNER_TEMP\setup\new\setup.exe" "$env:RUNNER_TEMP\pages"
 
       - name: Keep the pictures of the installer
         if: ${{ !cancelled() }}

@@ -17,7 +17,7 @@ DefaultDirName={autopf}\Albion Lens
 DisableProgramGroupPage=yes
 ; Both programs need administrator rights to capture, so all users share them.
 PrivilegesRequired=admin
-; Includes Windows on ARM: it emulates amd64 programs, and Npcap serves them.
+; Includes Windows on ARM: it emulates amd64 programs.
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -39,10 +39,6 @@ en.AddToPath=Allow running "albion-lens" from any terminal
 ptbr.AddToPath=Permitir usar o comando "albion-lens" em qualquer terminal
 en.TerminalShortcut=Albion Lens (terminal)
 ptbr.TerminalShortcut=Albion Lens (terminal)
-en.GetNpcap=Open the Npcap download page
-ptbr.GetNpcap=Abrir a página de download do Npcap
-en.NpcapMissing=Albion Lens is installed, but it still needs Npcap to read the game traffic.%n%nDownload and install Npcap, then open Albion Lens. The default options of Npcap are fine.
-ptbr.NpcapMissing=O Albion Lens foi instalado, mas ainda precisa do Npcap para ler os dados do jogo.%n%nBaixe e instale o Npcap e depois abra o Albion Lens. As opções padrão do Npcap já servem.
 en.PathFailed=Windows did not allow reading or changing the PATH variable, so the "albion-lens" command was not added to the terminal or removed from it. Everything else was completed.
 ptbr.PathFailed=O Windows não permitiu ler ou alterar a variável PATH, então o comando "albion-lens" não foi adicionado ao terminal nem removido dele. O restante foi concluído.
 
@@ -67,36 +63,13 @@ Name: "{autoprograms}\{cm:TerminalShortcut}"; Filename: "{app}\albion-lens.exe";
 Name: "{autodesktop}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; WorkingDir: "%USERPROFILE%"; Tasks: desktopicon
 
 [Run]
-; The free Npcap may not be bundled or installed silently.
-Filename: "https://npcap.com/#download"; Description: "{cm:GetNpcap}"; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: NpcapMissing
 ; runasoriginaluser opens the shortcut as the person at the screen, so it starts
 ; in their folder even when another account gave the administrator rights.
-Filename: "{autoprograms}\Albion Lens.lnk"; Description: "{cm:LaunchProgram,Albion Lens}"; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser; Check: not NpcapMissing
+Filename: "{autoprograms}\Albion Lens.lnk"; Description: "{cm:LaunchProgram,Albion Lens}"; Flags: shellexec postinstall skipifsilent nowait runasoriginaluser
 
 [Code]
 const
   EnvironmentKey = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
-
-function NpcapMissing: Boolean;
-begin
-  { gopacket loads the first one, which every Npcap installation has. The
-    second one comes from the WinPcap-compatible mode or from WinPcap. }
-  Result := not FileExists(ExpandConstant('{sys}\Npcap\wpcap.dll')) and
-    not FileExists(ExpandConstant('{sys}\wpcap.dll'));
-end;
-
-procedure CurPageChanged(CurPageID: Integer);
-var
-  OldHeight: Integer;
-begin
-  if (CurPageID <> wpFinished) or not NpcapMissing then
-    exit;
-  OldHeight := WizardForm.FinishedLabel.Height;
-  WizardForm.FinishedLabel.Caption := CustomMessage('NpcapMissing');
-  WizardForm.FinishedLabel.AdjustHeight;
-  { The text is longer than the default one, so the options below move down. }
-  WizardForm.RunList.Top := WizardForm.RunList.Top + WizardForm.FinishedLabel.Height - OldHeight;
-end;
 
 { Returns where Dir starts in the list of folders, or 0. }
 function FindInPath(Dir, Paths: String): Integer;
@@ -155,10 +128,6 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
     exit;
-  if NpcapMissing then
-    Log('Npcap: missing')
-  else
-    Log('Npcap: found');
   if WizardIsTaskSelected('addtopath') then
     AddToPath(ExpandConstant('{app}'))
   else

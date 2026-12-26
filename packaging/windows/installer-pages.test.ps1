@@ -1,10 +1,8 @@
-﻿# Goes through the pages of the Windows installer and checks the last one, with
-# and without Npcap. Run it as administrator on a disposable machine with a
+﻿# Goes through the pages of the Windows installer and checks the last one. Run it as administrator on a disposable machine with a
 # desktop. It saves a picture of each page and of both last pages.
-# Usage: installer-pages.test.ps1 <setup> <folder with wpcap.dll> <picture folder>
+# Usage: installer-pages.test.ps1 <setup> <picture folder>
 param(
   [Parameter(Mandatory)][string]$Setup,
-  [Parameter(Mandatory)][string]$NpcapDlls,
   [Parameter(Mandatory)][string]$Pictures
 )
 $ErrorActionPreference = 'Stop'
@@ -58,7 +56,6 @@ public static class Win {
 '@
 [void][Win]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Pictures | Out-Null
-$system = [Environment]::SystemDirectory
 $app = "$env:ProgramFiles\Albion Lens"
 
 function Assert($condition, $message) { if (-not $condition) { throw "FAIL: $message" } }
@@ -100,38 +97,11 @@ function Close-Setup {
   Get-Process | Where-Object { $_.Path -and ($_.Path -eq $Setup -or $_.Path -like '*\is-*.tmp\*.tmp') } | Stop-Process -Force
   Start-Sleep 1
 }
-# A message in the script, with one space between words.
-function Get-Message($language, $name) {
-  $line = Get-Content "$PSScriptRoot\installer.iss" -Encoding UTF8 | Where-Object { $_.StartsWith("$language.$name=") }
-  Assert $line "no message $name in $language"
-  ($line.Substring("$language.$name=".Length) -replace '%n', ' ' -replace '\s+', ' ').Trim()
-}
-function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
+function Assert-LastPage($name, $wizard, $language) {
   $labels = [Win]::Children($wizard, 'TNewStaticText')
-  $texts = $labels | ForEach-Object { [Win]::Text($_) }
-  $label = $labels | Where-Object { [Win]::Text($_) -match 'Npcap' } | Select-Object -First 1
-  Assert ([bool]$label -eq $wantNpcap) "${name}: want the Npcap text: $wantNpcap, got: $($texts -join ' | ')"
-  if ($wantNpcap) {
-    $text = [Win]::Text($label)
-    Assert (($text -replace '\s+', ' ').Trim() -ceq (Get-Message $language NpcapMissing)) "${name}: wrong Npcap text: $text"
-    # The comparison above follows the script, so a wrong message would pass it.
-    $phrases = @{
-      en = 'still needs Npcap', 'Download and install Npcap', 'default options of Npcap are fine'
-      ptbr = 'ainda precisa do Npcap', 'Baixe e instale o Npcap', 'opções padrão do Npcap já servem'
-    }[$language]
-    foreach ($phrase in $phrases) { Assert ($text -clike "*$phrase*") "${name}: the text does not say '$phrase': $text" }
-    # The modern style uses this font. A label too short cuts the last lines.
-    $rect = Get-Rect $label
-    $font = New-Object Drawing.Font 'Segoe UI', 9
-    $area = New-Object Drawing.Size ($rect.Right - $rect.Left), 10000
-    $needed = [Windows.Forms.TextRenderer]::MeasureText($text, $font, $area, 'WordBreak, NoPadding').Height
-    $height = $rect.Bottom - $rect.Top
-    "${name}: the text needs $needed pixels and has $height"
-    Assert ($height -ge $needed - $font.Height / 2) "${name}: the text is cut"
-  }
   $lists = @([Win]::Children($wizard, 'TNewCheckListBox'))
   Assert ($lists.Count -eq 1) "${name}: want one list of options, got $($lists.Count)"
-  $want = if ($wantNpcap) { @{ en = 'Open the Npcap download page'; ptbr = 'Abrir a página de download do Npcap' }[$language] } else { @{ en = 'Launch Albion Lens'; ptbr = 'Iniciar o Albion Lens' }[$language] }
+  $want = @{ en = 'Launch Albion Lens'; ptbr = 'Iniciar o Albion Lens' }[$language]
   $items = [Win]::Items($lists[0])
   Assert (($items -join '|') -ceq $want) "${name}: want the option '$want', got '$($items -join '|')'"
   Assert ([Win]::Checked($lists[0], 1)) "${name}: the option '$want' is not checked"
@@ -146,27 +116,13 @@ function Assert-LastPage($name, $wizard, $language, $wantNpcap) {
 }
 
 Assert (-not (Test-Path $app)) 'Albion Lens is already installed'
-Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'Npcap or WinPcap is already installed'
 $Setup = (Resolve-Path $Setup).Path
-$dllFolder = $false
 try {
   foreach ($language in 'en', 'ptbr') {
-    $wizard = Open-LastPage "without-npcap-$language" $language
-    Assert-LastPage "without Npcap, $language" $wizard $language $true
+    $wizard = Open-LastPage $language $language
+    Assert-LastPage "last page, $language" $wizard $language
     Close-Setup
   }
-  New-Item -ItemType Directory "$system\Npcap" | Out-Null
-  $dllFolder = $true
-  Copy-Item "$NpcapDlls\wpcap.dll" "$system\Npcap"
-  foreach ($language in 'en', 'ptbr') {
-    $wizard = Open-LastPage "with-npcap-$language" $language
-    Assert-LastPage "with Npcap, $language" $wizard $language $false
-    Close-Setup
-  }
-  # WinPcap puts its library here instead.
-  Move-Item "$system\Npcap\wpcap.dll" $system
-  $wizard = Open-LastPage 'with-winpcap-en' 'en'
-  Assert-LastPage 'with WinPcap' $wizard 'en' $false
 } catch {
   $screen = [Win]::Top('TWizardForm') | Select-Object -First 1
   if ($screen) { Save-Picture $screen 'failure' }
@@ -174,11 +130,6 @@ try {
 } finally {
   # A step that fails must not stop the next ones, nor hide the first error.
   try { Close-Setup } catch { "cleanup: $_" }
-  if ($dllFolder) {
-    foreach ($left in "$system\Npcap", "$system\wpcap.dll") {
-      try { if (Test-Path $left) { Remove-Item $left -Recurse -Force } } catch { "cleanup: $_" }
-    }
-  }
   try {
     if (Test-Path "$app\unins000.exe") { Start-Process "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait }
   } catch { "cleanup: $_" }
@@ -186,4 +137,3 @@ try {
   for ($i = 0; $i -lt 60 -and (Test-Path $app); $i++) { Start-Sleep -Milliseconds 500 }
 }
 Assert (-not (Test-Path $app)) "$app is still there after uninstalling"
-Assert (-not (Test-Path "$system\Npcap") -and -not (Test-Path "$system\wpcap.dll")) 'the test left its Npcap files behind'
