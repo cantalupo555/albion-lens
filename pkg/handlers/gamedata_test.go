@@ -3,6 +3,7 @@ package handlers
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/gametest"
 	"github.com/cantalupo555/albion-lens/pkg/events"
@@ -129,5 +130,26 @@ func TestLoadGameDataMobsAndItems(t *testing.T) {
 	}
 	if got := items.GetDatabase(); got.ItemCount() != 11 || got.GetItemName(3) != "T4.1 Adept's Bag" {
 		t.Errorf("the shared list has %d items, item 3 = %q", got.ItemCount(), got.GetItemName(3))
+	}
+}
+
+func TestChallengeOfTheMonth(t *testing.T) {
+	h := NewAlbionHandler()
+	december := time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)
+	if _, ok := h.Challenge(december); ok {
+		t.Error("goals without the game")
+	}
+	loadGame(t, h)
+	west := time.FixedZone("", -5*60*60) // still December there
+	for want, now := range map[gamedata.Challenge]time.Time{
+		{Month: 12, Daily: 1000, Total: 500000}: december,
+		{Month: 1, Daily: 1200, Total: 600000}:  december.Add(time.Minute).In(west),
+	} {
+		if got, ok := h.Challenge(now); !ok || got != want {
+			t.Errorf("at %v: %+v, want %+v", now, got, want)
+		}
+	}
+	if got, ok := h.Challenge(december.AddDate(0, -2, 0)); ok {
+		t.Errorf("a month the game does not have: %+v", got)
 	}
 }

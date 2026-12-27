@@ -77,6 +77,7 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{"5100", "Brecilien Weald", "6", "MIS", "OPENPVP_RED"},
 			{"NEW-EXP", "New Expedition", "", "", "EXPEDITION"},
 		},
+		Challenges: []Challenge{{1, 1200, 600000}, {12, 1000, 500000}},
 	}
 	if !reflect.DeepEqual(data, want) {
 		t.Errorf("got  %+v\nwant %+v", data, want)
@@ -142,7 +143,7 @@ func TestLoadTellsFoldersApart(t *testing.T) {
 	gametest.Write(t, second, map[string]string{"mobs": `<Mobs><Mob uniquename="CD" tier="1" /></Mobs>`})
 	moment := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	for _, folder := range []string{first, second} {
-		for _, name := range dataFiles {
+		for _, name := range append([]string{challengesFile}, dataFiles...) {
 			if err := os.Chtimes(filepath.Join(folder, name), moment, moment); err != nil {
 				t.Fatal(err)
 			}
@@ -200,6 +201,36 @@ func TestLoadLeavesTheGameUntouched(t *testing.T) {
 	}
 	if after := list(); !slices.Equal(before, after) {
 		t.Errorf("before %v\nafter  %v", before, after)
+	}
+}
+
+// The goals of the challenge are not worth losing the rest of the game for.
+func TestLoadWithoutChallenges(t *testing.T) {
+	gametest.Isolate(t)
+	folder := install(t, t.TempDir())
+	path := filepath.Join(folder, challengesFile)
+	write := func(content string) {
+		other := t.TempDir() // the rest of the game must stay as it was
+		gametest.Write(t, other, map[string]string{"personalseasons": content})
+		if err := os.Rename(filepath.Join(other, challengesFile), path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, change := range map[string]func(){
+		"missing":     func() { _ = os.Remove(path) },
+		"unreadable":  func() { _ = os.WriteFile(path, []byte("0123456789"), 0o644) },
+		"cut":         func() { write(`<personalseasons><personalseason activemonth="1">`) },
+		"other names": func() { write(`<personalseasons><rewardtrigger psp="5" /></personalseasons>`) },
+	} {
+		change()
+		data, err := Load(folder)
+		if err != nil || len(data.Items) == 0 || len(data.Challenges) != 0 {
+			t.Errorf("%s: %+v, %v", name, data, err)
+		}
+	}
+	write(gametest.Challenges) // as after an update of the game
+	if data, err := Load(folder); err != nil || len(data.Challenges) != 2 {
+		t.Errorf("the new file was not read: %+v, %v", data, err)
 	}
 }
 

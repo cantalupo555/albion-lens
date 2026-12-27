@@ -59,6 +59,19 @@ const (
   <cluster id="5100" file="5100_WRL_MI_GREEN_T6_UND_MIS.cluster.xml" displayname="Brecilien Weald" type="OPENPVP_RED" />
   <cluster id="NEW-EXP" file="NEW-EXP_EXP_FR_GREEN_T6_KPR.cluster.xml" displayname="New Expedition" type="EXPEDITION" />
 </clusters></world>`
+	Challenges = `<?xml version="1.0"?>
+<personalseasons>
+  <rewardresettime timestampref="0UTC" />
+  <personalseason uniquename="ADCSEASON_01" activemonth="1"><psptrackers>
+    <psptracker uniquename="PSPTRACKER_DAILY_01" type="daily"><rewardtrigger psp="1200" /></psptracker>
+    <psptracker uniquename="PSPTRACKER_MAIN_01" type="main"><rewardtrigger psp="600000" /></psptracker>
+    <psptracker uniquename="PSPTRACKER_SECONDARY_01" type="secondary"><rewardtrigger psp="150000" /><rewardtrigger psp="700000" /></psptracker>
+  </psptrackers></personalseason>
+  <personalseason uniquename="ADCSEASON_12" activemonth="12"><psptrackers>
+    <psptracker uniquename="PSPTRACKER_MAIN_01" type="main"><rewardtrigger psp="500000" /></psptracker>
+    <psptracker uniquename="PSPTRACKER_DAILY_01" type="daily"><rewardtrigger psp="1000" /></psptracker>
+  </psptrackers></personalseason>
+</personalseasons>`
 )
 
 // Write puts the game's files in folder, encrypted as the game does. Changes
@@ -66,7 +79,7 @@ const (
 func Write(t testing.TB, folder string, changes map[string]string) {
 	t.Helper()
 	for name, content := range map[string]string{
-		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World,
+		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges,
 	} {
 		if change, ok := changes[name]; ok {
 			content = change

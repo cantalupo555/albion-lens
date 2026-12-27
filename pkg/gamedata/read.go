@@ -22,6 +22,7 @@ var (
 	mobsFile         = "mobs.bin"
 	localizationFile = "localization.bin"
 	worldFile        = filepath.Join("cluster", "world.bin")
+	challengesFile   = "personalseasons.bin"
 	dataFiles        = []string{itemsFile, mobsFile, localizationFile, worldFile}
 )
 
@@ -284,4 +285,38 @@ func readZones(folder string) ([]Zone, error) {
 		err = fmt.Errorf("%s: no zones", worldFile)
 	}
 	return zones, err
+}
+
+// readChallenges leaves out what it cannot read: without goals the app still
+// shows the points.
+func readChallenges(folder string) []Challenge {
+	var challenges []Challenge
+	var tracker string
+	err := parseFile(folder, challengesFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(_ int, element xml.StartElement) {
+			switch element.Name.Local {
+			case "personalseason":
+				month, _ := strconv.Atoi(attribute(element, "activemonth"))
+				challenges = append(challenges, Challenge{Month: month})
+			case "psptracker":
+				tracker = attribute(element, "type")
+			case "rewardtrigger":
+				if len(challenges) == 0 {
+					return
+				}
+				current := &challenges[len(challenges)-1]
+				points, _ := strconv.ParseInt(attribute(element, "psp"), 10, 64)
+				switch tracker {
+				case "daily":
+					current.Daily = max(current.Daily, points)
+				case "main":
+					current.Total = max(current.Total, points)
+				}
+			}
+		})
+	})
+	if err != nil {
+		return nil
+	}
+	return challenges
 }
