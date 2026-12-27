@@ -1,14 +1,15 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { type CharacterDTO, getProgress, type ProgressDTO } from "../api";
+import { type CharacterDTO, getProgress, type PointKind, type ProgressDTO } from "../api";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
 import ProgressChart from "../components/ProgressChart";
-import { formatDateTime, formatInt } from "../format";
+import { formatAmount, formatDateTime, formatInt } from "../format";
 import {
   type Choice,
   FAME_TYPES,
   type FameType,
   formatDay,
+  GROUPS,
   gainSeen,
   gainToday,
   lastProfile,
@@ -105,7 +106,7 @@ function TypeCard(props: { label: string; value: string; today: number; note?: s
       <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
       <p class="mt-1 text-xl font-semibold tabular-nums">{props.value}</p>
       <Show when={props.today > 0}>
-        <p class="mt-1 text-xs text-gold-bright">{`+${formatInt(props.today)} today`}</p>
+        <p class="mt-1 text-xs text-gold-bright">{`+${formatAmount(props.today)} today`}</p>
       </Show>
       <Show when={props.note}>
         <p class="mt-1 text-xs text-mist">{props.note}</p>
@@ -175,6 +176,35 @@ function TypeCards(props: { character: CharacterDTO }) {
           </p>
         </Show>
       </Show>
+    </section>
+  );
+}
+
+function PointCards(props: { character: CharacterDTO }) {
+  const today = (kind: PointKind) => gainToday(props.character, kind, localDate(new Date()));
+  const might = () => props.character.points.might?.days ?? [];
+  const since = () => might()[0]?.date;
+  const favor = () => props.character.points.favor;
+  const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
+  return (
+    <section aria-labelledby="points" class="mt-6">
+      <h3 id="points" class="section-title">
+        Points
+      </h3>
+      <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
+        <TypeCard
+          label="Might"
+          value={amount(since() ? might().reduce((sum, d) => sum + d.gained, 0) : null)}
+          today={today("might")}
+          note={since() ? `Gained since ${formatDay(since() ?? "")}` : "Defeat a mob to see it."}
+        />
+        <TypeCard
+          label="Favor"
+          value={amount(favor()?.total)}
+          today={today("favor")}
+          note={favor()?.total == null ? "Change maps in the game to see it." : "What you have now"}
+        />
+      </div>
     </section>
   );
 }
@@ -296,7 +326,7 @@ export default function Progress() {
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
-      <PageHeader title="Progress" description="How your fame grows, day by day.">
+      <PageHeader title="Progress" description="How your character grows, day by day.">
         <Show when={characters().length > 1}>
           <label class="flex shrink-0 items-center gap-2 text-xs text-mist">
             Character
@@ -351,6 +381,7 @@ export default function Progress() {
               <ReSpecCard character={c()} />
             </div>
             <TypeCards character={c()} />
+            <PointCards character={c()} />
             <section aria-labelledby="progress-by-day" class="mt-6">
               <h3 id="progress-by-day" class="section-title">
                 By day
@@ -381,18 +412,26 @@ export default function Progress() {
                   </For>
                 </fieldset>
               </div>
-              <fieldset class="mt-3 flex flex-wrap gap-2">
-                <legend class="sr-only">What to show</legend>
-                <For each={METRICS}>
-                  {(m) => (
-                    <Toggle
-                      on={choice().shown.includes(m.id)}
-                      label={m.label}
-                      onClick={() => toggle(m.id)}
-                    />
+              <div class="mt-4 flex flex-wrap gap-x-8 gap-y-3">
+                <For each={GROUPS}>
+                  {(group) => (
+                    <fieldset>
+                      <legend class="mb-1.5 text-xs text-mist">{group.label}</legend>
+                      <div class="flex flex-wrap gap-2">
+                        <For each={METRICS.filter((m) => group.ids.includes(m.id))}>
+                          {(m) => (
+                            <Toggle
+                              on={choice().shown.includes(m.id)}
+                              label={m.label}
+                              onClick={() => toggle(m.id)}
+                            />
+                          )}
+                        </For>
+                      </div>
+                    </fieldset>
                   )}
                 </For>
-              </fieldset>
+              </div>
               <PeriodSummary character={c()} days={choice().days} />
               <For
                 each={METRICS.filter((m) => choice().shown.includes(m.id))}

@@ -31,7 +31,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 
 - Fame, silver, kills, deaths and loot of the current session
 - History of past play sessions in the desktop app, with duration, server and fame per hour
-- Progress page in the desktop app: total fame, fame by type and ReSpec of each character, day by day
+- Progress page in the desktop app: total fame, fame by type, ReSpec, Might and Favor of each character, day by day
 - Item names in loot events
 - Discovery mode, which finds event codes that are still unknown
 

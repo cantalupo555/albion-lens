@@ -28,6 +28,8 @@ type CharacterDTO struct {
 	TypesSince *time.Time `json:"types_since"`
 	// ReSpec is null until the game reported it.
 	ReSpec *ReSpecDTO `json:"respec"`
+	// Points has the kinds that were seen, such as Might.
+	Points map[handlers.PointKind]PointsDTO `json:"points"`
 }
 
 // ReSpecDTO is what a character has in ReSpec and how it changed.
@@ -43,6 +45,22 @@ type ReSpecDayDTO struct {
 	Total  int64  `json:"total"`
 	Gained int64  `json:"gained"`
 	Silver int64  `json:"silver"`
+}
+
+// PointsDTO is one kind of points of a character. Unlike fame, points have
+// fractions.
+type PointsDTO struct {
+	Since time.Time `json:"since"`
+	// Total is what the character has, null when the game did not tell.
+	Total *float64       `json:"total"`
+	Days  []PointsDayDTO `json:"days"` // oldest first
+}
+
+// PointsDayDTO is one day. Total can fall, since some points can be spent.
+type PointsDayDTO struct {
+	Date   string   `json:"date"`
+	Total  *float64 `json:"total"`
+	Gained float64  `json:"gained"`
 }
 
 // FameTypesDTO is the total fame of each type the game's profile shows.
@@ -115,6 +133,7 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 			Total:      c.Total,
 			Days:       make([]FameDayDTO, 0, len(c.Days)),
 			Profiles:   make([]FameProfileDTO, 0, len(c.Profiles)),
+			Points:     toPointsDTO(c.Points),
 		}
 		if types := c.CurrentTypes(); types != nil {
 			dto.Types = toTypesDTO(types)
@@ -155,6 +174,25 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 			})
 		}
 		out.Characters = append(out.Characters, dto)
+	}
+	return out
+}
+
+func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory) map[handlers.PointKind]PointsDTO {
+	whole := func(total *int64) *float64 {
+		if total == nil {
+			return nil
+		}
+		return new(float64(*total) / 10000)
+	}
+	out := make(map[handlers.PointKind]PointsDTO, len(points))
+	for kind, p := range points {
+		dto := PointsDTO{Since: p.Since, Total: whole(p.Total), Days: make([]PointsDayDTO, 0, len(p.Days))}
+		for _, date := range slices.Sorted(maps.Keys(p.Days)) {
+			d := p.Days[date]
+			dto.Days = append(dto.Days, PointsDayDTO{Date: date, Total: whole(d.Total), Gained: float64(d.Gained) / 10000})
+		}
+		out[kind] = dto
 	}
 	return out
 }

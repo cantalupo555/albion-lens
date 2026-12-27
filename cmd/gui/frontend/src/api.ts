@@ -267,6 +267,25 @@ export interface CharacterDTO {
   types_since: string | null;
   /** null until the game reported it. */
   respec: ReSpecDTO | null;
+  /** Only the kinds that were seen. */
+  points: Partial<Record<PointKind, PointsDTO>>;
+}
+
+export type PointKind = "might" | "favor";
+
+/** One kind of points. Unlike fame, points have fractions. */
+export interface PointsDTO {
+  since: string;
+  /** What the character has, null when the game did not tell. */
+  total: number | null;
+  days: PointsDayDTO[];
+}
+
+/** total can fall, since some points can be spent. */
+export interface PointsDayDTO {
+  date: string;
+  total: number | null;
+  gained: number;
 }
 
 /** What a character has in ReSpec, the credits that a mastered item earns. */

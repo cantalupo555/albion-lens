@@ -4,6 +4,16 @@ export function formatInt(n: number): string {
   return INT_FORMATTER.format(n);
 }
 
+/**
+ * Like the game, which leaves fractions out instead of rounding them. A small
+ * amount keeps two places, or the points of a weak mob would be 0.
+ */
+export function formatAmount(n: number): string {
+  const places = Math.abs(n) < 10 ? 100 : 1;
+  // Sums of fractions can end just below the value they stand for.
+  return (Math.floor(n * places + 1e-6) / places).toLocaleString("en-US");
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
