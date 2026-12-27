@@ -111,6 +111,7 @@ func TestLoadGameDataWhileEventsArrive(t *testing.T) {
 			events.ParamEventCode: int16(events.EventOtherGrabbedLoot),
 		})
 		ClusterDisplay("4213")
+		h.Challenge(time.Now())
 	}
 	<-done
 }

@@ -566,7 +566,8 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []int{cacheVersion - 1, cacheVersion + 1} {
+	// Version 2 had no goals of the challenge.
+	for _, version := range []int{2, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}

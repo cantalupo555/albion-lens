@@ -191,6 +191,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	if got, ok := handle.Challenge(january); !ok || got.Daily != 1200 || got.Total != 600000 {
 		t.Errorf("challenge = %+v", got)
 	}
+	if got, ok := handle.Challenge(january.AddDate(0, 2, 0)); ok {
+		t.Errorf("goals of a month without any = %+v", got)
+	}
 	if got := handle.Source().Snapshot().GameData; got.Folder != game || got.Items == 0 {
 		t.Errorf("got %+v", got)
 	}
