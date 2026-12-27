@@ -64,3 +64,22 @@ export function saveSidebarCollapsed(collapsed: boolean): void {
     // The sidebar still changes, only for this run.
   }
 }
+
+const PROGRESS_KEY = "albion-lens.progress.v1";
+
+/** What was saved, unchecked: the page keeps only what it knows. */
+export function loadProgressChoice(): unknown {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(PROGRESS_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+export function saveProgressChoice(choice: unknown): void {
+  try {
+    globalThis.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(choice));
+  } catch {
+    // The choice still applies, only for this run.
+  }
+}

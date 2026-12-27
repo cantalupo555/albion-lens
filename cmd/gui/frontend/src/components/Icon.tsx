@@ -3,6 +3,7 @@ import { For } from "solid-js";
 // Drawn on a 24x24 grid with lines only, so that they follow the text color.
 const PATHS = {
   overview: ["M4 4h7v7H4z", "M13 4h7v4h-7z", "M13 11h7v9h-7z", "M4 14h7v6H4z"],
+  progress: ["M4 4v16h16", "M8 16v-4", "M12 16V8", "M16 16v-6"],
   sessions: ["M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z", "M12 7v5l3 2"],
   dungeons: ["M5 21V11a7 7 0 0 1 14 0v10", "M3 21h18", "M9 21v-9", "M15 21v-9", "M9 16h6"],
   map: ["M9 4L3 6.5v13.5l6-2.5l6 2.5l6-2.5V4l-6 2.5z", "M9 4v13.5", "M15 6.5V20"],

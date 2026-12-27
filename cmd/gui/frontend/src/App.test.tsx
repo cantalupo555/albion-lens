@@ -86,6 +86,8 @@ vi.mock("./views/Sessions", () => ({
   },
 }));
 
+vi.mock("./views/Progress", () => ({ default: () => <div>MockProgress</div> }));
+
 vi.mock("./views/DebugFilter", () => ({
   default: () => {
     if (h.throwDebugFilter) throw new Error("debugfilter boom");
@@ -253,6 +255,7 @@ describe("App wiring", () => {
       ["dungeons", "MockDungeons", "Dungeons"],
       ["debugfilter", "MockDebugFilter", "Debug Filter"],
       ["sessions", "MockSessions", "Sessions"],
+      ["progress", "MockProgress", "Progress"],
     ] as const) {
       h.store.setActiveView(view);
       const seeded = renderToString(() => createComponent(App, {}));
@@ -265,6 +268,7 @@ describe("App wiring", () => {
         "MockDungeons",
         "MockDebugFilter",
         "MockSessions",
+        "MockProgress",
       ]) {
         if (other !== marker) {
           expect(seeded).not.toContain(other);

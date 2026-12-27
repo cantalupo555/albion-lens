@@ -214,3 +214,47 @@ export const METHOD_CHOOSE_GAME_FOLDER =
 export function chooseGameFolder(): Promise<void> {
   return Call.ByName(METHOD_CHOOSE_GAME_FOLDER) as Promise<void>;
 }
+
+/** The total fame of one day. The date is local, like "2026-12-27". */
+export interface FameDayDTO {
+  date: string;
+  total: number;
+  gained: number;
+  /** Earned while Albion Lens was not following the character. */
+  away: number;
+}
+
+/** The last profile read on one day. */
+export interface FameProfileDTO {
+  date: string;
+  read_at: string;
+  pvp: number;
+  pve: number;
+  gathering: number;
+  crafting: number;
+  players_killed: number;
+}
+
+export interface CharacterDTO {
+  name: string;
+  server: string;
+  current: boolean;
+  started_at: string;
+  start_total: number;
+  total: number;
+  days: FameDayDTO[];
+  profiles: FameProfileDTO[];
+}
+
+/** error tells which histories could not be read; the others are still there. */
+export interface ProgressDTO {
+  characters: CharacterDTO[];
+  error: string;
+}
+
+export const METHOD_GET_PROGRESS =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetProgress";
+
+export function getProgress(): Promise<ProgressDTO> {
+  return Call.ByName(METHOD_GET_PROGRESS) as Promise<ProgressDTO>;
+}
