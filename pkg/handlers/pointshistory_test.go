@@ -94,6 +94,8 @@ func TestChallengePointsByDay(t *testing.T) {
 	checkPoints(t, h, nil) // no fame history yet
 
 	sendFame(h, 1000, 100)
+	sendChallenge(h, int32(0))
+	checkPoints(t, h, nil)
 	for _, gained := range []any{int32(612339), int32(612339), int64(1601520), int32(859488), nil, int32(-5)} {
 		sendChallenge(h, gained)
 	}
@@ -177,7 +179,7 @@ func TestChallengeTotal(t *testing.T) {
 	sendChallengeTotals(h, []any{1, nil}, []int32{1, 2})
 	sendChallengeTotals(h, map[any]any{}, []int32{1})
 	h.handleChallengeTotals(0, nil)
-	h.handleChallengeTotals(1, photon.MapParams{2: names, 3: []int32{1, 2, 3}})
+	h.OnResponse(116, 1, "", photon.MapParams{2: names, 3: []int32{1, 2, 3}, events.ParamOperationCode: int16(372)}) // an error
 	if got := total(h); got == nil || *got != 700 {
 		t.Errorf("total = %v, want 700", got)
 	}
