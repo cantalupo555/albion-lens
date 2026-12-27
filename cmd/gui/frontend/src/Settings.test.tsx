@@ -31,13 +31,12 @@ function snap(partial: Partial<Snapshot>): Snapshot {
 }
 
 describe("Settings view", () => {
-  it("reflects debug true in the toggle and shows discovery disabled (crossed seeds)", () => {
-    store.applySnapshot(snap({ debug: true, discovery: false }));
+  it("reflects debug true in the toggle", () => {
+    store.applySnapshot(snap({ debug: true }));
     const html = renderToString(() => createComponent(Settings, {}));
     expect(html).toContain("Debug");
+    expect(html).not.toContain("Discovery"); // on the diagnostics page
     expect(html).toContain("checked");
-    expect(html).toContain("Disabled");
-    expect(html).toContain("-discover");
     expect(html).not.toContain('role="alert"');
     expect(h.setDebugCalls).toEqual([]);
   });
@@ -55,12 +54,12 @@ describe("Settings view", () => {
     expect(idleHtml).not.toContain("aria-disabled");
   });
 
-  it("reflects debug false and discovery enabled, with no error line (crossed seeds)", () => {
-    store.applySnapshot(snap({ debug: false, discovery: true }));
+  it("reflects debug false, with no error line", () => {
+    store.applySnapshot(snap({ debug: false }));
     const html = renderToString(() => createComponent(Settings, {}));
     expect(html).toContain("Debug");
+    expect(html).not.toContain("Discovery"); // on the diagnostics page
     expect(html).not.toContain("checked");
-    expect(html).toContain("Enabled");
     expect(html).not.toContain('role="alert"');
     expect(h.setDebugCalls).toEqual([]);
   });

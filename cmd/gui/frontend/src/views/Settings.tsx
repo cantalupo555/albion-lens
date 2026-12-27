@@ -1,7 +1,13 @@
 import { createSignal, Show } from "solid-js";
 import { chooseGameFolder, setDebug } from "../api";
 import { saveDebugPreference } from "../settingsStorage";
-import { applyDebugToggle, createPendingToggle, snapshot, toggleRevertValue } from "../store";
+import {
+  applyDebugToggle,
+  createPendingToggle,
+  setActiveView,
+  snapshot,
+  toggleRevertValue,
+} from "../store";
 
 // The folder dialog stays open while the user looks at other views, so its state
 // and error outlive this one. It has its own, to not block the other controls meanwhile.
@@ -130,17 +136,23 @@ export default function Settings() {
         </Show>
       </section>
 
-      <section aria-labelledby="settings-discovery-heading" class="mt-6">
+      <section aria-labelledby="settings-diagnostics-heading" class="mt-6">
         <h2
-          id="settings-discovery-heading"
+          id="settings-diagnostics-heading"
           class="text-sm font-semibold uppercase tracking-wider text-mist"
         >
-          Discovery
+          Diagnostics
         </h2>
         <p class="mt-3 text-sm">
-          {snapshot().discovery ? "Enabled" : "Disabled"}{" "}
-          <span class="text-mist">(set at launch with -discover)</span>
+          Event log, debug filter and packet counters, to find out why something is not working.
         </p>
+        <button
+          type="button"
+          onClick={() => setActiveView("eventlog")}
+          class="mt-3 rounded-full border border-gold px-3 py-1 text-xs text-gold-bright focus-visible:outline-2 focus-visible:outline-gold-bright"
+        >
+          Open diagnostics
+        </button>
       </section>
     </div>
   );

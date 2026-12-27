@@ -56,14 +56,14 @@ export default function EventLog() {
             id="eventlog-logs-heading"
             class="text-sm font-semibold uppercase tracking-wider text-mist"
           >
-            Diagnostics
+            App messages
           </h2>
           <button
             type="button"
             onClick={() => clearLogs()}
             class="rounded-full border border-white/25 px-3 py-1 text-xs text-mist focus-visible:outline-2 focus-visible:outline-gold-bright"
           >
-            Clear logs
+            Clear messages
           </button>
         </div>
         <Show when={newestLogs().length >= MAX_LOGS}>
@@ -71,7 +71,7 @@ export default function EventLog() {
         </Show>
         <Show
           when={newestLogs().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">No diagnostics yet.</p>}
+          fallback={<p class="mt-2 text-sm text-mist">No messages yet.</p>}
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <ul tabindex="0" aria-labelledby="eventlog-logs-heading" class="scroll-list">

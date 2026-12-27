@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from "solid-js";
 import { loadSidebarCollapsed, saveSidebarCollapsed } from "../settingsStorage";
 import { activeView, setActiveView, type ViewName } from "../store";
+import { diagnosticsLabel } from "../views/Diagnostics";
 import Icon, { type IconName } from "./Icon";
 
 interface NavItem {
@@ -19,13 +20,6 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
       { view: "sessions", label: "Sessions", icon: "sessions", shortcut: "7" },
       { view: "dungeons", label: "Dungeons", icon: "dungeons", shortcut: "5" },
       { view: "zone", label: "Map history", icon: "map", shortcut: "4" },
-    ],
-  },
-  {
-    title: "Diagnostics",
-    items: [
-      { view: "eventlog", label: "Event Log", icon: "log", shortcut: "2" },
-      { view: "debugfilter", label: "Debug Filter", icon: "filter", shortcut: "6" },
     ],
   },
 ];
@@ -48,16 +42,24 @@ export default function Sidebar() {
     saveSidebarCollapsed(next);
   };
 
+  // Diagnostics is opened from Settings, which stays marked meanwhile.
+  const current = (item: NavItem) => {
+    if (activeView() === item.view) {
+      return "page";
+    }
+    return item === SETTINGS && diagnosticsLabel(activeView()) ? "true" : undefined;
+  };
+
   const button = (item: NavItem) => (
     <button
       type="button"
       data-view={item.view}
-      aria-current={activeView() === item.view ? "page" : undefined}
+      aria-current={current(item)}
       aria-keyshortcuts={item.shortcut}
       title={collapsed() ? `${item.label} (${item.shortcut})` : undefined}
       onClick={() => setActiveView(item.view)}
       class={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm ${FOCUS} ${
-        activeView() === item.view
+        current(item)
           ? "bg-panel-2 font-medium text-gold-bright"
           : "text-mist hover:bg-panel-2/60 hover:text-fg"
       }`}
