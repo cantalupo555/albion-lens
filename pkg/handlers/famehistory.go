@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/storage"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // fameHistoryVersion is the current on-disk schema version. The format is
@@ -37,6 +38,25 @@ type CharacterFame struct {
 	Total      int64     `json:"total"`
 	// Days is keyed "2006-01-02" (local calendar date) and never pruned.
 	Days map[string]FameDay `json:"days"`
+	// Profiles holds the last profile read each day, keyed like Days. A day on
+	// which the player did not open the profile has none.
+	Profiles map[string]FameProfile `json:"profiles,omitempty"`
+}
+
+// FameProfile is what the game shows when a player opens their own profile.
+// It splits the total fame by type. The split can lag behind TotalFame by the
+// last few gains, so the types do not have to add up to it.
+type FameProfile struct {
+	ReadAt    time.Time `json:"read_at"`
+	TotalFame int64     `json:"total_fame"`
+	PvP       int64     `json:"pvp"`
+	PvE       int64     `json:"pve"`
+	Gathering int64     `json:"gathering"`
+	Crafting  int64     `json:"crafting"`
+	// Unidentified is part of the total, but the profile does not name it.
+	Unidentified  int64 `json:"unidentified"`
+	Silver        int64 `json:"silver"`
+	PlayersKilled int64 `json:"players_killed"`
 }
 
 // fameHistoryFile is the on-disk form: the characters of one server, by name.
@@ -57,12 +77,16 @@ type fameHistory struct {
 // record stores a total reported by the game. before is the total without the
 // gain that came with it. Both are whole fame.
 func (f *fameHistory) record(name string, before, total int64, now time.Time) {
-	if name == "" {
-		return // not known until the next map change
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.recordLocked(name, before, total, now)
+}
 
+// recordLocked reports whether the total belongs to the character.
+func (f *fameHistory) recordLocked(name string, before, total int64, now time.Time) bool {
+	if name == "" {
+		return false // not known until the next map change
+	}
 	day := now.Format("2006-01-02")
 	c, known := f.characters[name]
 	if !known {
@@ -77,11 +101,11 @@ func (f *fameHistory) record(name string, before, total int64, now time.Time) {
 			Days:       map[string]FameDay{day: {Total: total}},
 		}
 		f.following = name
-		return
+		return true
 	}
 	// Total fame never falls, so a lower value is not this character's.
 	if total < c.Total {
-		return
+		return false
 	}
 
 	var away int64
@@ -97,6 +121,24 @@ func (f *fameHistory) record(name string, before, total int64, now time.Time) {
 	c.UpdatedAt = now
 	f.characters[name] = c
 	f.following = name
+	return true
+}
+
+// recordProfile stores a profile as the last one of its day. Its total counts
+// like the total of a fame event. Both change under one lock: a server switch
+// in between would leave the profile in the other server's history.
+func (f *fameHistory) recordProfile(name string, p FameProfile) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.recordLocked(name, p.TotalFame, p.TotalFame, p.ReadAt) {
+		return
+	}
+	c := f.characters[name]
+	if c.Profiles == nil {
+		c.Profiles = make(map[string]FameProfile)
+	}
+	c.Profiles[p.ReadAt.Format("2006-01-02")] = p
+	f.characters[name] = c
 }
 
 // snapshot returns a copy that shares nothing with the history.
@@ -106,6 +148,7 @@ func (f *fameHistory) snapshot() map[string]CharacterFame {
 	out := make(map[string]CharacterFame, len(f.characters))
 	for name, c := range f.characters {
 		c.Days = maps.Clone(c.Days)
+		c.Profiles = maps.Clone(c.Profiles)
 		out[name] = c
 	}
 	return out
@@ -122,6 +165,37 @@ func (f *fameHistory) replace(characters map[string]CharacterFame) {
 	f.characters = characters
 	f.following = ""
 	f.mu.Unlock()
+}
+
+// handleCharacterStats reads the profile the game sends when the player opens
+// one. Only the local character's is kept. Until the first map change the
+// name is unknown, so a profile opened before it is ignored.
+func (h *AlbionHandler) handleCharacterStats(params photon.Params) {
+	name := getString(params, 1)
+	if name == "" || name != h.GetLocalPlayer() {
+		return
+	}
+	// The parser may deliver small numbers as bytes, which getInt64 ignores.
+	number := func(key byte) int64 {
+		v, _ := params.GetAny(key)
+		return toInt64(v)
+	}
+	whole := func(key byte) int64 { return number(key) / 10000 } // FixPoint
+	p := FameProfile{
+		ReadAt:        h.nowFunc(),
+		TotalFame:     whole(7),
+		PvP:           whole(11),
+		PvE:           whole(13),
+		Gathering:     whole(14),
+		Crafting:      whole(16),
+		Unidentified:  whole(21),
+		Silver:        whole(6),
+		PlayersKilled: number(10),
+	}
+	if p.TotalFame <= 0 {
+		return // not a profile we understand
+	}
+	h.fameHistory.recordProfile(name, p)
 }
 
 // SaveFameHistory persists the total fame of each character to path.
