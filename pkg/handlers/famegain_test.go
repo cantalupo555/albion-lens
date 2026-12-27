@@ -120,6 +120,7 @@ func TestFameGainFirstTotal(t *testing.T) {
 	}{
 		"another gain inside the window":  {[]fameEvent{{0, 50010000000, 10000000}, {99 * ms, 50010000000, 5000000}}, 1500, 2},
 		"repeat at the end of the window": {[]fameEvent{{0, 50010000000, 10000000}, {100 * ms, 50010000000, 10000000}}, 1000, 1},
+		"the window does not move":        {[]fameEvent{{0, 50010000000, 10000000}, {99 * ms, 50010000000, 5000000}, {100 * ms, 50010000000, 5000000}}, 1500, 2},
 		"total only, then its gain":       {[]fameEvent{{0, 50010000000, 0}, {0, 50010000000, 10000000}}, 0, 0},
 		"gain above the total":            {[]fameEvent{{0, 50000000, 90000000}}, 5000, 1},
 		"fractions add up":                {[]fameEvent{{0, 50000005000, 6000}, {0, 50000005000, 6000}, {0, 50000005000, 6000}}, 2, 2},
@@ -312,5 +313,56 @@ func TestFameHistoryExtendFirst(t *testing.T) {
 	f.extendFirst("Hero", 10)
 	if c := f.snapshot()["Hero"]; c.StartTotal != 900 || c.Days[day] != (FameDay{Total: 1200, Gained: 200, Away: 100}) {
 		t.Errorf("back to a known character: %+v", c)
+	}
+
+	// The gain belongs to the day of the last record, not of the first.
+	next := fameDay1.AddDate(0, 0, 1)
+	first := saved()["Hero"]
+	first.StartedAt = fameDay1
+	f.replace(map[string]CharacterFame{"Hero": first})
+	f.record("Hero", 1100, 1200, next)
+	f.extendFirst("Hero", 10)
+	if c := f.snapshot()["Hero"]; c.Days[day] != (FameDay{Total: 1000, Gained: 100}) ||
+		c.Days[next.Format("2006-01-02")] != (FameDay{Total: 1200, Gained: 110, Away: 90}) {
+		t.Errorf("on the next day: %+v", c)
+	}
+}
+
+// While an event is being compared with the last total, neither the character
+// nor the server may change.
+func TestFameBaselineChangesWithItsOwner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change  func(*AlbionHandler)
+		changed func(*AlbionHandler) bool
+	}{
+		"character": {
+			func(h *AlbionHandler) { h.SetLocalPlayer("Alt") },
+			func(h *AlbionHandler) bool { return h.GetLocalPlayer() == "Alt" },
+		},
+		"server": {
+			(*AlbionHandler).ResetPersistedState,
+			func(h *AlbionHandler) bool { return len(h.FameHistory()) == 0 || h.GetTotalFame() == 0 },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := fameHandler("Hero", fameDay1)
+			sendFame(h, 5_000_000, 1000)
+			done := make(chan struct{})
+			h.fameMu.Lock()
+			go func() {
+				tc.change(h)
+				close(done)
+			}()
+			time.Sleep(20 * time.Millisecond)
+			early := tc.changed(h)
+			h.fameMu.Unlock()
+			<-done
+			if early {
+				t.Error("changed in the middle of a fame event")
+			}
+			if !tc.changed(h) || h.totalFame.Load() != 0 {
+				t.Error("the change did not reset the last total")
+			}
+		})
 	}
 }

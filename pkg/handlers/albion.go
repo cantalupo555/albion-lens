@@ -371,8 +371,9 @@ type AlbionHandler struct {
 	// Fame tracking
 	totalFame atomic.Int64
 	firstFame firstFame
-	// Each capture device has its own goroutine, so fameMu keeps totalFame and
-	// firstFame together while an event is compared with them.
+	// Each capture device has its own goroutine. fameMu keeps an event from
+	// being compared with the total of one character or server and counted for
+	// another. It is taken before the other locks.
 	fameMu sync.Mutex
 
 	// Total fame of each character over time, persisted to disk.
@@ -500,12 +501,14 @@ func (h *AlbionHandler) SetLocalPlayer(name string) {
 	if name == "" {
 		return
 	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
 	h.localPlayerMu.Lock()
 	changed := h.localPlayer != name
 	h.localPlayer = name
 	h.localPlayerMu.Unlock()
 	if changed {
-		h.resetFameBaseline()
+		h.resetFameBaselineLocked()
 	}
 }
 
@@ -1164,6 +1167,8 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.kdLog = nil
 	h.kdLogMu.Unlock()
 
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
 	h.fameHistory.replace(nil)
 
 	h.stats.apply(TotalStats{
@@ -1173,14 +1178,13 @@ func (h *AlbionHandler) ResetPersistedState() {
 
 	// Reset the fame-dedup baseline so the new region's events are not
 	// rejected by the "totalFame must not decrease" guard.
-	h.resetFameBaseline()
+	h.resetFameBaselineLocked()
 }
 
-func (h *AlbionHandler) resetFameBaseline() {
-	h.fameMu.Lock()
+// resetFameBaselineLocked forgets the last total. Caller must hold h.fameMu.
+func (h *AlbionHandler) resetFameBaselineLocked() {
 	h.totalFame.Store(0)
 	h.firstFame = firstFame{}
-	h.fameMu.Unlock()
 }
 
 // GetTotalFame returns the cumulative fame gained across all launches.
@@ -1366,16 +1370,30 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	}
 
 	now := h.nowFunc()
-	from, to := h.followFame(total, reported, now)
-	h.addFameGain(from, to, total, now)
+	h.fameMu.Lock()
+	from, to := h.followFameLocked(total, reported, now)
+	// Both are cut to whole fame before the subtraction, so fractions of a
+	// gain add up instead of being lost.
+	gained := to/10000 - from/10000
+	if gained > 0 {
+		h.stats.addFame(gained, now)
+	}
+	h.fameMu.Unlock()
+	if gained <= 0 {
+		return
+	}
+	h.notifyEvent("fame", "", &FameEventData{
+		Gained:  gained,
+		Total:   total / 10000,
+		AllTime: h.stats.fameNow(),
+		Daily:   h.stats.dailyValueNow(now, "fame"),
+	})
 }
 
-// followFame moves the baseline to total and records it in the history. It
+// followFameLocked moves the baseline to total and records it in the history. It
 // returns the fame values between which the character gained, equal when the
-// event brings nothing new.
-func (h *AlbionHandler) followFame(total, reported int64, now time.Time) (from, to int64) {
-	h.fameMu.Lock()
-	defer h.fameMu.Unlock()
+// event brings nothing new. Caller must hold h.fameMu.
+func (h *AlbionHandler) followFameLocked(total, reported int64, now time.Time) (from, to int64) {
 	prev := h.totalFame.Load()
 	before := max(0, total-reported)
 	player := h.GetLocalPlayer()
@@ -1408,22 +1426,6 @@ func (h *AlbionHandler) followFame(total, reported int64, now time.Time) (from, 
 		return from, to
 	}
 	return total, total
-}
-
-// addFameGain counts the fame between two values. Both are cut to whole fame
-// before the subtraction, so fractions of a gain add up instead of being lost.
-func (h *AlbionHandler) addFameGain(from, to, total int64, now time.Time) {
-	gained := to/10000 - from/10000
-	if gained <= 0 {
-		return
-	}
-	h.stats.addFame(gained, now)
-	h.notifyEvent("fame", "", &FameEventData{
-		Gained:  gained,
-		Total:   total / 10000,
-		AllTime: h.stats.fameNow(),
-		Daily:   h.stats.dailyValueNow(now, "fame"),
-	})
 }
 
 // toInt64 converts an interface{} to int64

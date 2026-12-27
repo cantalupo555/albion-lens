@@ -223,10 +223,11 @@ func TestPersistPathsSwitchRegionCorruptFileNoBleed(t *testing.T) {
 		t.Errorf("after switch into corrupt region, fame = %d, want 0 (no bleed from old region)", got)
 	}
 
-	// The legacy history moved to the new region, so the total has to grow.
+	// The legacy history moved to the new region, so the total has to grow,
+	// and the gain is only what it grew.
 	h.OnEvent(0, photon.MapParams{
 		1:                     int64(50_005_000_000),
-		2:                     int64(5_000_000),
+		2:                     int64(9_000_000),
 		events.ParamEventCode: int16(events.EventUpdateFame),
 	})
 	if got := h.GetTotalFame(); got != 500 {
