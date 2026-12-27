@@ -819,6 +819,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 		if name := getString(parameters, 2); name != "" {
 			h.debugNotify("local player detected from OpJoin", name)
 			h.SetLocalPlayer(name)
+			h.handleJoinReSpec(name, parameters)
 		} else {
 			h.debugNotify("OpJoin response had no player name", nil)
 		}
@@ -1722,6 +1723,13 @@ func (h *AlbionHandler) handleUpdateReSpecPoints(params photon.Params) {
 
 	gainedVal := int64(math.Floor(float64(gainedReSpec) / 10000.0))
 	silverVal := int64(math.Floor(float64(paidSilver) / 10000.0))
+	if total, ok := reSpecTotal(params, 0); ok {
+		// From the total, so that the fractions of many gains are not lost.
+		gainedVal = total/10000 - (total-gainedReSpec)/10000
+		h.fameMu.Lock() // a server switch must not happen halfway
+		h.fameHistory.recordReSpec(h.GetLocalPlayer(), total/10000, gainedVal, silverVal, h.nowFunc())
+		h.fameMu.Unlock()
+	}
 
 	h.stats.addRespec(gainedVal, h.nowFunc())
 	// Respect can be free (premium, or when the credit pool incurs no silver
