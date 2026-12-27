@@ -20,31 +20,10 @@ export default function Dashboard() {
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
-      <header class="flex flex-wrap items-center gap-3">
-        <Show when={snapshot().player}>
-          <span class="text-sm text-mist">{snapshot().player}</span>
-        </Show>
-        <span
-          role="status"
-          class="flex items-center gap-2 rounded-full border border-white/10 bg-panel px-3 py-1 text-xs"
-        >
-          <span
-            class={`h-2 w-2 rounded-full ${snapshot().online ? "bg-emerald-400" : "bg-mist"}`}
-          />
-          {snapshot().online ? "Online" : "Offline"}
-        </span>
-        <span class="rounded-full border border-white/10 bg-panel px-3 py-1 text-xs">
-          {snapshot().server.known ? snapshot().server.name : "Unknown server"}
-        </span>
-        <span class="rounded-full border border-white/10 bg-panel px-3 py-1 text-xs">
-          {snapshot().zone.display || "No zone yet"}
-        </span>
-      </header>
-
       <div>
         <Show when={snapshot().active_dungeon}>
           {(run) => (
-            <div class="mt-4 rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
+            <div class="mb-6 rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
               <span class="font-semibold text-gold-bright">Active dungeon</span>
               <span class="ml-2 text-mist">
                 {run().mode} · entered {formatClock(run().entered_at)}
@@ -53,11 +32,11 @@ export default function Dashboard() {
           )}
         </Show>
 
-        <section aria-labelledby="session-heading" class="mt-6">
+        <section aria-labelledby="session-heading">
           <h2 id="session-heading" class="text-sm font-semibold uppercase tracking-wider text-mist">
             This session
           </h2>
-          <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+          <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 2xl:grid-cols-6">
             <For each={STATS}>
               {(stat) => (
                 <StatCard

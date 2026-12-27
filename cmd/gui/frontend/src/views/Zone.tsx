@@ -16,7 +16,7 @@ export default function Zone() {
     <div class="mx-auto w-full max-w-6xl p-6">
       <section aria-labelledby="zone-heading">
         <h2 id="zone-heading" class="text-sm font-semibold uppercase tracking-wider text-mist">
-          Zone
+          Map history
         </h2>
         <p class="mt-3 text-sm">
           <span class="text-mist">Current:</span> {snapshot().zone.display || "Unknown"}
@@ -30,7 +30,7 @@ export default function Zone() {
             id="zone-history-heading"
             class="text-sm font-semibold uppercase tracking-wider text-mist"
           >
-            Transition history
+            Visited maps
           </h3>
           <button
             type="button"
@@ -42,7 +42,7 @@ export default function Zone() {
         </div>
         <Show
           when={newestFirst().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">No zone transitions yet.</p>}
+          fallback={<p class="mt-2 text-sm text-mist">No maps visited yet.</p>}
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <ul tabindex="0" aria-labelledby="zone-history-heading" class="scroll-list">

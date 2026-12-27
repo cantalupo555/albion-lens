@@ -46,3 +46,21 @@ export function loadDebugPreference(): boolean | undefined {
 export function saveDebugPreference(enabled: boolean): void {
   writeRaw(enabled ? "true" : "false");
 }
+
+const SIDEBAR_KEY = "albion-lens.sidebar.v1";
+
+export function loadSidebarCollapsed(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(SIDEBAR_KEY) === "collapsed";
+  } catch {
+    return false;
+  }
+}
+
+export function saveSidebarCollapsed(collapsed: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(SIDEBAR_KEY, collapsed ? "collapsed" : "expanded");
+  } catch {
+    // The sidebar still changes, only for this run.
+  }
+}
