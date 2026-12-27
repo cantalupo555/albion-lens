@@ -87,10 +87,11 @@ func TestCharactersReportsUnreadableFile(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)
 	writeFameHistory(t, root, "UserData-EUROPE", `{bad`)
+	writeFameHistory(t, root, "UserData-AMERICA", `{bad`)
 	writeFameHistory(t, root, "UserData-ASIA", `{"characters": {"Hero": {"total": 7}}}`)
 	all, err := newPersistPaths("", nil).characters(handlers.NewAlbionHandler())
-	if err == nil || !strings.Contains(err.Error(), "Europe") {
-		t.Errorf("error = %v, want one that names Europe", err)
+	if err == nil || !strings.Contains(err.Error(), "Europe") || !strings.Contains(err.Error(), "Americas") {
+		t.Errorf("error = %v, want one that names Europe and Americas", err)
 	}
 	if got := describe(all); !slices.Equal(got, []string{"Hero Asia"}) {
 		t.Errorf("characters = %q, want the readable server", got)
@@ -99,6 +100,47 @@ func TestCharactersReportsUnreadableFile(t *testing.T) {
 	if string(data) != "{bad" {
 		t.Errorf("reading changed the file to %q", data)
 	}
+}
+
+func TestCharactersWithTheSameName(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	const same = `{"characters": {
+		"Hero": {"updated_at": "2026-12-01T00:00:00Z"},
+		"Bob":  {"updated_at": "2026-12-01T00:00:00Z"},
+		"Cid":  {"updated_at": "2026-12-01T00:00:00Z"},
+		"Ann":  {"updated_at": "2026-12-01T00:00:00Z"}}}`
+	writeFameHistory(t, root, "UserData-EUROPE", same)
+	h := handlers.NewAlbionHandler()
+	h.SetLocalPlayer("Hero")
+	paths := newPersistPaths("", nil)
+	check := func(want ...string) {
+		t.Helper()
+		all, err := paths.characters(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := describe(all); !slices.Equal(got, want) {
+			t.Errorf("characters = %q, want %q", got, want)
+		}
+	}
+
+	// Playing on another server: the one here is not the current character.
+	check("Ann Europe", "Bob Europe", "Cid Europe", "Hero Europe")
+
+	// The server is not known yet: the character being played still shows.
+	file := filepath.Join(t.TempDir(), "history.json")
+	if err := os.WriteFile(file, []byte(`{"characters": {"Hero": {"updated_at": "2026-12-02T00:00:00Z"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LoadFameHistory(file); err != nil {
+		t.Fatal(err)
+	}
+	check("Hero Unknown current", "Ann Europe", "Bob Europe", "Cid Europe", "Hero Europe")
+
+	// Without a data directory only the memory counts.
+	paths.enabled = false
+	check("Hero Unknown current")
 }
 
 func TestManagerCharacters(t *testing.T) {
@@ -110,6 +152,10 @@ func TestManagerCharacters(t *testing.T) {
 	}
 	writeFameHistory(t, root, "UserData-ASIA", `{"characters": {"Hero": {"total": 7}}}`)
 	m.startService = func() error {
+		// The files are ready before the handler is.
+		if all, err := m.Characters(); len(all) != 0 || err != nil {
+			t.Errorf("while starting = %v, %v; want nothing", all, err)
+		}
 		_ = m.Service().Start() // may fail without capture rights; the handler is what matters
 		return nil
 	}
