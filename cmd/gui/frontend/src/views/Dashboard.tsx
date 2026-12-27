@@ -12,6 +12,7 @@ type Stat = { label: string; key: keyof StatValues };
 
 const MAIN: Stat[] = [
   { label: "Fame", key: "fame" },
+  { label: "ReSpec", key: "respec" },
   { label: "Silver", key: "silver" },
 ];
 
@@ -19,7 +20,7 @@ const OTHERS: Stat[] = [
   { label: "Kills", key: "kills" },
   { label: "Deaths", key: "deaths" },
   { label: "Loot", key: "loot" },
-  { label: "Respec Silver", key: "respec_silver" },
+  { label: "Silver spent on ReSpec", key: "respec_silver" },
 ];
 
 export default function Dashboard() {
@@ -69,7 +70,7 @@ export default function Dashboard() {
               )}
             </Show>
           </div>
-          <div class="mt-2 grid gap-4 md:grid-cols-2">
+          <div class="mt-2 grid gap-4 md:grid-cols-3">
             <For each={MAIN}>
               {(stat) => card(stat, () => perHour(session()?.[stat.key] ?? 0, session()))}
             </For>

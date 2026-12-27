@@ -185,18 +185,25 @@ describe("Dashboard rendering", () => {
     expect(heading, "session heading").not.toBeNull();
     const section = html.indexOf(`<section aria-labelledby="${heading?.[1]}"`);
     expect(section, "section named by its heading").toBeGreaterThan(-1);
-    const cards = ["Fame", "Silver", "Kills", "Deaths", "Loot", "Respec Silver"].map((label) =>
-      html.indexOf(`>${label}<`, section),
-    );
+    const cards = [
+      "Fame",
+      "ReSpec",
+      "Silver",
+      "Kills",
+      "Deaths",
+      "Loot",
+      "Silver spent on ReSpec",
+    ].map((label) => html.indexOf(`>${label}<`, section));
     expect(cards).not.toContain(-1);
     expect(cards).toEqual([...cards].sort((a, b) => a - b));
     for (const [label, session, today, total] of [
       ["Fame", "1,201", "37", "1,111"],
+      ["ReSpec", "1,403", "33", "333"],
       ["Silver", "1,302", "1,058", "2,222"],
       ["Kills", "21", "5", "55"],
       ["Deaths", "22", "6", "66"],
       ["Loot", "23", "7", "77"],
-      ["Respec Silver", "1,504", "92", "444"],
+      ["Silver spent on ReSpec", "1,504", "92", "444"],
     ] as const) {
       expect(seg(`>${label}<`), label).toContain(`>${session}<`);
       expect(seg(`>${label}<`), label).toContain(`Today ${today}<`);
@@ -227,16 +234,19 @@ describe("Dashboard rendering", () => {
     expect(html).toContain("Enter a dungeon while Albion Lens is open");
     expect(html).toContain("Play Albion Online with Albion Lens open");
     expect(html).toContain("This session");
-    expect(html.match(/— per hour/g)).toHaveLength(2);
+    expect(html.match(/— per hour/g)).toHaveLength(3);
   });
 
-  it("tells the hourly gain of fame and silver only", () => {
-    store.applySnapshot(snap({ play_sessions: [played({ fame: 3000, silver: 1500, loot: 9 })] }));
+  it("tells the hourly gain of fame, ReSpec and silver only", () => {
+    store.applySnapshot(
+      snap({ play_sessions: [played({ fame: 3000, respec: 600, silver: 1500, loot: 9 })] }),
+    );
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html).toContain(">3,000<");
     expect(html).toContain("2,000 per hour"); // in one hour and a half
+    expect(html).toContain("400 per hour");
     expect(html).toContain("1,000 per hour");
-    expect(html.match(/per hour/g)).toHaveLength(2);
+    expect(html.match(/per hour/g)).toHaveLength(3);
     expect(html).toMatch(/Europe · 2026-12-0\d \d\d:\d\d · 1h 30m 0s/);
   });
 
