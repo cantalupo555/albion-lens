@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"maps"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/photon"
@@ -13,6 +15,9 @@ type PointKind string
 const (
 	PointsMight PointKind = "might"
 	PointsFavor PointKind = "favor"
+	// PointsChallenge are those of the challenge of the month, whose total
+	// starts again with the next one.
+	PointsChallenge PointKind = "challenge"
 )
 
 // PointsHistory is one kind of points of a character over time. All values are
@@ -25,6 +30,15 @@ type PointsHistory struct {
 	Total *int64 `json:"total,omitempty"`
 	// Days is keyed "2006-01-02" (local calendar date) and never pruned.
 	Days map[string]PointsDay `json:"days"`
+	// Daily is the progress of the daily bonus, for the challenge only. It is
+	// nil until the game reports it.
+	Daily *DailyPoints `json:"daily,omitempty"`
+}
+
+// DailyPoints is what was gained on one day of the game, which is in UTC.
+type DailyPoints struct {
+	Day    string `json:"day"`
+	Points int64  `json:"points"`
 }
 
 // PointsDay is one day of a kind of points.
@@ -46,6 +60,9 @@ func clonePoints(points map[PointKind]PointsHistory) map[PointKind]PointsHistory
 	points = maps.Clone(points)
 	for kind, p := range points {
 		p.Total = cloneTotal(p.Total)
+		if p.Daily != nil {
+			p.Daily = new(*p.Daily)
+		}
 		p.Days = maps.Clone(p.Days)
 		for day, d := range p.Days {
 			d.Total = cloneTotal(d.Total)
@@ -56,14 +73,25 @@ func clonePoints(points map[PointKind]PointsHistory) map[PointKind]PointsHistory
 	return points
 }
 
-// recordPoints stores a gain, a total reported by the game, or both. A character
-// without fame history has none for points either. The points of a fight come
-// just before its fame, so those of a character's very first fight are missed.
+// recordPoints stores a gain, a total reported by the game, or both.
 func (f *fameHistory) recordPoints(name string, kind PointKind, gained int64, total *int64, now time.Time) {
 	gained = max(0, gained)
 	if gained == 0 && total == nil {
 		return
 	}
+	f.updatePoints(name, kind, now, func(p *PointsHistory, today *PointsDay) {
+		today.Gained += gained
+		if total != nil {
+			today.Total, p.Total = total, total
+		}
+	})
+}
+
+// updatePoints lets change edit one kind of points and its current day. A
+// character without fame history has none for points either. The points of a
+// fight come just before its fame, so those of a character's very first fight
+// are missed.
+func (f *fameHistory) updatePoints(name string, kind PointKind, now time.Time, change func(p *PointsHistory, today *PointsDay)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, known := f.characters[name]
@@ -79,10 +107,7 @@ func (f *fameHistory) recordPoints(name string, kind PointKind, gained int64, to
 	}
 	day := now.Format("2006-01-02")
 	d := p.Days[day]
-	d.Gained += gained
-	if total != nil {
-		d.Total, p.Total = total, total
-	}
+	change(&p, &d)
 	p.Days[day] = d
 	if c.Points == nil {
 		c.Points = make(map[PointKind]PointsHistory)
@@ -106,6 +131,75 @@ func (h *AlbionHandler) handleMightAndFavor(params photon.Params) {
 	name, now := h.GetLocalPlayer(), h.nowFunc()
 	h.fameHistory.recordPoints(name, PointsMight, number(params, 1), nil, now)
 	h.fameHistory.recordPoints(name, PointsFavor, number(params, 4), favor, now)
+}
+
+// The names of the totals of a challenge. A third one, for the rewards on the
+// way, was the same as that of the month whenever it was seen.
+const (
+	challengeOfMonth = "PSPTRACKER_MAIN_01"
+	challengeOfDay   = "PSPTRACKER_DAILY_01"
+)
+
+// handleChallengePoints keeps the challenge points of a fight. The game sends
+// the totals only when a map loads, so the gain is added to the last ones. The
+// reward of the daily bonus comes as a gain too, but the game leaves it out of
+// the daily progress, which is right again after the next map.
+func (h *AlbionHandler) handleChallengePoints(params photon.Params) {
+	gained := number(params, 0)
+	if gained <= 0 {
+		return
+	}
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
+	now := h.nowFunc()
+	h.fameHistory.updatePoints(h.GetLocalPlayer(), PointsChallenge, now, func(p *PointsHistory, today *PointsDay) {
+		today.Gained += gained
+		if p.Total == nil || p.Daily == nil {
+			return
+		}
+		total, daily, day := *p.Total, p.Daily.Points, now.UTC().Format(time.DateOnly)
+		if p.Daily.Day != day {
+			daily = 0
+			if !strings.HasPrefix(p.Daily.Day, day[:len("2006-01")]) {
+				total = 0
+			}
+		}
+		total += gained
+		today.Total, p.Total = &total, &total
+		p.Daily = &DailyPoints{Day: day, Points: daily + gained}
+	})
+}
+
+// handleChallengeTotals keeps the totals that come when a map loads. The lists
+// are empty until the first points of the month.
+func (h *AlbionHandler) handleChallengeTotals(returnCode int16, params photon.Params) {
+	if returnCode != 0 || params == nil {
+		return
+	}
+	v, _ := params.GetAny(2)
+	names := reflect.ValueOf(v)
+	v, _ = params.GetAny(3)
+	values := reflect.ValueOf(v)
+	if names.Kind() != reflect.Slice || values.Kind() != reflect.Slice || names.Len() != values.Len() {
+		return
+	}
+	totals := make(map[string]int64)
+	for i := range names.Len() {
+		if name, ok := names.Index(i).Interface().(string); ok {
+			totals[name] = toInt64(values.Index(i).Interface())
+		}
+	}
+	total, known := totals[challengeOfMonth]
+	if !known && names.Len() > 0 {
+		return
+	}
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
+	now := h.nowFunc()
+	h.fameHistory.updatePoints(h.GetLocalPlayer(), PointsChallenge, now, func(p *PointsHistory, today *PointsDay) {
+		today.Total, p.Total = &total, &total
+		p.Daily = &DailyPoints{Day: now.UTC().Format(time.DateOnly), Points: totals[challengeOfDay]}
+	})
 }
 
 // favorCurrency is the place of Favor among the balances of a character.

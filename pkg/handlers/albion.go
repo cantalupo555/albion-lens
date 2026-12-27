@@ -778,28 +778,19 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 }
 
 // resolveOperationCode extracts the actual operation code from param[253].
-// Albion embeds the real code in the parameter dictionary, which can differ
-// from the Photon header byte. Mirrors the reference AlbionParser which
-// ignores the header byte and reads from parameters[253].
-func resolveOperationCode(headerCode byte, parameters photon.Params) byte {
+// The Photon header has only one byte for it, and the game has more than 255
+// operations: cut to a byte, 553 would pass for a change of map (41).
+func resolveOperationCode(headerCode byte, parameters photon.Params) int {
 	if parameters == nil {
-		return headerCode
+		return int(headerCode)
 	}
 	if code, ok := parameters.GetAny(events.ParamOperationCode); ok {
-		switch v := code.(type) {
-		case byte:
-			return v
-		case int:
-			return byte(v)
-		case int16:
-			return byte(v)
-		case int32:
-			return byte(v)
-		case int64:
-			return byte(v)
+		switch code.(type) {
+		case byte, int, int16, int32, int64:
+			return int(toInt64(code))
 		}
 	}
-	return headerCode
+	return int(headerCode)
 }
 
 // OnRequest handles operation requests (client -> server)
@@ -810,9 +801,7 @@ func (h *AlbionHandler) OnRequest(operationCode byte, parameters photon.Params) 
 // OnResponse handles operation responses (server -> client)
 func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMessage string, parameters photon.Params) {
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
-	operationCode = resolveOperationCode(operationCode, parameters)
-
-	switch operationCode {
+	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
 		// The Join response carries the local player's identity.
 		// parameters[2] is the Username (character name).
@@ -849,6 +838,9 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 				h.debugNotify(fmt.Sprintf("OpJoin source=%q pos=%s", sourceCluster, pos), nil)
 			}
 		}
+
+	case events.OperationGetPersonalSeasonTrackerData:
+		h.handleChallengeTotals(returnCode, parameters)
 
 	case events.OperationChangeCluster:
 		h.handleChangeCluster(parameters)
@@ -919,6 +911,10 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventMightAndFavorReceivedEvent:
 		h.handleMightAndFavor(parameters)
+		handled = true
+
+	case events.EventPersonalSeasonPointsGained:
+		h.handleChallengePoints(parameters)
 		handled = true
 
 	case events.EventNewShrine:
