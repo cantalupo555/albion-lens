@@ -30,6 +30,14 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 					"2026-12-27": {Total: 700, Gained: 50, Silver: 20},
 					"2026-12-25": {Total: 900, Gained: 100, Silver: 10},
 				}},
+				Points: map[handlers.PointKind]handlers.PointsHistory{
+					handlers.PointsMight: {Since: at, Days: map[string]handlers.PointsDay{
+						"2026-12-27": {Gained: 234921}, "2026-12-25": {Gained: 17596},
+					}},
+					handlers.PointsFavor: {Since: at, Total: new(int64(453317895)), Days: map[string]handlers.PointsDay{
+						"2026-12-27": {Total: new(int64(453317895)), Gained: 61900}, "2026-12-25": {Gained: 4636},
+					}},
+				},
 				Types: &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
 				Days: map[string]handlers.FameDay{
 					"2026-12-27": {
@@ -101,6 +109,7 @@ func TestProgressIsOldestFirst(t *testing.T) {
 	c := session.Character{CharacterFame: handlers.CharacterFame{
 		Days: map[string]handlers.FameDay{}, Profiles: map[string]handlers.FameProfile{},
 		ReSpec: &handlers.ReSpecHistory{Days: map[string]handlers.ReSpecDay{}},
+		Points: map[handlers.PointKind]handlers.PointsHistory{handlers.PointsMight: {Days: map[string]handlers.PointsDay{}}},
 	}}
 	var want []string
 	for day := 10; day < 30; day++ { // enough for a random order to show
@@ -109,9 +118,10 @@ func TestProgressIsOldestFirst(t *testing.T) {
 		c.Days[date] = handlers.FameDay{}
 		c.Profiles[date] = handlers.FameProfile{}
 		c.ReSpec.Days[date] = handlers.ReSpecDay{}
+		c.Points[handlers.PointsMight].Days[date] = handlers.PointsDay{}
 	}
 	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
-	var days, profiles, reSpec []string
+	var days, profiles, reSpec, points []string
 	for _, d := range got.Days {
 		days = append(days, d.Date)
 	}
@@ -121,8 +131,11 @@ func TestProgressIsOldestFirst(t *testing.T) {
 	for _, d := range got.ReSpec.Days {
 		reSpec = append(reSpec, d.Date)
 	}
-	if !slices.Equal(days, want) || !slices.Equal(profiles, want) || !slices.Equal(reSpec, want) {
-		t.Errorf("days = %v, profiles = %v, ReSpec = %v; want all %v", days, profiles, reSpec, want)
+	for _, d := range got.Points[handlers.PointsMight].Days {
+		points = append(points, d.Date)
+	}
+	if !slices.Equal(days, want) || !slices.Equal(profiles, want) || !slices.Equal(reSpec, want) || !slices.Equal(points, want) {
+		t.Errorf("days = %v, profiles = %v, ReSpec = %v, points = %v; want all %v", days, profiles, reSpec, points, want)
 	}
 }
 

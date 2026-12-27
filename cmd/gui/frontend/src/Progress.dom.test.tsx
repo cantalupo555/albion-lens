@@ -47,6 +47,7 @@ function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
     untyped: 0,
     types_since: null,
     respec: null,
+    points: {},
     ...more,
   };
 }
@@ -427,6 +428,55 @@ it("shows the ReSpec the character has and what it cost", async () => {
   ]);
   await open({ characters: [hero()] });
   expect(text()).toContain("ReSpec–Change maps in the game to see it.");
+});
+
+it("shows the points gained and the Favor the character has", async () => {
+  const points = {
+    might: {
+      since: "",
+      total: null,
+      days: [
+        { date: "2026-12-25", total: null, gained: 18.239 },
+        { date: "2026-12-27", total: null, gained: 0.8798 },
+      ],
+    },
+    favor: {
+      since: "",
+      total: 45331.7895,
+      days: [{ date: "2026-12-27", total: 45331.7895, gained: 12.75 }],
+    },
+  };
+  await open({ characters: [hero({ points })] });
+  expect(text()).toContain("PointsMight19+0.87 todayGained since Dec 25");
+  expect(text()).toContain("Favor45,331+12 todayWhat you have now");
+  expect(pressed()).not.toContain("Might");
+  click("Might");
+  click("Favor");
+  expect(charts()).toContain("Might: +19 in 30 days");
+  expect(charts()).toContain("Favor: +12 in 30 days");
+
+  await open({ characters: [hero()] });
+  expect(text()).toContain("Might–Defeat a mob to see it.");
+  expect(text()).toContain("Favor–Change maps in the game to see it.");
+  // Nothing left is not the same as not known.
+  await open({ characters: [hero({ points: { favor: { since: "", total: 0, days: [] } } })] });
+  expect(text()).toContain("Favor0What you have now");
+});
+
+it("groups what can be shown", async () => {
+  await open({ characters: [hero()] });
+  const groups = [...document.querySelectorAll("fieldset")].slice(2);
+  expect(
+    groups.map((group) => [
+      group.querySelector("legend")?.textContent,
+      ...[...group.querySelectorAll("button")].map((b) => b.textContent),
+    ]),
+  ).toEqual([
+    ["Fame", "Total fame", "PvP", "PvE", "Gathering", "Crafting", "Fishing"],
+    ["ReSpec", "ReSpec", "Silver spent on ReSpec"],
+    ["Points", "Might", "Favor"],
+    ["Kills", "Players killed"],
+  ]);
 });
 
 it("explains what is missing", async () => {

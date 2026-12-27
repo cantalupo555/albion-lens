@@ -1,7 +1,35 @@
 process.env.TZ = "America/New_York";
 
 import { describe, expect, it } from "vitest";
-import { formatClock, formatDateTime, formatElapsedMs, formatInt, formatUptime } from "./format";
+import {
+  formatAmount,
+  formatClock,
+  formatDateTime,
+  formatElapsedMs,
+  formatInt,
+  formatUptime,
+} from "./format";
+
+describe("formatAmount", () => {
+  it("leaves fractions out, except in a small amount", () => {
+    expect([45331.7895, 1234567, 25.99, 10, 9.999, 0.8798, 0.2318, 0].map(formatAmount)).toEqual([
+      "45,331",
+      "1,234,567",
+      "25",
+      "10",
+      "9.99",
+      "0.87",
+      "0.23",
+      "0",
+    ]);
+  });
+
+  it("is not misled by the sum of fractions", () => {
+    expect(0.7 + 0.1).toBeLessThan(0.8);
+    expect(formatAmount(0.7 + 0.1)).toBe("0.8");
+    expect(formatAmount(29.999999999999996)).toBe("30");
+  });
+});
 
 describe("formatInt", () => {
   it("groups thousands", () => {

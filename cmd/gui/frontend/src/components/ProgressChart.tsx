@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { formatInt } from "../format";
+import { formatAmount } from "../format";
 import { formatDay, gainOf, type Mode, type Point } from "../progress";
 import EmptyState from "./EmptyState";
 
@@ -9,13 +9,13 @@ const BASE = HEIGHT - 4;
 
 function describe(point: Point, mode: Mode): string {
   if (mode === "total") {
-    return point.total === null ? "no data" : formatInt(point.total);
+    return point.total === null ? "no data" : formatAmount(point.total);
   }
   if (point.gain === null) {
     return point.total === null ? "no data" : "first reading";
   }
-  const away = point.away > 0 ? ` (${formatInt(point.away)} while not tracked)` : "";
-  return `+${formatInt(point.gain)}${away}`;
+  const away = point.away > 0 ? ` (${formatAmount(point.away)} while not tracked)` : "";
+  return `+${formatAmount(point.gain)}${away}`;
 }
 
 /** One number over time, on its own scale: bars per day, or a line. */
@@ -38,7 +38,7 @@ export default function ProgressChart(props: { label: string; points: Point[]; m
       .join(" L");
   // A line needs two days, and a bar needs an earlier value to compare with.
   const enough = () => known().length > (props.mode === "gain" ? 0 : 1);
-  const summary = () => `+${formatInt(gainOf(props.points))} in ${props.points.length} days`;
+  const summary = () => `+${formatAmount(gainOf(props.points))} in ${props.points.length} days`;
   const pointed = () => {
     const point = props.points[at() ?? -1];
     return point && `${formatDay(point.date)}: ${describe(point, props.mode)}`;

@@ -4,11 +4,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CharacterDTO, FameDayDTO, ProgressDTO } from "./api";
 import {
   formatDay,
+  GROUPS,
   gainOf,
   gainSeen,
   gainToday,
   lastProfile,
   localDate,
+  METRICS,
   PERIODS,
   parseChoice,
   series,
@@ -132,6 +134,26 @@ describe("series", () => {
     };
     expect(series(later, "respec", 3, "2026-12-27").map((p) => p.gain)).toEqual([null, null, 50]);
     for (const metric of ["respec", "respec_silver"] as const) {
+      expect(values(alt, metric, "2026-12-28")).toEqual([["28", null, null]]);
+      expect(gainToday(alt, metric, "2026-12-28")).toBe(0);
+    }
+  });
+
+  it("adds up the Might seen, and shows the Favor left", () => {
+    expect(values(hero, "might", "2026-12-28")).toEqual([
+      ["25", 1.7596, 1.7596],
+      ["26", 0, 1.7596],
+      ["27", 23.4921, 25.2517],
+      ["28", 0, 25.2517],
+    ]);
+    // Dec 25 had no total yet.
+    expect(values(hero, "favor", "2026-12-28")).toEqual([
+      ["25", 0.4636, null],
+      ["26", null, null],
+      ["27", 6.19, 45331.7895],
+      ["28", 0, 45331.7895],
+    ]);
+    for (const metric of ["might", "favor"] as const) {
       expect(values(alt, metric, "2026-12-28")).toEqual([["28", null, null]]);
       expect(gainToday(alt, metric, "2026-12-28")).toBe(0);
     }
@@ -306,6 +328,10 @@ it("uses the local calendar day", () => {
   expect(localDate(new Date(2026, 11, 27, 0, 5))).toBe("2026-12-27");
   expect(localDate(new Date(2026, 11, 27, 23, 55))).toBe("2026-12-27");
   expect(formatDay("2026-12-27")).toBe("Dec 27");
+});
+
+it("has every metric in one group, in the same order", () => {
+  expect(GROUPS.flatMap((group) => group.ids)).toEqual(METRICS.map((m) => m.id));
 });
 
 it("keeps only the choices it knows", () => {
