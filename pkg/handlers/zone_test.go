@@ -470,7 +470,7 @@ func TestResolveOperationCode(t *testing.T) {
 		name       string
 		headerCode byte
 		params     photon.Params
-		want       byte
+		want       int
 	}{
 		{
 			name:       "param 253 overrides header (byte)",

@@ -754,6 +754,11 @@ const (
 	// parameters[0] (cluster string, parsed to derive MapType). Used to track
 	// the current zone the player is in.
 	OperationChangeCluster = 41
+
+	// OperationGetPersonalSeasonTrackerData is the server response with the
+	// challenge points of the local player, sent on every zone transition:
+	// parameters[2] has the names of the totals and parameters[3] the totals.
+	OperationGetPersonalSeasonTrackerData = 372
 )
 
 // EventCodeNames maps event codes to their string representation
