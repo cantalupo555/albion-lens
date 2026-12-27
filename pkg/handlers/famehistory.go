@@ -93,12 +93,14 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 		if f.characters == nil {
 			f.characters = make(map[string]CharacterFame)
 		}
+		// The gain that came with the first total was seen, so it counts.
+		start := min(max(0, before), total)
 		f.characters[name] = CharacterFame{
 			StartedAt:  now,
-			StartTotal: total,
+			StartTotal: start,
 			UpdatedAt:  now,
 			Total:      total,
-			Days:       map[string]FameDay{day: {Total: total}},
+			Days:       map[string]FameDay{day: {Total: total, Gained: total - start}},
 		}
 		f.following = name
 		return true

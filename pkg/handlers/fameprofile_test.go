@@ -97,7 +97,7 @@ func TestFameProfileKeepsLastOfEachDay(t *testing.T) {
 // the next gain counts from it.
 func TestFameProfileUpdatesTotal(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 3_100_000, 1000)
+	sendFame(h, 3_100_000, 0)
 	h = restart(t, h, "Hero", fameDay1)
 	openProfile(h, profileParams("Hero"))
 	sendFame(h, 3_140_990, 1000)
