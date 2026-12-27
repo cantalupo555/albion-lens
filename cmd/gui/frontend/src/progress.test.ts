@@ -222,10 +222,10 @@ describe("summarize", () => {
   });
 
   it("leaves fame earned while not tracked out of the days, not out of the gain", () => {
-    const c = player(on("2026-12-26", 50), on("2026-12-27", 20, 9000));
+    const c = player(on("2026-12-25", 0, 500), on("2026-12-26", 50), on("2026-12-27", 20, 9000));
     expect(summarize(c, 7, "2026-12-27")).toMatchObject({
-      gain: 9070,
-      away: 9000,
+      gain: 9570,
+      away: 9500,
       played: 2,
       average: 35,
       best: { date: "2026-12-26", gain: 50 },
