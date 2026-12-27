@@ -603,24 +603,45 @@ func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	seedFame(t, h, 999)
 
-	paths := newPersistPaths("", nil)
+	var warnings []string
+	paths := newPersistPaths("", func(_, format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	})
 	if err := paths.Save(h); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 
-	// Corrupt two of the files.
-	dataDir := filepath.Join(root, "albion-lens")
-	if err := os.WriteFile(filepath.Join(dataDir, sessionStatsFile), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, killDeathLogFile), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
+	corrupt := []string{sessionStatsFile, killDeathLogFile, fameHistoryFile}
+	for _, name := range corrupt {
+		if err := os.WriteFile(filepath.Join(root, "albion-lens", name), []byte("{bad"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Load must return an error (at least one file corrupt) but must not panic.
 	err := paths.Load(h)
 	if err == nil {
 		t.Error("expected error from load with corrupt files, got nil")
+	}
+	if len(warnings) != len(corrupt) {
+		t.Fatalf("warnings = %q, want one per corrupt file", warnings)
+	}
+	for i, name := range corrupt {
+		if !strings.Contains(warnings[i], "could not load "+name) {
+			t.Errorf("warning %d = %q, want it to name %s", i, warnings[i], name)
+		}
+	}
+
+	// A corrupt fame history alone is enough for an error.
+	fresh := newPersistPaths("", func(string, string, ...any) {})
+	if err := fresh.Save(handlers.NewAlbionHandler()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "albion-lens", fameHistoryFile), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.Load(h); err == nil {
+		t.Error("expected error from load with a corrupt fame history, got nil")
 	}
 }
 
@@ -696,7 +717,7 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 			events.ParamEventCode: int16(events.EventUpdateFame),
 		})
 	}
-	total := func(region string) int64 {
+	hero := func(region string) handlers.CharacterFame {
 		t.Helper()
 		f, err := storage.Load[struct {
 			Characters map[string]handlers.CharacterFame `json:"characters"`
@@ -704,7 +725,7 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return f.Characters["Hero"].Total
+		return f.Characters["Hero"]
 	}
 
 	send(5_000_000)
@@ -719,7 +740,11 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 	if err := paths.Save(h); err != nil {
 		t.Fatal(err)
 	}
-	if a, e := total("UserData-AMERICA"), total("UserData-EUROPE"); a != 5_001_000 || e != 200_000 {
-		t.Errorf("totals = %d (America), %d (Europe); want 5001000 and 200000", a, e)
+	// The start shows that America was loaded back, not started again.
+	if a := hero("UserData-AMERICA"); a.StartTotal != 5_000_000 || a.Total != 5_001_000 {
+		t.Errorf("America: start %d, total %d; want 5000000 and 5001000", a.StartTotal, a.Total)
+	}
+	if e := hero("UserData-EUROPE"); e.StartTotal != 200_000 || e.Total != 200_000 {
+		t.Errorf("Europe: start %d, total %d; want 200000 for both", e.StartTotal, e.Total)
 	}
 }

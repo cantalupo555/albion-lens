@@ -139,7 +139,14 @@ func (h *AlbionHandler) SaveFameHistory(path string) error {
 func (h *AlbionHandler) LoadFameHistory(path string) error {
 	f, err := storage.Load[fameHistoryFile](path)
 	if err != nil {
-		aside := path + ".corrupt-" + h.nowFunc().Format("20060102-150405")
+		base := path + ".corrupt-" + h.nowFunc().Format("20060102-150405")
+		aside := base
+		for i := 2; ; i++ { // never replace an earlier copy
+			if _, statErr := os.Lstat(aside); statErr != nil {
+				break
+			}
+			aside = fmt.Sprintf("%s-%d", base, i)
+		}
 		if renameErr := os.Rename(path, aside); renameErr != nil {
 			return errors.Join(err, renameErr)
 		}

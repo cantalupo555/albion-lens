@@ -66,6 +66,9 @@ func checkFame(t *testing.T, h *AlbionHandler, name string, start, total int64, 
 	if !reflect.DeepEqual(c.Days, days) {
 		t.Errorf("%s: days = %+v, want %+v", name, c.Days, days)
 	}
+	if now := h.nowFunc(); !c.UpdatedAt.Equal(now) {
+		t.Errorf("%s: updated at %v, want %v", name, c.UpdatedAt, now)
+	}
 	sum := c.StartTotal
 	for _, d := range c.Days {
 		sum += d.Gained + d.Away
@@ -83,6 +86,12 @@ func TestFameHistoryStartsAtFirstTotalSeen(t *testing.T) {
 	sendFame(h, 5_000_000, 1000)
 	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
 		"2026-12-27": {Total: 5_000_000},
+	})
+	started := fameDay1
+	h.nowFunc = func() time.Time { return started.Add(time.Hour) }
+	sendFame(h, 5_001_000, 1000)
+	checkFame(t, h, "Hero", 5_000_000, 5_001_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_001_000, Gained: 1000},
 	})
 	if got := h.fameHistory.snapshot()["Hero"].StartedAt; !got.Equal(fameDay1) {
 		t.Errorf("started at %v, want %v", got, fameDay1)
@@ -142,6 +151,10 @@ func TestFameHistorySeparatesCharacters(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
 	sendFame(h, 5_000_000, 1000)
 	joinAs(h, "Hero") // every map change repeats the character
+	sendFame(h, 5_000_000, 1000)
+	if got := h.GetTotalFame(); got != 1000 {
+		t.Errorf("fame gained = %d, want 1000: a repeated event counted after a map change", got)
+	}
 	sendFame(h, 5_001_000, 1000)
 
 	// A lower total was rejected as a duplicate of the other character's.
@@ -154,8 +167,10 @@ func TestFameHistorySeparatesCharacters(t *testing.T) {
 
 	joinAs(h, "Hero")
 	sendFame(h, 5_002_000, 1000)
-	checkFame(t, h, "Hero", 5_000_000, 5_002_000, map[string]FameDay{
-		"2026-12-27": {Total: 5_002_000, Gained: 2000},
+	// Growth beyond the reported gain is not "away" while following Hero.
+	sendFame(h, 5_003_500, 1000)
+	checkFame(t, h, "Hero", 5_000_000, 5_003_500, map[string]FameDay{
+		"2026-12-27": {Total: 5_003_500, Gained: 3500},
 	})
 	checkFame(t, h, "Alt", 200_000, 200_500, map[string]FameDay{
 		"2026-12-27": {Total: 200_500, Gained: 500},
@@ -213,6 +228,25 @@ func TestFameHistoryFiles(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(kept[0]); string(data) != "{bad" {
 		t.Errorf("copy = %q, want the original content", data)
+	}
+
+	// Another corrupt file in the same second must not replace the copies.
+	for _, content := range []string{"{bad again", "{bad once more"} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.LoadFameHistory(path); err == nil {
+			t.Fatal("corrupt file loaded without an error")
+		}
+	}
+	kept, _ = filepath.Glob(path + ".corrupt-*")
+	var contents []string
+	for _, k := range kept {
+		data, _ := os.ReadFile(k)
+		contents = append(contents, string(data))
+	}
+	if want := []string{"{bad", "{bad again", "{bad once more"}; !reflect.DeepEqual(contents, want) {
+		t.Errorf("copies = %q, want %q", contents, want)
 	}
 }
 
