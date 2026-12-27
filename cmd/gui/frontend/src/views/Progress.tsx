@@ -1,11 +1,18 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
-import { type CharacterDTO, getProgress, type PointKind, type ProgressDTO } from "../api";
+import {
+  type ChallengeDTO,
+  type CharacterDTO,
+  getProgress,
+  type PointKind,
+  type ProgressDTO,
+} from "../api";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
 import ProgressChart from "../components/ProgressChart";
 import { formatAmount, formatDateTime, formatInt } from "../format";
 import {
   type Choice,
+  challengeNow,
   FAME_TYPES,
   type FameType,
   formatDay,
@@ -100,11 +107,22 @@ function ReSpecCard(props: { character: CharacterDTO }) {
   );
 }
 
-function TypeCard(props: { label: string; value: string; today: number; note?: string }) {
+function TypeCard(props: {
+  label: string;
+  value: string;
+  goal?: number | undefined;
+  today: number;
+  note?: string;
+}) {
   return (
     <div class="rounded-xl border border-white/10 bg-panel p-4">
       <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
-      <p class="mt-1 text-xl font-semibold tabular-nums">{props.value}</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">
+        {props.value}
+        <Show when={props.goal}>
+          <span class="text-sm font-normal text-mist">{` / ${formatInt(props.goal ?? 0)}`}</span>
+        </Show>
+      </p>
       <Show when={props.today > 0}>
         <p class="mt-1 text-xs text-gold-bright">{`+${formatAmount(props.today)} today`}</p>
       </Show>
@@ -180,11 +198,23 @@ function TypeCards(props: { character: CharacterDTO }) {
   );
 }
 
-function PointCards(props: { character: CharacterDTO }) {
+function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null }) {
   const today = (kind: PointKind) => gainToday(props.character, kind, localDate(new Date()));
   const might = () => props.character.points.might?.days ?? [];
   const since = () => might()[0]?.date;
   const favor = () => props.character.points.favor;
+  const challenge = () => challengeNow(props.character, new Date());
+  const dailyBonus = (points: number) => {
+    const goal = props.goals?.daily;
+    if (goal && points >= goal) {
+      return "Daily bonus: done";
+    }
+    return `Daily bonus: ${formatAmount(points)}${goal ? ` / ${formatInt(goal)}` : ""}`;
+  };
+  const dailyNote = () => {
+    const now = challenge();
+    return now ? dailyBonus(now.daily) : "Change maps in the game to see it.";
+  };
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
     <section aria-labelledby="points" class="mt-6">
@@ -203,6 +233,13 @@ function PointCards(props: { character: CharacterDTO }) {
           value={amount(favor()?.total)}
           today={today("favor")}
           note={favor()?.total == null ? "Change maps in the game to see it." : "What you have now"}
+        />
+        <TypeCard
+          label="Challenge"
+          value={amount(challenge()?.total)}
+          goal={challenge() && props.goals?.total}
+          today={today("challenge")}
+          note={dailyNote()}
         />
       </div>
     </section>
@@ -381,7 +418,7 @@ export default function Progress() {
               <ReSpecCard character={c()} />
             </div>
             <TypeCards character={c()} />
-            <PointCards character={c()} />
+            <PointCards character={c()} goals={progress()?.challenge ?? null} />
             <section aria-labelledby="progress-by-day" class="mt-6">
               <h3 id="progress-by-day" class="section-title">
                 By day

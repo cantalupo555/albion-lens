@@ -88,6 +88,21 @@
         ]
       },
       "points": {
+        "challenge": {
+          "since": "2026-12-25T10:00:00Z",
+          "total": 696.4651,
+          "days": [
+            {
+              "date": "2026-12-27",
+              "total": 696.4651,
+              "gained": 696.4651
+            }
+          ],
+          "daily": {
+            "day": "2026-12-27",
+            "points": 696.4651
+          }
+        },
         "favor": {
           "since": "2026-12-25T10:00:00Z",
           "total": 45331.7895,
@@ -102,7 +117,8 @@
               "total": 45331.7895,
               "gained": 6.19
             }
-          ]
+          ],
+          "daily": null
         },
         "might": {
           "since": "2026-12-25T10:00:00Z",
@@ -118,7 +134,8 @@
               "total": null,
               "gained": 23.4921
             }
-          ]
+          ],
+          "daily": null
         }
       }
     },
@@ -138,5 +155,9 @@
       "points": {}
     }
   ],
-  "error": "Asia: cannot read"
+  "error": "Asia: cannot read",
+  "challenge": {
+    "daily": 1200,
+    "total": 600000
+  }
 }

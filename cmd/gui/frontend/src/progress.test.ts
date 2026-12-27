@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CharacterDTO, FameDayDTO, ProgressDTO } from "./api";
 import {
+  challengeNow,
   formatDay,
   GROUPS,
   gainOf,
@@ -173,9 +174,98 @@ describe("series", () => {
       ["29", 0, 0],
       ["30", 2, 0],
     ]);
-    for (const metric of ["might", "favor"] as const) {
+    expect(values(hero, "challenge", "2026-12-28")).toEqual([
+      ["27", 696.4651, 696.4651],
+      ["28", 0, 696.4651],
+    ]);
+    for (const metric of ["might", "favor", "challenge"] as const) {
       expect(values(alt, metric, "2026-12-28")).toEqual([["28", null, null]]);
       expect(gainToday(alt, metric, "2026-12-28")).toBe(0);
+    }
+  });
+
+  it("starts the challenge again with the month of the game", () => {
+    const challenge = (days: [string, number | null][], daily: string) => ({
+      ...hero,
+      types_since: null, // followed from its own first day
+      points: {
+        challenge: {
+          since: "",
+          total: null,
+          days: days.map(([date, total]) => ({ date, total, gained: 5 })),
+          daily: { day: daily, points: 5 },
+        },
+      },
+    });
+    const december = challenge([["2026-12-30", 900]], "2026-12-30");
+    expect(values(december, "challenge", "2027-01-02")).toEqual([
+      ["30", 5, 900],
+      ["31", 0, 900],
+      ["01", 0, 0],
+      ["02", 0, 0],
+    ]);
+    // The month was over in UTC, but not yet here.
+    const early = challenge([["2026-12-31", 5]], "2027-01-01");
+    expect(values(early, "challenge", "2027-01-01")).toEqual([
+      ["31", 5, 5],
+      ["01", 0, 5],
+    ]);
+    // And the other way around, east of UTC.
+    const late = challenge([["2027-01-01", 905]], "2026-12-31");
+    expect(values(late, "challenge", "2027-01-02")).toEqual([
+      ["01", 5, 905],
+      ["02", 0, 0],
+    ]);
+    // A day without a total changes neither what is known nor its month.
+    const untold = challenge(
+      [
+        ["2026-12-30", null],
+        ["2026-12-31", 5],
+        ["2027-01-01", null],
+      ],
+      "2027-01-01",
+    );
+    expect(values(untold, "challenge", "2027-01-02")).toEqual([
+      ["30", 5, null],
+      ["31", 5, 5],
+      ["01", 5, 5],
+      ["02", 0, 5],
+    ]);
+    const unknown = challenge([["2026-12-31", null]], "2026-12-31");
+    expect(values(unknown, "challenge", "2027-01-01")).toEqual([
+      ["31", 5, null],
+      ["01", null, null],
+    ]);
+    // Only the last total is known to be from another month than its day.
+    const played = challenge(
+      [
+        ["2026-12-31", 900],
+        ["2027-01-02", 5],
+      ],
+      "2027-01-02",
+    );
+    expect(values(played, "challenge", "2027-01-03")).toEqual([
+      ["31", 5, 900],
+      ["01", 0, 0],
+      ["02", 5, 5],
+      ["03", 0, 5],
+    ]);
+  });
+
+  it("knows the challenge of now in the time of the game", () => {
+    const at = (c: CharacterDTO, now: string) => challengeNow(c, new Date(now));
+    expect(at(hero, "2026-12-27T23:59:59Z")).toEqual({ total: 696.4651, daily: 696.4651 });
+    expect(at(hero, "2026-12-28T00:00:00Z")).toEqual({ total: 696.4651, daily: 0 });
+    expect(at(hero, "2027-01-01T00:00:00Z")).toEqual({ total: 0, daily: 0 });
+    expect(at(alt, "2026-12-27T12:00:00Z")).toBeUndefined();
+    const known = hero.points.challenge;
+    // The first of the month, when the game tells that there is nothing yet.
+    const empty = { total: 0, daily: { day: "2027-01-01", points: 0 } };
+    const fresh = { ...hero, points: { challenge: known && { ...known, ...empty } } };
+    expect(at(fresh, "2027-01-01T12:00:00Z")).toEqual({ total: 0, daily: 0 });
+    for (const missing of [{ total: null }, { daily: null }]) {
+      const c = { ...hero, points: { challenge: known && { ...known, ...missing } } };
+      expect(at(c, "2026-12-27T12:00:00Z")).toBeUndefined();
     }
   });
 

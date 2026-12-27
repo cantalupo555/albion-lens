@@ -39,18 +39,27 @@ type Zone struct {
 	Type  string `json:"y,omitempty"`
 }
 
+// Challenge has the goals of the challenge of one month, in points.
+type Challenge struct {
+	Month int   `json:"m"`
+	Daily int64 `json:"d"` // for the daily bonus
+	Total int64 `json:"t"` // for the whole month
+}
+
 // Data is what the app uses from the game's files.
 type Data struct {
 	Items []Item `json:"items"`
 	Mobs  []Mob  `json:"mobs"`
 	Zones []Zone `json:"zones"`
+	// Challenges is empty when the game does not tell them.
+	Challenges []Challenge `json:"challenges"`
 }
 
 // ErrNotFound means that no folder has the game's data files.
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 2
+const cacheVersion = 3
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -211,6 +220,11 @@ func stampFiles(folder string) ([]fileStamp, error) {
 		}
 		stamps = append(stamps, fileStamp{Size: info.Size(), Modified: info.ModTime()})
 	}
+	var challenges fileStamp // the app works without this file
+	if info, err := os.Stat(filepath.Join(folder, challengesFile)); err == nil {
+		challenges = fileStamp{Size: info.Size(), Modified: info.ModTime()}
+	}
+	stamps = append(stamps, challenges)
 	return stamps, nil
 }
 
@@ -227,6 +241,7 @@ func extract(folder string) (*Data, error) {
 	})
 	group.Go(func() (err error) { data.Mobs, err = readMobs(folder); return err })
 	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })
+	group.Go(func() error { data.Challenges = readChallenges(folder); return nil })
 	if err := group.Wait(); err != nil {
 		return nil, err
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
@@ -20,6 +21,7 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	sess := newFakeSession(new([]string))
 	sess.charactersErr = errors.New("Asia: cannot read")
+	sess.challenge = &gamedata.Challenge{Month: 12, Daily: 1200, Total: 600000}
 	sess.characters = []session.Character{
 		{
 			Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true,
@@ -37,6 +39,12 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 					handlers.PointsFavor: {Since: at, Total: new(int64(453317895)), Days: map[string]handlers.PointsDay{
 						"2026-12-27": {Total: new(int64(453317895)), Gained: 61900}, "2026-12-25": {Gained: 4636},
 					}},
+					handlers.PointsChallenge: {
+						Since: at, Total: new(int64(6964651)), Days: map[string]handlers.PointsDay{
+							"2026-12-27": {Total: new(int64(6964651)), Gained: 6964651},
+						},
+						Daily: &handlers.DailyPoints{Day: "2026-12-27", Points: 6964651},
+					},
 				},
 				Types: &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
 				Days: map[string]handlers.FameDay{
@@ -62,7 +70,11 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Stop()
+	before := time.Now()
 	progress, err := svc.GetProgress()
+	if sess.challengeAt.Before(before) || sess.challengeAt.After(time.Now()) {
+		t.Errorf("goals asked for %v, want now", sess.challengeAt)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +94,7 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 
 func TestGetProgressWithoutHistory(t *testing.T) {
 	got, err := json.Marshal(toProgressDTO(nil, nil))
-	if want := `{"characters":[],"error":""}`; err != nil || string(got) != want {
+	if want := `{"characters":[],"error":"","challenge":null}`; err != nil || string(got) != want {
 		t.Errorf("progress = %s, %v; want %s", got, err, want)
 	}
 }
@@ -188,5 +200,16 @@ func TestProgressTellsZeroPointsFromUnknown(t *testing.T) {
 	}
 	if days := favor.Days; days[0].Total != nil || days[1].Total == nil || *days[1].Total != 0 {
 		t.Errorf("days = %+v, want an unknown total and then 0", days)
+	}
+}
+
+func TestGetProgressWithoutGoals(t *testing.T) {
+	svc, _, _ := newTestService(t, newFakeSession(new([]string)))
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if progress, err := svc.GetProgress(); err != nil || progress.Challenge != nil {
+		t.Errorf("goals = %+v, %v; want none", progress.Challenge, err)
 	}
 }

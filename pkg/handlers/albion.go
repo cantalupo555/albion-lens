@@ -395,6 +395,9 @@ type AlbionHandler struct {
 	// Mob database for dungeon tier classification.
 	mobDB atomic.Pointer[MobDatabase]
 
+	// challenges are the goals of each month, nil until the game was read.
+	challenges atomic.Pointer[[]gamedata.Challenge]
+
 	// Discovery mode tracking
 	discoveredEvents map[int16]*DiscoveredEvent
 	discoveryMu      sync.RWMutex
@@ -761,8 +764,8 @@ func (h *AlbionHandler) GetTotalLoot() int {
 	return h.stats.lootNow()
 }
 
-// LoadGameData uses the items, mobs and zones of the installed game. It may run
-// while events are being handled.
+// LoadGameData uses the items, mobs, zones and challenge goals of the installed
+// game. It may run while events are being handled.
 func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	db := items.GetDatabase()
 	db.LoadGame(data.Items)
@@ -775,6 +778,20 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	h.mobDB.Store(mobs)
 
 	useGameZones(data.Zones)
+	h.challenges.Store(&data.Challenges)
+}
+
+// Challenge returns the goals of the challenge that is on at now. It reports
+// false when the installed game did not tell them.
+func (h *AlbionHandler) Challenge(now time.Time) (gamedata.Challenge, bool) {
+	if challenges := h.challenges.Load(); challenges != nil {
+		for _, c := range *challenges {
+			if c.Month == int(now.UTC().Month()) {
+				return c, true
+			}
+		}
+	}
+	return gamedata.Challenge{}, false
 }
 
 // resolveOperationCode extracts the actual operation code from param[253].

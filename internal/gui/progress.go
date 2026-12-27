@@ -54,6 +54,20 @@ type PointsDTO struct {
 	// Total is what the character has, null when the game did not tell.
 	Total *float64       `json:"total"`
 	Days  []PointsDayDTO `json:"days"` // oldest first
+	// Daily is the progress of the daily bonus, for the challenge only.
+	Daily *DailyPointsDTO `json:"daily"`
+}
+
+// DailyPointsDTO is what was gained on one day of the game, which is in UTC.
+type DailyPointsDTO struct {
+	Day    string  `json:"day"`
+	Points float64 `json:"points"`
+}
+
+// ChallengeDTO has the goals of the challenge of the month, in points.
+type ChallengeDTO struct {
+	Daily int64 `json:"daily"`
+	Total int64 `json:"total"`
 }
 
 // PointsDayDTO is one day. Total can fall, since some points can be spent.
@@ -103,6 +117,8 @@ type FameProfileDTO struct {
 type ProgressDTO struct {
 	Characters []CharacterDTO `json:"characters"`
 	Error      string         `json:"error"`
+	// Challenge is null when the installed game did not tell the goals.
+	Challenge *ChallengeDTO `json:"challenge"`
 }
 
 // GetProgress returns the fame history of every character. It grows with
@@ -115,7 +131,11 @@ func (s *Service) GetProgress() (ProgressDTO, error) {
 		return ProgressDTO{}, errors.New("gui: session not started")
 	}
 	characters, err := sess.Characters()
-	return toProgressDTO(characters, err), nil
+	progress := toProgressDTO(characters, err)
+	if goals, ok := sess.Challenge(time.Now()); ok {
+		progress.Challenge = &ChallengeDTO{Daily: goals.Daily, Total: goals.Total}
+	}
+	return progress, nil
 }
 
 func toProgressDTO(characters []session.Character, err error) ProgressDTO {
@@ -188,6 +208,9 @@ func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory) map[handl
 	out := make(map[handlers.PointKind]PointsDTO, len(points))
 	for kind, p := range points {
 		dto := PointsDTO{Since: p.Since, Total: whole(p.Total), Days: make([]PointsDayDTO, 0, len(p.Days))}
+		if p.Daily != nil {
+			dto.Daily = &DailyPointsDTO{Day: p.Daily.Day, Points: float64(p.Daily.Points) / 10000}
+		}
 		for _, date := range slices.Sorted(maps.Keys(p.Days)) {
 			d := p.Days[date]
 			dto.Days = append(dto.Days, PointsDayDTO{Date: date, Total: whole(d.Total), Gained: float64(d.Gained) / 10000})

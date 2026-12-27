@@ -73,6 +73,7 @@ function close() {
 afterEach(() => {
   close();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   api.getProgress.mockReset();
 });
@@ -85,7 +86,7 @@ async function settle(ms = 0) {
 async function open(progress?: Partial<ProgressDTO>) {
   close();
   if (progress) {
-    api.getProgress.mockResolvedValue({ characters: [], error: "", ...progress });
+    api.getProgress.mockResolvedValue({ characters: [], error: "", challenge: null, ...progress });
   }
   const root = document.createElement("div");
   document.body.append(root);
@@ -439,11 +440,13 @@ it("shows the points gained and the Favor the character has", async () => {
         { date: "2026-12-25", total: null, gained: 18.239 },
         { date: "2026-12-27", total: null, gained: 0.8798 },
       ],
+      daily: null,
     },
     favor: {
       since: "",
       total: 45331.7895,
       days: [{ date: "2026-12-27", total: 45331.7895, gained: 12.75 }],
+      daily: null,
     },
   };
   await open({ characters: [hero({ points })] });
@@ -471,15 +474,56 @@ it("shows the points gained and the Favor the character has", async () => {
   // Only fights so far, and a file that lost its days.
   const fights = [{ date: "2026-12-27", total: null, gained: 3 }];
   const partial = {
-    might: { since: "", total: null, days: [] },
-    favor: { since: "", total: null, days: fights },
+    might: { since: "", total: null, days: [], daily: null },
+    favor: { since: "", total: null, days: fights, daily: null },
   };
   await open({ characters: [hero({ points: partial })] });
   expect(text()).toContain("Might–Defeat a mob to see it.");
   expect(text()).toContain("Favor–+3 todayChange maps in the game to see it.");
   // Nothing left is not the same as not known.
-  await open({ characters: [hero({ points: { favor: { since: "", total: 0, days: [] } } })] });
+  await open({
+    characters: [hero({ points: { favor: { since: "", total: 0, days: [], daily: null } } })],
+  });
   expect(text()).toContain("Favor0What you have now");
+});
+
+it("shows the challenge of the month and its daily bonus", async () => {
+  // Behind UTC, so the game's day ends in the evening.
+  vi.stubEnv("TZ", "America/New_York");
+  expect(new Date(2026, 11, 27).getTimezoneOffset()).toBe(300);
+  const challenge = {
+    since: "",
+    total: 9696.4651,
+    days: [{ date: "2026-12-27", total: 9696.4651, gained: 86.2 }],
+    daily: { day: "2026-12-27", points: 696.4651 },
+  };
+  const at = async (when: string, points = challenge, goals = { daily: 1200, total: 600000 }) => {
+    vi.setSystemTime(new Date(when));
+    await open({ characters: [hero({ points: { challenge: points } })], challenge: goals });
+  };
+  await at("2026-12-27T15:00:00Z");
+  expect(text()).toContain("Challenge9,696 / 600,000+86 todayDaily bonus: 696 / 1,200");
+  click("Challenge");
+  expect(charts()).toContain("Challenge: +86 in 30 days");
+  await at("2026-12-28T00:00:00Z");
+  expect(text()).toContain("Challenge9,696 / 600,000+86 todayDaily bonus: 0 / 1,200");
+  await at("2027-01-01T00:00:00Z");
+  expect(text()).toContain("Challenge0 / 600,000");
+  await at("2026-12-27T15:00:00Z", { ...challenge, daily: { day: "2026-12-27", points: 1200 } });
+  expect(text()).toContain("Daily bonus: done");
+
+  // The installed game was not found.
+  await open({ characters: [hero({ points: { challenge } })] });
+  expect(text()).toContain("Challenge9,696+86 todayDaily bonus: 696");
+  expect(text()).not.toContain("Daily bonus: 696 /");
+  // Only fights so far.
+  const fights = [{ date: "2026-12-27", total: null, gained: 3 }];
+  const partial = { challenge: { since: "", total: null, days: fights, daily: null } };
+  const goals = { daily: 1200, total: 600000 };
+  await open({ characters: [hero({ points: partial })], challenge: goals });
+  expect(text()).toContain("Challenge–+3 todayChange maps in the game to see it.");
+  await open({ characters: [hero()], challenge: goals });
+  expect(text()).toContain("Challenge–Change maps in the game to see it.");
 });
 
 it("groups what can be shown", async () => {
@@ -493,7 +537,7 @@ it("groups what can be shown", async () => {
   ).toEqual([
     ["Fame", "Total fame", "PvP", "PvE", "Gathering", "Crafting", "Fishing"],
     ["ReSpec", "ReSpec", "Silver spent on ReSpec"],
-    ["Points", "Might", "Favor"],
+    ["Points", "Might", "Favor", "Challenge"],
     ["Kills", "Players killed"],
   ]);
 });
@@ -585,7 +629,7 @@ it("ignores an answer that comes after it was closed", async () => {
   );
   await open();
   close();
-  answer({ characters: [hero()], error: "" });
+  answer({ characters: [hero()], error: "", challenge: null });
   await settle(REFRESH_MS * 2);
   api.getProgress.mockImplementationOnce(
     () =>

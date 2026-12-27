@@ -177,12 +177,22 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	handle := NewManagerHandle(session.New(session.Options{
 		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
 	}))
+	if _, ok := handle.Challenge(time.Now()); ok {
+		t.Error("goals before the start")
+	}
 	_ = handle.Start() // the capture fails, after the handler is ready
 	if err := handle.ChooseGameFolder(t.TempDir()); err == nil {
 		t.Error("a folder without the game gave no error")
 	}
 	if err := handle.ChooseGameFolder(game); err != nil {
 		t.Fatal(err)
+	}
+	january := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
+	if got, ok := handle.Challenge(january); !ok || got.Daily != 1200 || got.Total != 600000 {
+		t.Errorf("challenge = %+v", got)
+	}
+	if got, ok := handle.Challenge(january.AddDate(0, 2, 0)); ok {
+		t.Errorf("goals of a month without any = %+v", got)
 	}
 	if got := handle.Source().Snapshot().GameData; got.Folder != game || got.Items == 0 {
 		t.Errorf("got %+v", got)

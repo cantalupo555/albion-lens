@@ -16,6 +16,7 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "respec_silver", label: "Silver spent on ReSpec" },
   { id: "might", label: "Might" },
   { id: "favor", label: "Favor" },
+  { id: "challenge", label: "Challenge" },
   { id: "players_killed", label: "Players killed" },
 ];
 
@@ -23,7 +24,7 @@ export const METRICS: { id: MetricId; label: string }[] = [
 export const GROUPS: { label: string; ids: MetricId[] }[] = [
   { label: "Fame", ids: ["total", "pvp", "pve", "gathering", "crafting", "fishing"] },
   { label: "ReSpec", ids: ["respec", "respec_silver"] },
-  { label: "Points", ids: ["might", "favor"] },
+  { label: "Points", ids: ["might", "favor", "challenge"] },
   { label: "Kills", ids: ["players_killed"] },
 ];
 
@@ -150,20 +151,45 @@ function reSpecByDay(character: CharacterDTO, metric: "respec" | "respec_silver"
   );
 }
 
-/**
- * Might has no total in the game, so its total is all that was seen being
- * gained. A day when the game told no Favor keeps the last one known.
- */
+/** Might has no total in the game, so its total is all that was seen being gained. */
 function pointsByDay(character: CharacterDTO, kind: PointKind): Map<string, Known> {
   let gained = 0;
-  let total: number | null = null;
   return new Map(
     character.points[kind]?.days.map((d) => {
       gained += d.gained;
-      total = kind === "might" ? gained : (d.total ?? total);
-      return [d.date, { gain: d.gained, total, away: 0 }];
+      return [d.date, { gain: d.gained, total: kind === "might" ? gained : d.total, away: 0 }];
     }),
   );
+}
+
+/**
+ * The challenge as it is now. The game starts the month and the daily bonus
+ * again at midnight UTC, which the history only knows after the next gain.
+ */
+export function challengeNow(
+  character: CharacterDTO,
+  now: Date,
+): { total: number; daily: number } | undefined {
+  const points = character.points.challenge;
+  if (points?.total == null || !points.daily) {
+    return undefined;
+  }
+  const today = now.toISOString().slice(0, 10);
+  const { day, points: daily } = points.daily;
+  return {
+    total: day.slice(0, 7) === today.slice(0, 7) ? points.total : 0,
+    daily: day === today ? daily : 0,
+  };
+}
+
+/**
+ * Tells the month of the game that the challenge total of a local day belongs
+ * to. The game counts in UTC, and tells the exact day of the last total only.
+ */
+function challengeMonths(character: CharacterDTO): (date: string) => string {
+  const points = character.points.challenge;
+  const last = points?.days.filter((d) => d.total !== null).at(-1)?.date;
+  return (date) => (date === last && points?.daily ? points.daily.day : date).slice(0, 7);
 }
 
 /** The local day Albion Lens began to tell the types. */
@@ -184,6 +210,7 @@ function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
       return reSpecByDay(character, metric);
     case "might":
     case "favor":
+    case "challenge":
       return pointsByDay(character, metric);
     default:
       return typeByDay(character, metric);
@@ -203,6 +230,7 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
       return character.respec?.days[0]?.date;
     case "might":
     case "favor":
+    case "challenge":
       return character.points[metric]?.days[0]?.date;
     default:
       return sinceDay(character);
@@ -211,7 +239,8 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
 
 /**
  * The points of one metric for the last days up to today. Days without play
- * keep the total once Albion Lens follows the metric. Before that, and for what
+ * keep the total once Albion Lens follows the metric, except that the challenge
+ * starts again every month. Before that, and for what
  * only the profile shows, they have no data, and what was gained in between
  * belongs to the next day that has.
  */
@@ -228,17 +257,25 @@ export function series(
   const last = Math.max(toDay(today), toDay(dates.at(-1) ?? today)); // the clock may have gone back
   const from = days > 0 ? last - days + 1 : toDay(first);
 
+  const monthOf = challengeMonths(character);
   const points: Point[] = [];
   let total: number | null = null;
+  let month = "";
   for (let day = Math.min(from, toDay(first)); day <= last; day++) {
     const date = fromDay(day);
     const value = known.get(date);
-    total = value?.total ?? total;
+    if (metric === "challenge" && total !== null && date.slice(0, 7) > month) {
+      total = 0;
+    }
+    if (value && value.total !== null) {
+      total = value.total;
+      month = monthOf(date);
+    }
     if (day < from) {
       continue; // only to know the total before the period
     }
     if (value) {
-      points.push({ date, ...value });
+      points.push({ date, ...value, total });
     } else if (followed && date > followed && total !== null) {
       points.push({ date, gain: 0, total, away: 0 });
     } else {
