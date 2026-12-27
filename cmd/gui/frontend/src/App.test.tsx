@@ -207,6 +207,25 @@ describe("App wiring", () => {
     expect(h.offs.slice(offsBefore)).toEqual(["snapshot", "events", "log"]);
   });
 
+  it("keeps the top bar on every page, in a column that long names cannot widen", async () => {
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    h.store.applySnapshot({ ...h.store.emptySnapshot(), player: "Tester", online: true });
+    for (const view of ["dashboard", "settings"] as const) {
+      h.store.setActiveView(view);
+      const html = renderToString(() => createComponent(App, {}));
+      const column = html.indexOf('class="min-w-0 flex-1"');
+      const bar = html.indexOf("<header");
+      expect(column).toBeGreaterThan(html.indexOf("</aside>"));
+      expect(bar).toBeGreaterThan(column);
+      expect(html.indexOf("<main")).toBeGreaterThan(bar);
+      const text = html.slice(bar, html.indexOf("</header>"));
+      expect(text).toContain("Tester");
+      expect(text).toContain("Online");
+    }
+  });
+
   it("renders the seeded non-default view and names it current", async () => {
     h.store.setActiveView("eventlog");
     const { createComponent } = await import("@solidjs/web");

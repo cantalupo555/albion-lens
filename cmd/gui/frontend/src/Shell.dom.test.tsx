@@ -48,6 +48,7 @@ afterEach(() => {
 const toggle = () => document.querySelector<HTMLButtonElement>("aside button[aria-label]");
 const page = (view: string) =>
   document.querySelector<HTMLButtonElement>(`button[data-view="${view}"]`);
+const values = () => [...document.querySelectorAll("dd")];
 const facts = () =>
   [...document.querySelectorAll("dt")].map((dt) => [
     dt.textContent,
@@ -83,6 +84,16 @@ it("collapses, keeps the names of the pages, and remembers it", () => {
   expect(page("zone")?.textContent).toBe("Map history4");
 });
 
+it("groups the pages under titles, hidden when collapsed", () => {
+  open();
+  const titles = () => [...document.querySelectorAll("nav p")];
+  expect(titles().map((title) => title.textContent)).toEqual(["Activity", "Diagnostics"]);
+  expect(titles().some((title) => title.classList.contains("sr-only"))).toBe(false);
+  toggle()?.click();
+  flush();
+  expect(titles().map((title) => title.className)).toEqual(["sr-only", "sr-only"]);
+});
+
 it("collapses even when nothing can be stored", () => {
   const broken = () => {
     throw new Error("denied");
@@ -102,6 +113,7 @@ it("tells who is playing and where", () => {
     ["Server", "Unknown"],
     ["Zone", "Not detected yet"],
   ]);
+  expect(values().every((value) => value.classList.contains("text-mist"))).toBe(true);
   const status = document.querySelector('header [role="status"]');
   expect(status?.textContent).toBe("Offline");
   expect(status?.querySelector("span")?.className).toContain("bg-mist");
@@ -118,6 +130,8 @@ it("tells who is playing and where", () => {
     ["Server", "Europe"],
     ["Zone", "Elms"],
   ]);
+  expect(values().some((value) => value.classList.contains("text-mist"))).toBe(false);
+  expect(values().map((value) => value.title)).toEqual(["Tester", "Europe", "Elms"]); // may be cut
   expect(status?.textContent).toBe("Online");
   expect(status?.querySelector("span")?.className).toContain("bg-emerald-400");
 });
