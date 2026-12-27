@@ -53,7 +53,8 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	if strings.TrimSpace(string(want)) != string(got) {
+	// Git checks the file out with CRLF on Windows.
+	if strings.TrimSpace(strings.ReplaceAll(string(want), "\r\n", "\n")) != string(got) {
 		t.Errorf("progress = %s\nwant %s", got, want)
 	}
 }
