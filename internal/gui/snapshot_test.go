@@ -290,6 +290,12 @@ func TestConvertEventPayloads(t *testing.T) {
 			},
 		},
 		{
+			name:    "silver without a source",
+			event:   backend.GameEvent{Type: "silver", Timestamp: ts, Data: &handlers.SilverEventData{Amount: 42, Total: 9000, LootedBy: "Tester"}},
+			wantMsg: "💰 Tester looted silver (42) | Total: 9000",
+			check:   func(*testing.T, *EventDataDTO) {},
+		},
+		{
 			name:    "silver uncounted keeps amount and total",
 			event:   backend.GameEvent{Type: "silver", Timestamp: ts, Data: &handlers.SilverEventData{Amount: 42, Total: 9000, LootedBy: "Tester", LootedFrom: "Mob", Counted: false}},
 			wantMsg: "💰 Tester looted silver (42) from Mob | Total: 9000",
@@ -575,16 +581,17 @@ var updateSnapshotFixture = flag.Bool("update", false, "update testdata/snapshot
 func literalSnapshot() Snapshot {
 	entered := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
 	return Snapshot{
-		Player:    "Tester",
-		Online:    true,
-		Debug:     false,
-		Discovery: true,
-		Server:    ServerDTO{Name: "Europe", Known: true},
-		Zone:      ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
-		GameData:  GameDataDTO{Folder: "/games/albion", Items: 12255},
-		Session:   StatValuesDTO{Fame: 321, Silver: 432, Respec: 54, RespecSilver: 65, Kills: 6, Deaths: 8, Loot: 9},
-		Totals:    StatValuesDTO{Fame: 1234, Silver: 9999, Respec: 100, RespecSilver: 250, Kills: 7, Deaths: 3, Loot: 2},
-		Today:     StatValuesDTO{Fame: 555, Silver: 500, Respec: 66, RespecSilver: 77, Kills: 1, Deaths: 0, Loot: 1},
+		Player:      "Tester",
+		Online:      true,
+		Debug:       false,
+		Discovery:   true,
+		Server:      ServerDTO{Name: "Europe", Known: true},
+		Zone:        ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
+		GameData:    GameDataDTO{Folder: "/games/albion", Items: 12255},
+		Session:     StatValuesDTO{Fame: 321, Silver: 432, Respec: 54, RespecSilver: 65, Kills: 6, Deaths: 8, Loot: 9},
+		Totals:      StatValuesDTO{Fame: 1234, Silver: 9999, Respec: 100, RespecSilver: 250, Kills: 7, Deaths: 3, Loot: 2},
+		TotalsSince: "2026-12-27",
+		Today:       StatValuesDTO{Fame: 555, Silver: 500, Respec: 66, RespecSilver: 77, Kills: 1, Deaths: 0, Loot: 1},
 		Parser: ParserDTO{
 			PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2,
 			EventsDecoded: 42, EventsDropped: 3, PacketsPerSecond: 1.5, UptimeSeconds: 120,
@@ -728,7 +735,7 @@ func TestAPIMethodNamesMatchFrontendClient(t *testing.T) {
 func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	today := time.Now().Format("2006-01-02")
-	contents := fmt.Sprintf(`{"version":2,"fame":9999,"silver":8888,"respec":777,"respec_silver":666,"kills":55,"deaths":44,"loot":33,"daily":{"%s":{"fame":1111,"silver":2222,"respec":333,"respec_silver":444,"kills":5,"deaths":4,"loot":3}},"saved_at":"2026-12-06T15:04:05Z"}`, today)
+	contents := fmt.Sprintf(`{"version":2,"fame":9999,"silver":8888,"respec":777,"respec_silver":666,"kills":55,"deaths":44,"loot":33,"daily":{"%s":{"fame":1111,"silver":2222,"respec":333,"respec_silver":444,"kills":5,"deaths":4,"loot":3}},"since":"2026-12-05","saved_at":"2026-12-06T15:04:05Z"}`, today)
 	path := filepath.Join(t.TempDir(), "stats.json")
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("write totals file: %v", err)
@@ -754,6 +761,9 @@ func TestBuildSnapshotDistinctTotalsAndToday(t *testing.T) {
 	wantTotals := StatValuesDTO{Fame: 9999, Silver: 8888, Respec: 777, RespecSilver: 666, Kills: 55, Deaths: 44, Loot: 33}
 	if snap.Totals != wantTotals {
 		t.Errorf("Totals = %#v, want %#v", snap.Totals, wantTotals)
+	}
+	if snap.TotalsSince != "2026-12-05" {
+		t.Errorf("TotalsSince = %q", snap.TotalsSince)
 	}
 	wantToday := StatValuesDTO{Fame: 1111, Silver: 2222, Respec: 333, RespecSilver: 444, Kills: 5, Deaths: 4, Loot: 3}
 	if snap.Today != wantToday {

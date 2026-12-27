@@ -117,6 +117,14 @@ func TestFormatEventMessageSilver(t *testing.T) {
 	}
 }
 
+func TestFormatEventMessageSilverWithoutSource(t *testing.T) {
+	data := &handlers.SilverEventData{Amount: 750, Total: 3000, LootedBy: "PlayerA"}
+	got := EventLog{fullNumbers: true}.formatEventMessage(Event{Type: "silver", Data: data})
+	if want := "💰 PlayerA looted silver (750) | Total: 3000"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestFormatEventMessageLoot(t *testing.T) {
 	e := EventLog{fullNumbers: true}
 

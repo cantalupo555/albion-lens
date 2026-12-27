@@ -1,0 +1,140 @@
+package handlers
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+func sendEvent(h *AlbionHandler, code events.EventCode, params photon.MapParams) {
+	params[events.ParamEventCode] = int16(code)
+	h.OnEvent(byte(code&0xff), params)
+}
+
+// grabSilver sends what the game does, which leaves out where it came from.
+func grabSilver(h *AlbionHandler, taker int32, name string, amount int32) {
+	sendEvent(h, events.EventOtherGrabbedLoot, photon.MapParams{0: taker, 2: name, 3: true, 5: amount})
+}
+
+// silverHandler returns a handler, its clock and the silver it reported.
+func silverHandler() (h *AlbionHandler, now *time.Time, got *[]string) {
+	h, now, got = NewAlbionHandler(), new(time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC)), new([]string)
+	h.nowFunc = func() time.Time { return *now }
+	h.SetLocalPlayer("Hero")
+	h.SetEventCallback(func(kind, _ string, data any) {
+		if d, ok := data.(*SilverEventData); ok && kind == "silver" {
+			*got = append(*got, fmt.Sprintf("%s %d%s", d.LootedBy, d.Amount, d.From()))
+		}
+	})
+	return h, now, got
+}
+
+func checkSilver(t *testing.T, got *[]string, want ...string) {
+	t.Helper()
+	if len(*got)+len(want) > 0 && !reflect.DeepEqual(*got, want) {
+		t.Errorf("reported %q, want %q", *got, want)
+	}
+	*got = nil
+}
+
+// The values are those of real recordings.
+func TestSilverSource(t *testing.T) {
+	h, _, got := silverHandler()
+	grabSilver(h, 109, "Hero", 1383375)
+	if total := h.GetTotalSilver(); total != 138 {
+		t.Errorf("silver = %d before its source, want 138", total)
+	}
+	checkSilver(t, got)
+	sendEvent(h, events.EventUpdateMoney, photon.MapParams{0: int32(109), 1: int64(39736212646)})
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(77), 2: int32(77)}) // of another player
+	checkSilver(t, got)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128), 3: int32(1383375)})
+	checkSilver(t, got, "Hero 138 from the ground")
+
+	grabSilver(h, 340030, "Other", 340000000)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(340030), 2: int32(340030), 3: int32(340000000)})
+	checkSilver(t, got, "Other 34000 from a silver bag")
+
+	// Only once, and without the silver there is nothing to report.
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(340030), 2: int32(340030)})
+	checkSilver(t, got)
+	if total := h.GetTotalSilver(); total != 138 {
+		t.Errorf("silver = %d, want 138", total)
+	}
+}
+
+func TestSilverWithoutSource(t *testing.T) {
+	h, now, got := silverHandler()
+	// The source did not come, and any later event shows that.
+	grabSilver(h, 109, "Hero", 1383375)
+	*now = now.Add(silverWait - 1)
+	sendEvent(h, events.EventLeave, photon.MapParams{0: int32(5)})
+	checkSilver(t, got)
+	*now = now.Add(1)
+	sendEvent(h, events.EventLeave, photon.MapParams{0: int32(5)})
+	checkSilver(t, got, "Hero 138")
+
+	// The next silver came first.
+	grabSilver(h, 109, "Hero", 1383375)
+	grabSilver(h, 109, "Hero", 920000)
+	checkSilver(t, got, "Hero 138")
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109)})
+	checkSilver(t, got, "Hero 92")
+
+	// Nothing says who took it, so nothing could match it.
+	grabSilver(h, 0, "Hero", 1383375)
+	checkSilver(t, got, "Hero 138")
+}
+
+func TestTotalsSince(t *testing.T) {
+	h, now, _ := silverHandler()
+	since := func(want string) {
+		t.Helper()
+		if got := h.CurrentStats(*now).Since; got != want {
+			t.Errorf("since = %q, want %q", got, want)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "stats.json")
+	since("")
+	grabSilver(h, 109, "Hero", 1383375)
+	since("2026-12-27")
+	*now = now.AddDate(1, 0, 0) // the first day is pruned
+	h.stats.addKill(*now)
+	since("2026-12-27")
+	if err := h.SaveTotalStats(path); err != nil {
+		t.Fatal(err)
+	}
+	h.ResetPersistedState()
+	since("")
+	h.stats.addKill(*now)
+	since("2027-12-27")
+	if err := h.LoadTotalStats(path); err != nil {
+		t.Fatal(err)
+	}
+	since("2026-12-27")
+
+	for name, c := range map[string]struct{ file, before, after string }{
+		"empty": {`{}`, "", "2027-12-27"},
+		"all days": {`{"fame": 3, "silver": 2, "respec": 5, "respec_silver": 7, "kills": 4, "deaths": 6, "loot": 8, "daily": {
+			"2026-12-26": {"fame": 1, "silver": 2, "kills": 4, "deaths": 6}, "2026-12-25": {"fame": 2, "respec": 5, "respec_silver": 7, "loot": 8}}}`, "2026-12-25", "2026-12-25"},
+		"lost days": {`{"fame": 9, "daily": {"2026-12-26": {"fame": 1}}}`, "", ""},
+		"no days":   {`{"loot": 9}`, "", ""},
+	} {
+		if err := os.WriteFile(path, []byte(c.file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.LoadTotalStats(path); err != nil {
+			t.Fatal(err)
+		}
+		t.Log(name)
+		since(c.before)
+		h.stats.addFame(1, *now)
+		since(c.after)
+	}
+}

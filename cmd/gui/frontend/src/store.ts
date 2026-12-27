@@ -26,6 +26,7 @@ export function emptySnapshot(): Snapshot {
     game_data: { folder: "", items: 0 },
     session: zeroStats(),
     totals: zeroStats(),
+    totals_since: "",
     today: zeroStats(),
     parser: {
       packets_received: 0,

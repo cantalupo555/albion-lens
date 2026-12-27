@@ -41,6 +41,7 @@ describe("wire fixture", () => {
         deaths: 3,
         loot: 2,
       },
+      totals_since: "2026-12-27",
       today: {
         fame: 555,
         silver: 500,

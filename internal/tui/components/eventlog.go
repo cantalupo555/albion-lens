@@ -208,10 +208,10 @@ func (e EventLog) formatEventMessage(event Event) string {
 		}
 	case "silver":
 		if data, ok := event.Data.(*handlers.SilverEventData); ok && data != nil {
-			return fmt.Sprintf("💰 %s looted silver (%s) from %s | Total: %s",
+			return fmt.Sprintf("💰 %s looted silver (%s)%s | Total: %s",
 				data.LootedBy,
 				FormatNumber(data.Amount, e.fullNumbers),
-				data.LootedFrom,
+				data.From(),
 				FormatNumber(data.Total, e.fullNumbers))
 		}
 	case "respec":

@@ -127,6 +127,7 @@ type Snapshot struct {
 	GameData      GameDataDTO      `json:"game_data"`
 	Session       StatValuesDTO    `json:"session"`
 	Totals        StatValuesDTO    `json:"totals"`
+	TotalsSince   string           `json:"totals_since"` // local day; empty when unknown
 	Today         StatValuesDTO    `json:"today"`
 	Parser        ParserDTO        `json:"parser"`
 	ActiveDungeon *DungeonRunDTO   `json:"active_dungeon,omitempty"`
@@ -279,6 +280,7 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 	stats := h.CurrentStats(time.Now())
 	snap.Session = StatValuesDTO(stats.Session)
 	snap.Totals = StatValuesDTO(stats.Total)
+	snap.TotalsSince = stats.Since
 	snap.Today = StatValuesDTO(stats.Today)
 
 	recent, active := h.RecentDungeonRuns(500)
@@ -356,7 +358,7 @@ func ConvertEvent(ev backend.GameEvent) EventDTO {
 		}
 		data.Silver = &SilverDataDTO{Amount: d.Amount, Total: d.Total, Daily: d.Daily, Counted: d.Counted, LootedBy: d.LootedBy, LootedFrom: d.LootedFrom}
 		if dto.Message == "" {
-			dto.Message = fmt.Sprintf("💰 %s looted silver (%d) from %s | Total: %d", d.LootedBy, d.Amount, d.LootedFrom, d.Total)
+			dto.Message = fmt.Sprintf("💰 %s looted silver (%d)%s | Total: %d", d.LootedBy, d.Amount, d.From(), d.Total)
 		}
 	case *handlers.RespecEventData:
 		if d == nil {

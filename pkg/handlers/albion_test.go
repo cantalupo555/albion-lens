@@ -3087,7 +3087,7 @@ func TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys(t *testing.T) {
 	if receivedData == nil || receivedData.Amount != 5000 {
 		t.Fatalf("silver callback = %+v, want amount 5000", receivedData)
 	}
-	wantKeys := []byte{events.ParamEventCode, 1, 2, 3, 5}
+	wantKeys := []byte{events.ParamEventCode, 1, 2, 3, 5, 0}
 	if len(params.getAnyKeys) != len(wantKeys) {
 		t.Fatalf("GetAny keys = %v, want %v (resolution + silver keys only)", params.getAnyKeys, wantKeys)
 	}

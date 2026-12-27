@@ -84,6 +84,8 @@ export interface Snapshot {
   game_data: GameDataDTO;
   session: StatValues;
   totals: StatValues;
+  /** Local day the totals began, empty when unknown. */
+  totals_since: string;
   today: StatValues;
   parser: ParserDTO;
   active_dungeon?: DungeonRunDTO;

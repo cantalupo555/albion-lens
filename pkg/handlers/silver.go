@@ -1,0 +1,80 @@
+package handlers
+
+import (
+	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+// Where silver came from, as the frontends show it after "from".
+const (
+	silverFromBag    = "a silver bag"
+	silverFromGround = "the ground"
+)
+
+// silverWait is how long silver may wait for its source. Both events come from
+// the game at the same moment.
+const silverWait = 100 * time.Millisecond
+
+// waitingSilver is silver already counted, whose event waits for the source.
+type waitingSilver struct {
+	data  *SilverEventData
+	taker int64 // object ID of who took it
+	at    time.Time
+}
+
+// From is the end of a sentence about the silver, empty without a source.
+func (d *SilverEventData) From() string {
+	if d.LootedFrom == "" {
+		return ""
+	}
+	return " from " + d.LootedFrom
+}
+
+// notifySilver reports silver to the frontends. The game leaves its source out
+// and tells it in the TakeSilver event that follows, so the report waits for it.
+func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64) {
+	if data.LootedFrom != "" || taker == 0 {
+		h.notifyEvent("silver", "", data)
+		return
+	}
+	h.silverMu.Lock()
+	before := h.silver
+	h.silver = &waitingSilver{data: data, taker: taker, at: h.nowFunc()}
+	h.silverMu.Unlock()
+	if before != nil {
+		h.notifyEvent("silver", "", before.data)
+	}
+}
+
+// handleSilverSource gives the waiting silver its source: [0] is who took it
+// and [2] the object it came from. A bag is used by the player, so both are the
+// same. Silver whose source does not come is reported without one.
+func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.Params) {
+	h.silverMu.Lock()
+	waiting := h.silver
+	if waiting == nil {
+		h.silverMu.Unlock()
+		return
+	}
+	taker, source := int64(0), int64(0)
+	if code == events.EventTakeSilver {
+		taker, source = number(params, 0), number(params, 2)
+	}
+	found := taker == waiting.taker
+	if !found && h.nowFunc().Sub(waiting.at) < silverWait {
+		h.silverMu.Unlock()
+		return
+	}
+	h.silver = nil
+	h.silverMu.Unlock()
+	switch {
+	case !found || source == 0:
+	case source == taker:
+		waiting.data.LootedFrom = silverFromBag
+	default:
+		waiting.data.LootedFrom = silverFromGround
+	}
+	h.notifyEvent("silver", "", waiting.data)
+}

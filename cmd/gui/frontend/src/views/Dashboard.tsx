@@ -38,6 +38,7 @@ export default function Dashboard() {
       session={session()?.[stat.key] ?? 0}
       today={snapshot().today[stat.key]}
       total={snapshot().totals[stat.key]}
+      since={snapshot().totals_since}
       rate={rate?.()}
     />
   );
