@@ -267,3 +267,69 @@ func TestFameHistoryResetBeforeCorruptFile(t *testing.T) {
 		t.Errorf("history after the switch = %+v, want none", got)
 	}
 }
+
+func TestFameHistoryAddsUpAwayFame(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 5_000_000, 1000)
+	h = restart(t, h, "Hero", fameDay1)
+	sendFame(h, 5_011_000, 1000)
+	h = restart(t, h, "Hero", fameDay1)
+	sendFame(h, 5_032_000, 1000)
+	// A reported gain above the growth leaves nothing earned while away.
+	h = restart(t, h, "Hero", fameDay1)
+	sendFame(h, 5_037_000, 10_000)
+	checkFame(t, h, "Hero", 5_000_000, 5_037_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_037_000, Gained: 7000, Away: 30_000},
+	})
+}
+
+// Loading a file ends the following, so a gap after it counts as away even in
+// the same run.
+func TestFameHistoryLoadEndsFollowing(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 5_000_000, 1000)
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	if err := h.SaveFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	h.ResetPersistedState()
+	if err := h.LoadFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	sendFame(h, 5_011_000, 1000)
+	checkFame(t, h, "Hero", 5_000_000, 5_011_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_011_000, Gained: 1000, Away: 10_000},
+	})
+}
+
+func TestFameHistorySnapshotIsACopy(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 5_000_000, 1000)
+	h.fameHistory.snapshot()["Hero"].Days["2026-12-27"] = FameDay{Total: 1}
+	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_000_000},
+	})
+}
+
+// Saving runs beside the capture. The race detector fails this test when they
+// share data without the lock.
+func TestFameHistorySaveDuringCapture(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range int64(500) {
+			sendFame(h, 5_000_000+i*100, 100)
+		}
+	}()
+	for range 20 {
+		if err := h.SaveFameHistory(path); err != nil {
+			t.Error(err)
+		}
+	}
+	<-done
+	checkFame(t, h, "Hero", 5_000_000, 5_049_900, map[string]FameDay{
+		"2026-12-27": {Total: 5_049_900, Gained: 49_900},
+	})
+}

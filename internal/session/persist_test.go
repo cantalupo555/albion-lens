@@ -748,3 +748,21 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 		t.Errorf("Europe: start %d, total %d; want 200000 for both", e.StartTotal, e.Total)
 	}
 }
+
+// TestPersistPathsSaveReportsFameHistoryFailure checks that a failure of the
+// last file alone is not reported as a successful save.
+func TestPersistPathsSaveReportsFameHistoryFailure(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	paths := newPersistPaths("", nil)
+	// A directory in the file's place cannot be replaced by the save.
+	if err := os.MkdirAll(filepath.Join(root, "albion-lens", fameHistoryFile, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := paths.Save(handlers.NewAlbionHandler()); err == nil {
+		t.Error("save succeeded although the fame history could not be written")
+	}
+	if _, err := os.Stat(filepath.Join(root, "albion-lens", killDeathLogFile)); err != nil {
+		t.Errorf("the other files were not saved: %v", err)
+	}
+}
