@@ -57,6 +57,15 @@ type CharacterFame struct {
 	Types *FameTypes `json:"types,omitempty"`
 	// TypesSince is when the app began to type gains, and to count fishing.
 	TypesSince time.Time `json:"types_since,omitzero"`
+	// TypedAt is saved because the profile may still be late after a restart.
+	TypedAt TypedAt `json:"typed_at,omitzero"`
+}
+
+// TypedAt is when each type last gained.
+type TypedAt struct {
+	PvE       time.Time `json:"pve,omitzero"`
+	Gathering time.Time `json:"gathering,omitzero"`
+	Crafting  time.Time `json:"crafting,omitzero"`
 }
 
 // FameTypes splits the total fame by type.
@@ -117,13 +126,6 @@ type fameHistory struct {
 	lastNew  bool
 	lastAway int64
 	lastDay  string
-	// typedAt is when each type last gained, by character.
-	typedAt map[typedKey]time.Time
-}
-
-type typedKey struct {
-	name string
-	kind fameType
 }
 
 // record stores a total reported by the game. before is the total without the
@@ -241,12 +243,15 @@ func (f *fameHistory) addType(name string, at time.Time, kind fameType, n int64)
 	case famePvE:
 		d.PvE += n
 		types.PvE += n
+		c.TypedAt.PvE = at
 	case fameGathering:
 		d.Gathering += n
 		types.Gathering += n
+		c.TypedAt.Gathering = at
 	case fameCrafting:
 		d.Crafting += n
 		types.Crafting += n
+		c.TypedAt.Crafting = at
 	case fameFishing:
 		d.Fishing += n // the profile has no field for it
 	default:
@@ -258,10 +263,6 @@ func (f *fameHistory) addType(name string, at time.Time, kind fameType, n int64)
 	}
 	c.Days[day] = d
 	f.characters[name] = c
-	if f.typedAt == nil {
-		f.typedAt = make(map[typedKey]time.Time)
-	}
-	f.typedAt[typedKey{name, kind}] = at
 }
 
 // CurrentTypes returns the split of the total, or nil when no profile was read.
@@ -278,20 +279,28 @@ func (p FameProfile) Types() *FameTypes {
 	return &FameTypes{PvP: p.PvP, PvE: p.PvE, Gathering: p.Gathering, Crafting: p.Crafting, Accounted: p.TotalFame}
 }
 
-// correctTypesLocked replaces the split by the one of a profile. A type keeps a
-// higher value while its last gain is recent enough to be missing there.
-func (f *fameHistory) correctTypesLocked(name string, c *CharacterFame, p FameProfile) {
+// correctTypes replaces the split by the one of a profile. A type keeps a higher
+// value while its last gain is recent enough to be missing there. Before the
+// first profile only what was seen is known, and a type cannot have less.
+func (c *CharacterFame) correctTypes(p FameProfile) {
 	types := p.Types()
-	if old := c.CurrentTypes(); old != nil {
-		keep := func(kind fameType, now *int64, before int64) {
-			if at, ok := f.typedAt[typedKey{name, kind}]; ok && p.ReadAt.Sub(at) < profileLag {
-				*now = max(*now, before)
-			}
+	old := c.CurrentTypes()
+	if old == nil {
+		old = &FameTypes{}
+		for _, d := range c.Days {
+			old.PvE += d.PvE
+			old.Gathering += d.Gathering
+			old.Crafting += d.Crafting
 		}
-		keep(famePvE, &types.PvE, old.PvE)
-		keep(fameGathering, &types.Gathering, old.Gathering)
-		keep(fameCrafting, &types.Crafting, old.Crafting)
 	}
+	keep := func(at time.Time, now *int64, before int64) {
+		if p.ReadAt.Sub(at) < profileLag {
+			*now = max(*now, before)
+		}
+	}
+	keep(c.TypedAt.PvE, &types.PvE, old.PvE)
+	keep(c.TypedAt.Gathering, &types.Gathering, old.Gathering)
+	keep(c.TypedAt.Crafting, &types.Crafting, old.Crafting)
 	day := p.ReadAt.Format("2006-01-02")
 	d := c.Days[day]
 	c.Types, d.Types = types, types
@@ -331,7 +340,7 @@ func (f *fameHistory) recordProfile(name string, p FameProfile) {
 		return
 	}
 	c := f.characters[name]
-	f.correctTypesLocked(name, &c, p)
+	c.correctTypes(p)
 	if c.Profiles == nil {
 		c.Profiles = make(map[string]FameProfile)
 	}
@@ -367,7 +376,6 @@ func (f *fameHistory) replace(characters map[string]CharacterFame) {
 	f.mu.Lock()
 	f.characters = characters
 	f.following = ""
-	f.typedAt = nil
 	f.mu.Unlock()
 }
 

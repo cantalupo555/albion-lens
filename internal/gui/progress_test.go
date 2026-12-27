@@ -138,3 +138,19 @@ func TestProgressTypesWithoutAProfileThatDay(t *testing.T) {
 		t.Errorf("day with a profile = %+v, want its 1000 PvE", d)
 	}
 }
+
+// Histories saved before the types were kept have only the profiles.
+func TestProgressTypesFromAnOlderHistory(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{
+		Total: 1100,
+		Days:  map[string]handlers.FameDay{"2026-12-27": {Total: 1100}},
+		Profiles: map[string]handlers.FameProfile{
+			"2026-12-26": {TotalFame: 900, PvE: 800},
+			"2026-12-27": {TotalFame: 1000, PvE: 870},
+		},
+	}}
+	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
+	if got.Types == nil || got.Types.PvE != 870 || got.Untyped != 100 {
+		t.Errorf("types = %+v, untyped %d; want 870 PvE and 100", got.Types, got.Untyped)
+	}
+}

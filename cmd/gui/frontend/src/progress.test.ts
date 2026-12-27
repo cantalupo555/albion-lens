@@ -92,6 +92,25 @@ describe("series", () => {
     ]);
   });
 
+  it("starts to follow on the local day, and fills only the days after it", () => {
+    // Dec 26, 21:00 in New York.
+    const since = { ...hero, types_since: "2026-12-27T02:00:00Z" };
+    expect(values(since, "fishing", "2026-12-28")).toEqual([
+      ["26", 0, 0],
+      ["27", 45, 45],
+      ["28", 0, 45],
+    ]);
+    expect(gainToday(since, "fishing", "2026-12-27")).toBe(45);
+    // Only Dec 25 is known: the first followed day still has no data.
+    const c = { ...since, days: hero.days.slice(0, 1) };
+    expect(values(c, "crafting", "2026-12-28")).toEqual([
+      ["25", null, 4],
+      ["26", null, null],
+      ["27", 0, 4],
+      ["28", 0, 4],
+    ]);
+  });
+
   it("counts fishing from the day it was first followed", () => {
     const c = { ...hero, days: [...hero.days, day("2026-12-29", { fishing: 5 })] };
     expect(values(c, "fishing", "2026-12-30")).toEqual([

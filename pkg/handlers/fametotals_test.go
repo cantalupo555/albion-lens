@@ -135,6 +135,7 @@ func TestFameTypesFileFormat(t *testing.T) {
 	const file = `{"version":1,"characters":{"Hero":{"total":1040,
 		"types":{"pvp":1,"pve":2,"gathering":3,"crafting":4,"accounted":5},
 		"types_since":"2026-12-27T20:00:00Z",
+		"typed_at":{"pve":"2026-12-27T20:01:00Z","gathering":"2026-12-27T20:02:00Z","crafting":"2026-12-27T20:03:00Z"},
 		"days":{"2026-12-27":{"total":1040,"gained":40,"pve":6,"gathering":7,"crafting":8,"fishing":9,"fish_eaten":10,
 			"types":{"pvp":11,"pve":12,"gathering":13,"crafting":14,"accounted":15}}}}}}`
 	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
@@ -150,6 +151,10 @@ func TestFameTypesFileFormat(t *testing.T) {
 	}
 	if want := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC); !c.TypesSince.Equal(want) {
 		t.Errorf("types since %v, want %v", c.TypesSince, want)
+	}
+	since := c.TypesSince
+	if want := (TypedAt{since.Add(time.Minute), since.Add(2 * time.Minute), since.Add(3 * time.Minute)}); c.TypedAt != want {
+		t.Errorf("typed at %+v, want %+v", c.TypedAt, want)
 	}
 	d := c.Days["2026-12-27"]
 	if want := (FameTypes{11, 12, 13, 14, 15}); d.Types == nil || *d.Types != want {
@@ -226,5 +231,51 @@ func TestFameTypesAreSaved(t *testing.T) {
 	want := FameTypes{PvP: 10, PvE: 540, Gathering: 200, Crafting: 90, Accounted: 1040}
 	if c.Types == nil || *c.Types != want || !c.TypesSince.Equal(fameDay1) || *c.Days["2026-12-27"].Types != want {
 		t.Errorf("saved = %+v", c)
+	}
+}
+
+// Nothing tells whether the first profile has the last gains, but a type cannot
+// have less than what was seen.
+func TestFameTypesAndALateFirstProfile(t *testing.T) {
+	for name, tc := range map[string]struct{ profile, want int64 }{
+		"less than what was seen": {90, 500},
+		"more than what was seen": {600, 600},
+	} {
+		var f fameHistory
+		f.record("Hero", 900, 920, fameDay1.AddDate(0, 0, -1))
+		f.addType("Hero", fameDay1.AddDate(0, 0, -1), fameCrafting, 20)
+		f.record("Hero", 920, 1400, fameDay1)
+		f.addType("Hero", fameDay1, fameCrafting, 480)
+		p := firstProfile
+		p.ReadAt, p.TotalFame, p.Crafting = fameDay1.Add(30*time.Second), 1400, tc.profile
+		f.recordProfile("Hero", p)
+		want := FameTypes{PvP: 10, PvE: 500, Gathering: 200, Crafting: tc.want, Accounted: 1400}
+		if got := typesOf(t, &f, "Hero"); got != want {
+			t.Errorf("%s: types = %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+func TestFameTypesAndALateProfileAfterARestart(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	h.fameHistory.recordProfile("Hero", firstProfile)
+	h.fameHistory.record("Hero", 1000, 1120, fameDay1)
+	h.fameHistory.addType("Hero", fameDay1, famePvE, 40)
+	h.fameHistory.addType("Hero", fameDay1, fameGathering, 40)
+	h.fameHistory.addType("Hero", fameDay1, fameCrafting, 40)
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	if err := h.SaveFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	after := fameHandler("Hero", fameDay1)
+	if err := after.LoadFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	late := firstProfile
+	late.ReadAt, late.TotalFame = fameDay1.Add(30*time.Second), 1120
+	after.fameHistory.recordProfile("Hero", late)
+	want := FameTypes{PvP: 10, PvE: 540, Gathering: 240, Crafting: 130, Accounted: 1120}
+	if got := typesOf(t, &after.fameHistory, "Hero"); got != want {
+		t.Errorf("types = %+v, want %+v", got, want)
 	}
 }
