@@ -38,9 +38,8 @@ type openGain struct {
 
 // fameSignal is an event that tells the type of a gain.
 type fameSignal struct {
-	object int64
-	kind   fameType
-	at     time.Time
+	kind fameType
+	at   time.Time
 }
 
 // typeGainLocked finds the type of a gain that was just recorded. Of the gains
@@ -58,6 +57,7 @@ func (h *AlbionHandler) typeGainLocked(params photon.Params, total, gained int64
 	}
 	if number(params, 3) > 0 {
 		h.openGain = openGain{}
+		delete(h.fameSignals, g.object)
 		h.fameHistory.addType(g.player, g.day, famePvE, g.amount)
 		return
 	}
@@ -70,7 +70,8 @@ func (h *AlbionHandler) typeGainLocked(params photon.Params, total, gained int64
 }
 
 // handleFameSignal uses the events that end a harvest, a craft or a catch.
-// Those of nearby players arrive too, with another object in [0].
+// Those of nearby players arrive too, with another object in [0]. They are kept
+// apart, because the event may come before the gain that tells who we are.
 func (h *AlbionHandler) handleFameSignal(code events.EventCode, params photon.Params) {
 	kind := fameUntyped
 	switch code {
@@ -86,21 +87,31 @@ func (h *AlbionHandler) handleFameSignal(code events.EventCode, params photon.Pa
 	if kind == fameUntyped {
 		return
 	}
-	s := fameSignal{object: number(params, 0), kind: kind, at: h.nowFunc()}
+	now := h.nowFunc()
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	h.fameSignal = s
+	for object, s := range h.fameSignals {
+		if now.Sub(s.at) >= fameSignalWindow {
+			delete(h.fameSignals, object)
+		}
+	}
+	if h.fameSignals == nil {
+		h.fameSignals = make(map[int64]fameSignal)
+	}
+	h.fameSignals[number(params, 0)] = fameSignal{kind: kind, at: now}
 	h.matchGainLocked()
 }
 
-// matchGainLocked gives the open gain the type of the last signal when both
-// belong together, and uses up both. Caller must hold h.fameMu.
+// matchGainLocked gives the open gain the type told by the last signal of the
+// same character, and uses up both. Caller must hold h.fameMu.
 func (h *AlbionHandler) matchGainLocked() {
-	g, s := h.openGain, h.fameSignal
-	if g.amount == 0 || s.kind == fameUntyped || g.object != s.object || g.at.Sub(s.at).Abs() >= fameSignalWindow {
+	g := h.openGain
+	s, ok := h.fameSignals[g.object]
+	if !ok || g.amount == 0 || g.at.Sub(s.at).Abs() >= fameSignalWindow {
 		return
 	}
-	h.openGain, h.fameSignal = openGain{}, fameSignal{}
+	h.openGain = openGain{}
+	delete(h.fameSignals, g.object)
 	h.fameHistory.addType(g.player, g.day, s.kind, g.amount)
 }
 

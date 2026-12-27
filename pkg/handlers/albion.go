@@ -371,9 +371,10 @@ type AlbionHandler struct {
 	// Fame tracking
 	totalFame atomic.Int64
 	firstFame firstFame
-	// The last gain and the last event about a type that found no match yet.
-	openGain   openGain
-	fameSignal fameSignal
+	// The last gain without a type, and the recent events that tell one, by the
+	// object of the character. Each waits for its other half.
+	openGain    openGain
+	fameSignals map[int64]fameSignal
 	// Each capture device has its own goroutine. fameMu keeps an event from
 	// being compared with the total of one character or server and counted for
 	// another. It is taken before the other locks.
@@ -1189,7 +1190,8 @@ func (h *AlbionHandler) ResetPersistedState() {
 // resetFameBaselineLocked forgets the last total. Caller must hold h.fameMu.
 func (h *AlbionHandler) resetFameBaselineLocked() {
 	h.totalFame.Store(0) // the next event starts a new firstFame
-	h.openGain, h.fameSignal = openGain{}, fameSignal{}
+	h.openGain = openGain{}
+	clear(h.fameSignals)
 }
 
 // GetTotalFame returns the cumulative fame gained across all launches.

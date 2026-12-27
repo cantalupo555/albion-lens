@@ -75,7 +75,7 @@ func TestFameTypeFromRecordings(t *testing.T) {
 		}, FameDay{Gained: 105, PvE: 78, Gathering: 27}},
 		"fish, caught and eaten": {32354537518, []typeStep{
 			fishing(-300, 361551, 7),
-			gain(0, 361551, 32354837518, 300000), fishing(0, 361551, fishCaught),
+			gain(0, 361551, 32354837518, 300000), fishing(0, 361551, 9),
 			gain(246344, 166622, 32354837518, 150000),
 		}, FameDay{Gained: 30, Fishing: 30}},
 		"planks, first batch repeated": {32355881518, []typeStep{
@@ -126,7 +126,13 @@ func TestFameTypeMatching(t *testing.T) {
 		"another player's":         {[]typeStep{gain(0, me, base+90000, 90000), harvested(0, other)}, FameDay{Gained: 9}},
 		"another player's between": {[]typeStep{gain(0, me, base+90000, 90000), crafted(0, other), harvested(0, me)}, FameDay{Gained: 9, Gathering: 9}},
 		"another player's before":  {[]typeStep{crafted(0, other), gain(1, me, base+90000, 90000)}, FameDay{Gained: 9}},
-		"still fishing":            {[]typeStep{gain(0, me, base+90000, 90000), fishing(0, me, 8)}, FameDay{Gained: 9}},
+		"another player's after the signal": {[]typeStep{
+			crafted(0, me), harvested(1, other), gain(2, me, base+90000, 90000),
+		}, FameDay{Gained: 9, Crafting: 9}},
+		"mob between a signal and a gain": {[]typeStep{
+			crafted(0, me), mobGain(10, me, base+90000, 90000, 90000), gain(20, me, base+180000, 90000),
+		}, FameDay{Gained: 18, PvE: 9}},
+		"still fishing": {[]typeStep{gain(0, me, base+90000, 90000), fishing(0, me, 8)}, FameDay{Gained: 9}},
 		"one signal, two gains": {[]typeStep{
 			gain(0, me, base+90000, 90000), harvested(0, me), gain(10, me, base+180000, 90000),
 		}, FameDay{Gained: 18, Gathering: 9}},
@@ -220,7 +226,7 @@ func TestFameTypeIsSaved(t *testing.T) {
 		mobGain(0, 10, 50000100000, 100000, 100000),
 		gain(1000, 10, 50000300000, 200000), harvested(1000, 10),
 		gain(2000, 10, 50000600000, 300000), crafted(2000, 10),
-		gain(3000, 10, 50001000000, 400000), fishing(3000, 10, fishCaught),
+		gain(3000, 10, 50001000000, 400000), fishing(3000, 10, 9),
 		gain(4000, 10, 50001500000, 500000),
 	)
 	want := FameDay{Total: 5_000_150, Gained: 150, PvE: 10, Gathering: 20, Crafting: 30, Fishing: 40}
@@ -234,5 +240,30 @@ func TestFameTypeIsSaved(t *testing.T) {
 	}
 	if d := got["Hero"].Days[fameDay1.Format("2006-01-02")]; d != want {
 		t.Errorf("saved day = %+v, want %+v", d, want)
+	}
+}
+
+func TestFameSignalWithoutParams(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	for _, code := range []events.EventCode{
+		events.EventHarvestFinished, events.EventCraftItemFinished, events.EventFishingStart,
+	} {
+		h.handleFameSignal(code, nil)
+	}
+	playTypes(h, gain(0, 10, 50000000000, 90000))
+	want := FameDay{Total: 5_000_000, Gained: 9}
+	if got := today(h, "Hero"); got != want {
+		t.Errorf("day = %+v, want %+v", got, want)
+	}
+}
+
+// Old signals of other players do not pile up.
+func TestFameSignalsAreForgotten(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	for i := range int64(50) {
+		playTypes(h, harvested(i*100, 100+i))
+	}
+	if got := len(h.fameSignals); got != 1 {
+		t.Errorf("%d signals kept, want 1", got)
 	}
 }
