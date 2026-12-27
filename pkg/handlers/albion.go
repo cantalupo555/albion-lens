@@ -1374,19 +1374,20 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
 	gained := to/10000 - from/10000
-	if gained > 0 {
-		h.stats.addFame(gained, now)
-	}
-	h.fameMu.Unlock()
 	if gained <= 0 {
+		h.fameMu.Unlock()
 		return
 	}
-	h.notifyEvent("fame", "", &FameEventData{
+	h.stats.addFame(gained, now)
+	// Read before another device can add its own gain.
+	data := &FameEventData{
 		Gained:  gained,
 		Total:   total / 10000,
 		AllTime: h.stats.fameNow(),
 		Daily:   h.stats.dailyValueNow(now, "fame"),
-	})
+	}
+	h.fameMu.Unlock()
+	h.notifyEvent("fame", "", data)
 }
 
 // followFameLocked moves the baseline to total and records it in the history. It

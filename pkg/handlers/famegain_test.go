@@ -150,6 +150,24 @@ func TestFameGainFromSeveralDevices(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
 	const start, gains = 50000000000, 200
 	feedFame(h, fameEvent{total: start})
+	var (
+		mu    sync.Mutex
+		seen  = make(map[int64]bool)
+		shown int64
+	)
+	h.SetEventCallback(func(_, _ string, data interface{}) {
+		d, ok := data.(*FameEventData)
+		if !ok {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		shown += d.Gained
+		if seen[d.AllTime] {
+			t.Errorf("two notifications show %d in all", d.AllTime)
+		}
+		seen[d.AllTime] = true
+	})
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
@@ -161,6 +179,9 @@ func TestFameGainFromSeveralDevices(t *testing.T) {
 	wg.Wait()
 	if got := h.GetTotalFame(); got != gains {
 		t.Errorf("counted %d, want %d", got, gains)
+	}
+	if shown != gains {
+		t.Errorf("showed %d, want %d", shown, gains)
 	}
 }
 
