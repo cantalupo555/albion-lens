@@ -188,8 +188,7 @@ func TestParseServerHint(t *testing.T) {
 // run before the load, so a corrupt load (which leaves state untouched) finds
 // an already-empty handler rather than the previous region's counters.
 //
-// It also covers the totalFame dedup baseline reset: a fresh fame event in the
-// new region must be accepted even though the old region saw a higher total.
+// A fresh fame event in the new region must still count.
 func TestPersistPathsSwitchRegionCorruptFileNoBleed(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)
@@ -224,12 +223,14 @@ func TestPersistPathsSwitchRegionCorruptFileNoBleed(t *testing.T) {
 		t.Errorf("after switch into corrupt region, fame = %d, want 0 (no bleed from old region)", got)
 	}
 
-	// The totalFame dedup baseline must be reset, so a fresh fame event in the
-	// new region is accepted (not rejected by the "total must not decrease"
-	// guard). Seed 500 fame: it must land.
-	seedFame(t, h, 500)
+	// The legacy history moved to the new region, so the total has to grow.
+	h.OnEvent(0, photon.MapParams{
+		1:                     int64(50_005_000_000),
+		2:                     int64(5_000_000),
+		events.ParamEventCode: int16(events.EventUpdateFame),
+	})
 	if got := h.GetTotalFame(); got != 500 {
-		t.Errorf("post-switch fame event rejected: got %d, want 500 (totalFame not reset)", got)
+		t.Errorf("fame after the switch = %d, want 500", got)
 	}
 }
 

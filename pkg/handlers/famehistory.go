@@ -160,6 +160,13 @@ func (f *fameHistory) extendFirst(name string, n int64) {
 	f.characters[name] = c
 }
 
+// total returns the last total of the character, or 0 when there is none.
+func (f *fameHistory) total(name string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.characters[name].Total
+}
+
 // recordProfile stores a profile as the last one of its day. Its total counts
 // like the total of a fame event. Both change under one lock: a server switch
 // in between would leave the profile in the other server's history.

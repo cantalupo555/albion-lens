@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -25,10 +26,14 @@ func feedFame(h *AlbionHandler, e fameEvent) {
 
 // playFame feeds the events and returns the fame counted and the fame shown
 // in the notifications.
-func playFame(h *AlbionHandler, evs []fameEvent) (counted, shown int64) {
+func playFame(t *testing.T, h *AlbionHandler, evs []fameEvent) (counted, shown int64) {
+	t.Helper()
 	h.SetEventCallback(func(kind, _ string, data interface{}) {
 		if d, ok := data.(*FameEventData); ok && kind == "fame" {
 			shown += d.Gained
+			if d.AllTime != h.GetTotalFame() {
+				t.Errorf("notified %d in all, counted %d", d.AllTime, h.GetTotalFame())
+			}
 		}
 	})
 	before := h.GetTotalFame()
@@ -97,7 +102,7 @@ func TestFameGainFollowsTheTotal(t *testing.T) {
 				if !first {
 					h.totalFame.Store(tc.before)
 				}
-				counted, shown := playFame(h, tc.events)
+				counted, shown := playFame(t, h, tc.events)
 				if counted != tc.want || shown != tc.want {
 					t.Errorf("counted %d and showed %d, want %d", counted, shown, tc.want)
 				}
@@ -117,6 +122,7 @@ func TestFameGainFirstTotal(t *testing.T) {
 		"repeat at the end of the window": {[]fameEvent{{0, 50010000000, 10000000}, {100 * ms, 50010000000, 10000000}}, 1000, 1},
 		"total only, then its gain":       {[]fameEvent{{0, 50010000000, 0}, {0, 50010000000, 10000000}}, 0, 0},
 		"gain above the total":            {[]fameEvent{{0, 50000000, 90000000}}, 5000, 1},
+		"fractions add up":                {[]fameEvent{{0, 50000005000, 6000}, {0, 50000005000, 6000}, {0, 50000005000, 6000}}, 2, 2},
 		"less than one fame":              {[]fameEvent{{0, 50010005000, 4000}, {200 * ms, 50010009000, 4000}}, 0, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -160,7 +166,7 @@ func TestFameGainFromSeveralDevices(t *testing.T) {
 func TestFameHistoryTakesAllGainsOfTheFirstTotal(t *testing.T) {
 	const start, total = 3_236_659, 3_237_139
 	h := fameHandler("Hero", fameDay1)
-	playFame(h, bows)
+	playFame(t, h, bows)
 	h.nowFunc = func() time.Time { return fameDay1.Add(2391 * time.Millisecond) }
 	checkFame(t, h, "Hero", start, total, map[string]FameDay{
 		"2026-12-27": {Total: total, Gained: 480},
@@ -170,7 +176,7 @@ func TestFameHistoryTakesAllGainsOfTheFirstTotal(t *testing.T) {
 	h = fameHandler("Hero", fameDay1)
 	sendFame(h, start-1000, 0)
 	h = restart(t, h, "Hero", fameDay1)
-	playFame(h, bows)
+	playFame(t, h, bows)
 	checkFame(t, h, "Hero", start-1000, total, map[string]FameDay{
 		"2026-12-27": {Total: total, Gained: 480, Away: 1000},
 	})
@@ -178,7 +184,7 @@ func TestFameHistoryTakesAllGainsOfTheFirstTotal(t *testing.T) {
 	// A profile read first already gives the exact total before the craft.
 	h = fameHandler("Hero", fameDay1)
 	h.fameHistory.recordProfile("Hero", FameProfile{ReadAt: fameDay1, TotalFame: start})
-	playFame(h, bows)
+	playFame(t, h, bows)
 	c := h.fameHistory.snapshot()["Hero"]
 	if d := c.Days["2026-12-27"]; c.StartTotal != start || d != (FameDay{Total: total, Gained: 480}) {
 		t.Errorf("after a profile: start %d, day %+v", c.StartTotal, d)
@@ -189,7 +195,7 @@ func TestFameHistoryTakesAllGainsOfTheFirstTotal(t *testing.T) {
 // follows at once.
 func TestFameGainSecondTotalAtOnce(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	counted, _ := playFame(h, []fameEvent{
+	counted, _ := playFame(t, h, []fameEvent{
 		{0, 50010000000, 10000000},
 		{time.Millisecond, 50020000000, 10000000},
 		{2 * time.Millisecond, 50020000000, 10000000},
@@ -207,7 +213,7 @@ func TestFameHistoryMatchesTheFirstGains(t *testing.T) {
 		{0, 32358881518, 1095000},
 	}
 	h := fameHandler("Hero", fameDay1)
-	counted, _ := playFame(h, fractions)
+	counted, _ := playFame(t, h, fractions)
 	if counted != 410 {
 		t.Errorf("counted %d, want 410", counted)
 	}
@@ -219,16 +225,92 @@ func TestFameHistoryMatchesTheFirstGains(t *testing.T) {
 	h = fameHandler("Hero", fameDay1)
 	sendFame(h, start+100, 0)
 	h = restart(t, h, "Hero", fameDay1)
-	playFame(h, bows[:3])
+	if counted, _ = playFame(t, h, bows[:3]); counted != 284 {
+		t.Errorf("counted %d, want 284: no more than the total grew", counted)
+	}
 	checkFame(t, h, "Hero", start+100, total, map[string]FameDay{
 		"2026-12-27": {Total: total, Gained: 284},
 	})
 
 	h = fameHandler("Hero", fameDay1)
-	playFame(h, bows[:1])
+	playFame(t, h, bows[:1])
 	h.fameHistory.recordProfile("Hero", FameProfile{ReadAt: fameDay1, TotalFame: total})
-	playFame(h, bows[1:3])
+	playFame(t, h, bows[1:3])
 	checkFame(t, h, "Hero", start, total, map[string]FameDay{
 		"2026-12-27": {Total: total, Gained: 384},
 	})
+}
+
+// The total saved by an earlier run limits the first gain of this one.
+func TestFameGainAfterRestart(t *testing.T) {
+	for name, tc := range map[string]struct {
+		event fameEvent
+		want  int64
+	}{
+		"eaten fish":          {fameEvent{0, 50000000000, 150000}, 0},
+		"gain while playing":  {fameEvent{0, 50020000000, 5000000}, 500},
+		"gain above growth":   {fameEvent{0, 50001000000, 5000000}, 100},
+		"lower than the save": {fameEvent{0, 40000000000, 10000000}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := fameHandler("Hero", fameDay1)
+			sendFame(h, 5_000_000, 0)
+			h = restart(t, h, "Hero", fameDay1)
+			// The next gain follows the saved total or the event above it.
+			next := max(tc.event.total, 50000000000) + 10000000
+			if got, _ := playFame(t, h, []fameEvent{tc.event}); got != tc.want {
+				t.Errorf("counted %d, want %d", got, tc.want)
+			}
+			if got, _ := playFame(t, h, []fameEvent{{time.Second, next, 10000000}}); got != 1000 {
+				t.Errorf("next gain counted %d, want 1000", got)
+			}
+		})
+	}
+}
+
+func TestResetPersistedStateForgetsTheTotal(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 5_000_000, 1000)
+	h.ResetPersistedState()
+	sendFame(h, 300_000, 500) // the same name on another server
+	if got := h.GetTotalFame(); got != 500 {
+		t.Errorf("counted %d after the reset, want 500", got)
+	}
+}
+
+func TestFameHistoryExtendFirst(t *testing.T) {
+	day := fameDay1.Format("2006-01-02")
+	saved := func() map[string]CharacterFame {
+		return map[string]CharacterFame{"Hero": {
+			StartTotal: 900, Total: 1000, UpdatedAt: fameDay1,
+			Days: map[string]FameDay{day: {Total: 1000, Gained: 100}},
+		}}
+	}
+
+	var f fameHistory
+	f.extendFirst("", 10) // no character yet
+	if got := f.snapshot(); len(got) != 0 {
+		t.Errorf("history without a character = %+v", got)
+	}
+
+	// A file loaded in between holds none of the gains.
+	f.record("Hero", 900, 1000, fameDay1)
+	f.replace(saved())
+	f.extendFirst("Hero", 10)
+	if got := f.snapshot(); !reflect.DeepEqual(got, saved()) {
+		t.Errorf("after a load: %+v", got)
+	}
+
+	// Fame booked as away for one character says nothing about the next.
+	f.record("Hero", 1100, 1200, fameDay1)
+	f.record("Alt", 400, 500, fameDay1)
+	f.extendFirst("Alt", 10)
+	if c := f.snapshot()["Alt"]; c.StartTotal != 390 || c.Days[day] != (FameDay{Total: 500, Gained: 110}) {
+		t.Errorf("new character: %+v", c)
+	}
+	f.record("Hero", 1200, 1200, fameDay1) // back, with the same total
+	f.extendFirst("Hero", 10)
+	if c := f.snapshot()["Hero"]; c.StartTotal != 900 || c.Days[day] != (FameDay{Total: 1200, Gained: 200, Away: 100}) {
+		t.Errorf("back to a known character: %+v", c)
+	}
 }

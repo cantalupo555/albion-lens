@@ -1339,6 +1339,7 @@ const firstFameWindow = 100 * time.Millisecond
 // earlier total to compare with, so it relies on the gains the game reports.
 type firstFame struct {
 	before int64 // total without the gains seen so far, in FixPoint
+	least  int64 // total saved by an earlier run, which before cannot go under
 	at     time.Time
 }
 
@@ -1377,26 +1378,33 @@ func (h *AlbionHandler) followFame(total, reported int64, now time.Time) (from, 
 	defer h.fameMu.Unlock()
 	prev := h.totalFame.Load()
 	before := max(0, total-reported)
+	player := h.GetLocalPlayer()
 	switch {
 	case prev == 0:
+		// The gain cannot be more than the growth since the saved total.
+		saved := h.fameHistory.total(player)
+		if total/10000 < saved {
+			return total, total // not this character's
+		}
+		before = max(before, saved*10000)
 		h.totalFame.Store(total)
-		h.firstFame = firstFame{before: before}
+		h.firstFame = firstFame{before: before, least: saved * 10000}
 		if reported > 0 {
 			h.firstFame.at = now
 		}
-		h.fameHistory.record(h.GetLocalPlayer(), before/10000, total/10000, now)
+		h.fameHistory.record(player, before/10000, total/10000, now)
 		return before, total
 	case total > prev: // a lower total is not this character's
 		h.totalFame.Store(total)
 		h.firstFame = firstFame{}
-		h.fameHistory.record(h.GetLocalPlayer(), before/10000, total/10000, now)
+		h.fameHistory.record(player, before/10000, total/10000, now)
 		return prev, total
 	case total == prev && !h.firstFame.at.IsZero() && now.Sub(h.firstFame.at) < firstFameWindow:
 		// Another gain of the first total.
 		to = h.firstFame.before
-		from = max(0, to-reported)
+		from = max(h.firstFame.least, to-reported)
 		h.firstFame.before = from
-		h.fameHistory.extendFirst(h.GetLocalPlayer(), to/10000-from/10000)
+		h.fameHistory.extendFirst(player, to/10000-from/10000)
 		return from, to
 	}
 	return total, total
