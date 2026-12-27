@@ -157,3 +157,40 @@ func TestFameProfileSurvivesRestart(t *testing.T) {
 		t.Error("changing a snapshot changed the history")
 	}
 }
+
+func TestFameProfileWithLowerTotalIsIgnored(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 5_000_000, 1000)
+	openProfile(h, profileParams("Hero")) // 3,139,990 in total
+	if got := h.fameHistory.snapshot()["Hero"]; got.Total != 5_000_000 || len(got.Profiles) != 0 {
+		t.Errorf("history = %+v, want the total kept and no profile", got)
+	}
+}
+
+// A server switch replaces the history while the capture runs. A profile must
+// not end up in a history that did not get its total.
+func TestFameProfileDuringServerSwitch(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	p := profileParams("Hero")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20_000 {
+			openProfile(h, p)
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		c := h.fameHistory.snapshot()["Hero"]
+		for day, profile := range c.Profiles {
+			if profile.TotalFame > c.Total {
+				t.Fatalf("%s: profile with %d fame in a history of %d", day, profile.TotalFame, c.Total)
+			}
+		}
+		h.fameHistory.replace(map[string]CharacterFame{"Hero": {StartTotal: 1, Total: 1}})
+	}
+}

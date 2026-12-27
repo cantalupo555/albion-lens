@@ -77,12 +77,16 @@ type fameHistory struct {
 // record stores a total reported by the game. before is the total without the
 // gain that came with it. Both are whole fame.
 func (f *fameHistory) record(name string, before, total int64, now time.Time) {
-	if name == "" {
-		return // not known until the next map change
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.recordLocked(name, before, total, now)
+}
 
+// recordLocked reports whether the total belongs to the character.
+func (f *fameHistory) recordLocked(name string, before, total int64, now time.Time) bool {
+	if name == "" {
+		return false // not known until the next map change
+	}
 	day := now.Format("2006-01-02")
 	c, known := f.characters[name]
 	if !known {
@@ -97,11 +101,11 @@ func (f *fameHistory) record(name string, before, total int64, now time.Time) {
 			Days:       map[string]FameDay{day: {Total: total}},
 		}
 		f.following = name
-		return
+		return true
 	}
 	// Total fame never falls, so a lower value is not this character's.
 	if total < c.Total {
-		return
+		return false
 	}
 
 	var away int64
@@ -117,22 +121,19 @@ func (f *fameHistory) record(name string, before, total int64, now time.Time) {
 	c.UpdatedAt = now
 	f.characters[name] = c
 	f.following = name
+	return true
 }
 
 // recordProfile stores a profile as the last one of its day. Its total counts
-// like the total of a fame event.
+// like the total of a fame event. Both change under one lock: a server switch
+// in between would leave the profile in the other server's history.
 func (f *fameHistory) recordProfile(name string, p FameProfile) {
-	if name == "" {
-		return
-	}
-	f.record(name, p.TotalFame, p.TotalFame, p.ReadAt)
-
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	c, known := f.characters[name]
-	if !known {
-		return // the history was reset in between
+	if !f.recordLocked(name, p.TotalFame, p.TotalFame, p.ReadAt) {
+		return
 	}
+	c := f.characters[name]
 	if c.Profiles == nil {
 		c.Profiles = make(map[string]FameProfile)
 	}
