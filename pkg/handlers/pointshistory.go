@@ -116,14 +116,14 @@ func (h *AlbionHandler) handleJoinPoints(name string, params photon.Params) {
 	if params == nil {
 		return
 	}
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
 	v, _ := params.GetAny(104)
 	balances, _ := v.(map[any]any)
 	for currency, balance := range balances {
 		if toInt64(currency) != favorCurrency || balance == nil {
 			continue
 		}
-		h.fameMu.Lock()
 		h.fameHistory.recordPoints(name, PointsFavor, 0, new(toInt64(balance)), h.nowFunc())
-		h.fameMu.Unlock()
 	}
 }
