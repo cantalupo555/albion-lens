@@ -194,6 +194,19 @@ it("draws totals from the lowest to the highest, over the missing days", async (
   ]);
 });
 
+it("starts with the usual choice when the stored one cannot be read", async () => {
+  saved.set("albion-lens.progress.v1", "{bad");
+  await open({ characters: [hero()] });
+  expect(pressed().slice(0, 2)).toEqual(["30 days", "Gain per day"]);
+  vi.stubGlobal("localStorage", {
+    getItem: () => {
+      throw new Error("denied");
+    },
+  });
+  await open();
+  expect(pressed().slice(0, 2)).toEqual(["30 days", "Gain per day"]);
+});
+
 it("keeps the choice for this run when it cannot be stored", async () => {
   await open({ characters: [hero()] });
   click("90 days");
@@ -239,6 +252,8 @@ it("tells the value of the day under the pointer", async () => {
   flush();
   expect(value()).toBe("+1,900 in 7 days");
   click("Total");
+  expect(point(790)).toBe("Dec 27: 2,900");
+  expect(point(650)).toBe("Dec 26: 1,300");
 });
 
 it("lists the values by day, newest first", async () => {
@@ -275,11 +290,20 @@ it("asks for a map change until the character is known", async () => {
   expect(notice()).toBeUndefined(); // the game is closed
   applySnapshot({ ...emptySnapshot(), online: true });
   flush();
-  expect(notice()).toContain("Change maps once");
+  expect(notice()).toContain("Change maps or log in again");
   applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
   flush();
   expect(notice()).toBeUndefined();
   applySnapshot(emptySnapshot());
+});
+
+it("needs two days to draw a total", async () => {
+  const days = [{ date: "2026-12-27", total: 2900, gained: 1900, away: 0 }];
+  await open({ characters: [hero({ days, profiles: [] })] });
+  expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
+  click("Total");
+  expect(charts()).toEqual([]);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(5);
 });
 
 it("shows another character on request", async () => {
@@ -322,6 +346,32 @@ it("follows the game while open, and stops when closed", async () => {
   close();
   await settle(REFRESH_MS * 3);
   expect(api.getProgress.mock.calls.length).toBe(calls);
+});
+
+it("ignores an answer that comes after it was closed", async () => {
+  let answer: (progress: ProgressDTO) => void = () => {};
+  let fail: (err: Error) => void = () => {};
+  api.getProgress.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await open();
+  close();
+  answer({ characters: [hero()], error: "" });
+  await settle(REFRESH_MS * 2);
+  api.getProgress.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  await open();
+  close();
+  fail(new Error("late"));
+  await settle(REFRESH_MS * 2);
+  expect(api.getProgress).toHaveBeenCalledTimes(2); // no refresh was scheduled
 });
 
 it("reports what could not be read and recovers", async () => {

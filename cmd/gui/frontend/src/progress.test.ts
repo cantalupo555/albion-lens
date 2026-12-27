@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { CharacterDTO, ProgressDTO } from "./api";
+import type { CharacterDTO, FameProfileDTO, ProgressDTO } from "./api";
 import {
   formatDay,
   gainOf,
@@ -12,7 +12,7 @@ import {
   series,
 } from "./progress";
 
-// Written by the Go tests, so that both sides agree on the names.
+// The Go tests compare their output with this file, so both sides agree on it.
 const fixture = JSON.parse(
   readFileSync(
     fileURLToPath(new URL("../../../../internal/gui/testdata/progress.json", import.meta.url)),
@@ -87,6 +87,12 @@ it("adds up the gains", () => {
 it("finds the last two profiles", () => {
   expect(lastProfiles(hero)).toEqual({ last: hero.profiles[1], before: hero.profiles[0] });
   expect(lastProfiles(alt)).toEqual({ last: undefined, before: undefined });
+  const [first, second] = hero.profiles as [FameProfileDTO, FameProfileDTO];
+  const third = { ...second, date: "2026-12-28" };
+  expect(lastProfiles({ ...hero, profiles: [first, second, third] })).toEqual({
+    last: third,
+    before: second,
+  });
 });
 
 it("uses the local calendar day", () => {
@@ -105,6 +111,10 @@ it("keeps only the choices it knows", () => {
     mode: "total",
     shown: ["total", "crafting"],
   });
+  expect(parseChoice({ shown: ["players_killed", "total"] }).shown).toEqual([
+    "total",
+    "players_killed",
+  ]);
   expect(parseChoice({ shown: [] }).shown).toEqual([]);
   expect(PERIODS).toEqual([7, 30, 90, 0]);
   expect(PERIODS.map((days) => parseChoice({ days }).days)).toEqual(PERIODS);

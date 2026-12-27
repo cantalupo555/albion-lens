@@ -88,7 +88,7 @@ function TypeCards(props: { character: CharacterDTO }) {
         fallback={
           <EmptyState
             title="No profile read yet."
-            hint="Change maps once with Albion Lens open, then open your own profile in the game."
+            hint="Open your own profile in the game to see it here."
           />
         }
       >
@@ -127,20 +127,22 @@ export default function Progress() {
     let closed = false;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
+      let next: ProgressDTO | undefined;
+      let failure = "";
       try {
-        const next = await getProgress();
-        if (!closed) {
-          setProgress(next);
-          setError(next.error && `Some histories could not be read. ${next.error}`);
-        }
+        next = await getProgress();
+        failure = next.error && `Some histories could not be read. ${next.error}`;
       } catch (err: unknown) {
-        if (!closed) {
-          setError(`Could not read the history: ${String(err)}`);
-        }
+        failure = `Could not read the history: ${String(err)}`;
       }
-      if (!closed) {
-        timer = setTimeout(refresh, REFRESH_MS);
+      if (closed) {
+        return;
       }
+      if (next) {
+        setProgress(next);
+      }
+      setError(failure);
+      timer = setTimeout(refresh, REFRESH_MS);
     };
     void refresh();
     return () => {
@@ -198,14 +200,14 @@ export default function Progress() {
           {error()}
         </p>
       </Show>
-      {/* The game names the character only when a map loads. */}
+      {/* The game names the character only on login and when a map loads. */}
       <Show when={snapshot().online && !snapshot().player}>
         <p
           role="status"
           class="mb-4 rounded-xl border border-gold/30 bg-panel-2 p-4 text-sm text-gold-bright"
         >
-          Change maps once so Albion Lens can tell which character you are playing. Fame earned
-          before that is added with your next gain.
+          Change maps or log in again so Albion Lens can tell which character you are playing. Fame
+          earned before that is added with your next gain.
         </p>
       </Show>
       <Show
