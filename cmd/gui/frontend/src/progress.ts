@@ -183,13 +183,13 @@ export function challengeNow(
 }
 
 /**
- * The month of the game that the challenge total of a local day belongs to. The
- * game counts in UTC, and tells the exact day of the last total only.
+ * Tells the month of the game that the challenge total of a local day belongs
+ * to. The game counts in UTC, and tells the exact day of the last total only.
  */
-function challengeMonth(character: CharacterDTO, date: string): string {
+function challengeMonths(character: CharacterDTO): (date: string) => string {
   const points = character.points.challenge;
-  const last = points?.days.filter((d) => d.total !== null).at(-1);
-  return (date === last?.date && points?.daily ? points.daily.day : date).slice(0, 7);
+  const last = points?.days.filter((d) => d.total !== null).at(-1)?.date;
+  return (date) => (date === last && points?.daily ? points.daily.day : date).slice(0, 7);
 }
 
 /** The local day Albion Lens began to tell the types. */
@@ -257,6 +257,7 @@ export function series(
   const last = Math.max(toDay(today), toDay(dates.at(-1) ?? today)); // the clock may have gone back
   const from = days > 0 ? last - days + 1 : toDay(first);
 
+  const monthOf = challengeMonths(character);
   const points: Point[] = [];
   let total: number | null = null;
   let month = "";
@@ -268,7 +269,7 @@ export function series(
     }
     if (value && value.total !== null) {
       total = value.total;
-      month = challengeMonth(character, date);
+      month = monthOf(date);
     }
     if (day < from) {
       continue; // only to know the total before the period

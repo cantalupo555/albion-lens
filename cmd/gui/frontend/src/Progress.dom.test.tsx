@@ -73,6 +73,7 @@ function close() {
 afterEach(() => {
   close();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   api.getProgress.mockReset();
 });
@@ -487,6 +488,9 @@ it("shows the points gained and the Favor the character has", async () => {
 });
 
 it("shows the challenge of the month and its daily bonus", async () => {
+  // Behind UTC, so the game's day ends in the evening.
+  vi.stubEnv("TZ", "America/New_York");
+  expect(new Date(2026, 11, 27).getTimezoneOffset()).toBe(300);
   const challenge = {
     since: "",
     total: 9696.4651,
@@ -502,8 +506,7 @@ it("shows the challenge of the month and its daily bonus", async () => {
   click("Challenge");
   expect(charts()).toContain("Challenge: +86 in 30 days");
   await at("2026-12-28T00:00:00Z");
-  expect(text()).toContain("Challenge9,696 / 600,000");
-  expect(text()).toContain("Daily bonus: 0 / 1,200");
+  expect(text()).toContain("Challenge9,696 / 600,000+86 todayDaily bonus: 0 / 1,200");
   await at("2027-01-01T00:00:00Z");
   expect(text()).toContain("Challenge0 / 600,000");
   await at("2026-12-27T15:00:00Z", { ...challenge, daily: { day: "2026-12-27", points: 1200 } });

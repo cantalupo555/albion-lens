@@ -239,6 +239,10 @@ describe("series", () => {
     expect(at(hero, "2027-01-01T00:00:00Z")).toEqual({ total: 0, daily: 0 });
     expect(at(alt, "2026-12-27T12:00:00Z")).toBeUndefined();
     const known = hero.points.challenge;
+    // The first of the month, when the game tells that there is nothing yet.
+    const empty = { total: 0, daily: { day: "2027-01-01", points: 0 } };
+    const fresh = { ...hero, points: { challenge: known && { ...known, ...empty } } };
+    expect(at(fresh, "2027-01-01T12:00:00Z")).toEqual({ total: 0, daily: 0 });
     for (const missing of [{ total: null }, { daily: null }]) {
       const c = { ...hero, points: { challenge: known && { ...known, ...missing } } };
       expect(at(c, "2026-12-27T12:00:00Z")).toBeUndefined();
