@@ -27,6 +27,11 @@ type FameDay struct {
 	// while the app was not following the character. The day it was earned is
 	// unknown.
 	Away int64 `json:"away,omitempty"`
+	// How much of Gained came from each activity. The rest has no known type.
+	PvE       int64 `json:"pve,omitempty"`
+	Gathering int64 `json:"gathering,omitempty"`
+	Crafting  int64 `json:"crafting,omitempty"`
+	Fishing   int64 `json:"fishing,omitempty"`
 }
 
 // CharacterFame is the total fame of one character over time. StartTotal plus
@@ -161,6 +166,36 @@ func (f *fameHistory) extendFirst(name string, n int64) {
 	f.characters[name] = c
 }
 
+// addType gives a type to n of the fame gained on a day.
+func (f *fameHistory) addType(name, day string, kind fameType, n int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, known := f.characters[name]
+	if !known {
+		return
+	}
+	d := c.Days[day]
+	// A profile read before the event may have booked part of it as away.
+	n = min(n, d.Gained-d.PvE-d.Gathering-d.Crafting-d.Fishing)
+	if n <= 0 {
+		return
+	}
+	switch kind {
+	case famePvE:
+		d.PvE += n
+	case fameGathering:
+		d.Gathering += n
+	case fameCrafting:
+		d.Crafting += n
+	case fameFishing:
+		d.Fishing += n
+	default:
+		return
+	}
+	c.Days[day] = d
+	f.characters[name] = c
+}
+
 // total returns the last total of the character, or 0 when there is none.
 func (f *fameHistory) total(name string) int64 {
 	f.mu.Lock()
@@ -221,12 +256,7 @@ func (h *AlbionHandler) handleCharacterStats(params photon.Params) {
 	if name == "" || name != h.GetLocalPlayer() {
 		return
 	}
-	// The parser may deliver small numbers as bytes, which getInt64 ignores.
-	number := func(key byte) int64 {
-		v, _ := params.GetAny(key)
-		return toInt64(v)
-	}
-	whole := func(key byte) int64 { return number(key) / 10000 } // FixPoint
+	whole := func(key byte) int64 { return number(params, key) / 10000 } // FixPoint
 	p := FameProfile{
 		ReadAt:        h.nowFunc(),
 		TotalFame:     whole(7),
@@ -236,7 +266,7 @@ func (h *AlbionHandler) handleCharacterStats(params photon.Params) {
 		Crafting:      whole(16),
 		Unidentified:  whole(21),
 		Silver:        whole(6),
-		PlayersKilled: number(10),
+		PlayersKilled: number(params, 10),
 	}
 	if p.TotalFame <= 0 {
 		return // not a profile we understand
