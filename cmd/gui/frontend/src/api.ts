@@ -271,7 +271,7 @@ export interface CharacterDTO {
   points: Partial<Record<PointKind, PointsDTO>>;
 }
 
-export type PointKind = "might" | "favor";
+export type PointKind = "might" | "favor" | "challenge";
 
 /** One kind of points. Unlike fame, points have fractions. */
 export interface PointsDTO {
@@ -279,6 +279,8 @@ export interface PointsDTO {
   /** What the character has, null when the game did not tell. */
   total: number | null;
   days: PointsDayDTO[];
+  /** Progress of the daily bonus, for the challenge only. day is in UTC. */
+  daily: { day: string; points: number } | null;
 }
 
 /** total can fall, since some points can be spent. */
@@ -303,10 +305,17 @@ export interface ReSpecDayDTO {
   silver: number;
 }
 
+export interface ChallengeDTO {
+  daily: number;
+  total: number;
+}
+
 /** error tells which histories could not be read; the others are still there. */
 export interface ProgressDTO {
   characters: CharacterDTO[];
   error: string;
+  /** Goals of the challenge of the month, null when the game did not tell. */
+  challenge: ChallengeDTO | null;
 }
 
 export const METHOD_GET_PROGRESS =

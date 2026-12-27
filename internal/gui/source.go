@@ -1,8 +1,11 @@
 package gui
 
 import (
+	"time"
+
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -45,6 +48,9 @@ type SessionHandle interface {
 	ChooseGameFolder(folder string) error
 	// Characters returns the fame history of every character.
 	Characters() ([]session.Character, error)
+	// Challenge returns the goals of the challenge that is on at now, or false
+	// when they are not known.
+	Challenge(now time.Time) (gamedata.Challenge, bool)
 	// ExportDiscoveredEvents writes discovered events under dir.
 	ExportDiscoveredEvents(dir string) (string, error)
 }
@@ -81,6 +87,13 @@ func (h managerHandle) ChooseGameFolder(folder string) error {
 	return h.mgr.Service().ChooseGameFolder(folder)
 }
 func (h managerHandle) Characters() ([]session.Character, error) { return h.mgr.Characters() }
+func (h managerHandle) Challenge(now time.Time) (gamedata.Challenge, bool) {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return gamedata.Challenge{}, false
+	}
+	return handler.Challenge(now)
+}
 func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
 	return h.mgr.ExportDiscoveredEvents(dir)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
@@ -79,6 +80,7 @@ func (f *fakeSource) setSnap(snap Snapshot) {
 type fakeSession struct {
 	characters    []session.Character
 	charactersErr error
+	challenge     *gamedata.Challenge
 	src           *fakeSource
 	order         *[]string
 	startErr      error
@@ -119,6 +121,13 @@ func (f *fakeSession) StartPlaySession() error {
 
 func (f *fakeSession) Characters() ([]session.Character, error) {
 	return f.characters, f.charactersErr
+}
+
+func (f *fakeSession) Challenge(time.Time) (gamedata.Challenge, bool) {
+	if f.challenge == nil {
+		return gamedata.Challenge{}, false
+	}
+	return *f.challenge, true
 }
 
 func (f *fakeSession) ChooseGameFolder(folder string) error {
@@ -1126,6 +1135,10 @@ func (nilSourceSession) Characters() ([]session.Character, error) {
 	return nil, nil
 }
 
+func (nilSourceSession) Challenge(time.Time) (gamedata.Challenge, bool) {
+	return gamedata.Challenge{}, false
+}
+
 func (nilSourceSession) ChooseGameFolder(string) error { return nil }
 func (nilSourceSession) SetDebug(bool)                 {}
 func (nilSourceSession) ExportDiscoveredEvents(string) (string, error) {
@@ -1597,6 +1610,9 @@ func (s *closingSession) Stop() {
 }
 func (s *closingSession) Source() Source          { return s.src }
 func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) Challenge(time.Time) (gamedata.Challenge, bool) {
+	return gamedata.Challenge{}, false
+}
 func (s *closingSession) Characters() ([]session.Character, error) {
 	return nil, nil
 }
@@ -1663,6 +1679,9 @@ func (s *stopEnqueueSession) Stop() {
 }
 func (s *stopEnqueueSession) Source() Source          { return s.src }
 func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) Challenge(time.Time) (gamedata.Challenge, bool) {
+	return gamedata.Challenge{}, false
+}
 func (s *stopEnqueueSession) Characters() ([]session.Character, error) {
 	return nil, nil
 }

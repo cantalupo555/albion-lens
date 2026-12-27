@@ -16,6 +16,7 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "respec_silver", label: "Silver spent on ReSpec" },
   { id: "might", label: "Might" },
   { id: "favor", label: "Favor" },
+  { id: "challenge", label: "Challenge" },
   { id: "players_killed", label: "Players killed" },
 ];
 
@@ -23,7 +24,7 @@ export const METRICS: { id: MetricId; label: string }[] = [
 export const GROUPS: { label: string; ids: MetricId[] }[] = [
   { label: "Fame", ids: ["total", "pvp", "pve", "gathering", "crafting", "fishing"] },
   { label: "ReSpec", ids: ["respec", "respec_silver"] },
-  { label: "Points", ids: ["might", "favor"] },
+  { label: "Points", ids: ["might", "favor", "challenge"] },
   { label: "Kills", ids: ["players_killed"] },
 ];
 
@@ -152,7 +153,7 @@ function reSpecByDay(character: CharacterDTO, metric: "respec" | "respec_silver"
 
 /**
  * Might has no total in the game, so its total is all that was seen being
- * gained. A day when the game told no Favor keeps the last one known.
+ * gained. A day when the game told no total keeps the last one known.
  */
 function pointsByDay(character: CharacterDTO, kind: PointKind): Map<string, Known> {
   let gained = 0;
@@ -164,6 +165,26 @@ function pointsByDay(character: CharacterDTO, kind: PointKind): Map<string, Know
       return [d.date, { gain: d.gained, total, away: 0 }];
     }),
   );
+}
+
+/**
+ * The challenge as it is now. The game starts the month and the daily bonus
+ * again at midnight UTC, which the history only knows after the next gain.
+ */
+export function challengeNow(
+  character: CharacterDTO,
+  now: Date,
+): { total: number; daily: number } | undefined {
+  const points = character.points.challenge;
+  if (points?.total == null || !points.daily) {
+    return undefined;
+  }
+  const today = now.toISOString().slice(0, 10);
+  const { day, points: daily } = points.daily;
+  return {
+    total: day.slice(0, 7) === today.slice(0, 7) ? points.total : 0,
+    daily: day === today ? daily : 0,
+  };
 }
 
 /** The local day Albion Lens began to tell the types. */
@@ -184,6 +205,7 @@ function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
       return reSpecByDay(character, metric);
     case "might":
     case "favor":
+    case "challenge":
       return pointsByDay(character, metric);
     default:
       return typeByDay(character, metric);
@@ -203,6 +225,7 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
       return character.respec?.days[0]?.date;
     case "might":
     case "favor":
+    case "challenge":
       return character.points[metric]?.days[0]?.date;
     default:
       return sinceDay(character);
