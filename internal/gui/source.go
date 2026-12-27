@@ -43,6 +43,8 @@ type SessionHandle interface {
 	StartPlaySession() error
 	// ChooseGameFolder reads the game's data from folder and remembers it.
 	ChooseGameFolder(folder string) error
+	// Characters returns the fame history of every character.
+	Characters() ([]session.Character, error)
 	// ExportDiscoveredEvents writes discovered events under dir.
 	ExportDiscoveredEvents(dir string) (string, error)
 }
@@ -78,6 +80,7 @@ func (h managerHandle) StartPlaySession() error { return h.mgr.StartPlaySession(
 func (h managerHandle) ChooseGameFolder(folder string) error {
 	return h.mgr.Service().ChooseGameFolder(folder)
 }
+func (h managerHandle) Characters() ([]session.Character, error) { return h.mgr.Characters() }
 func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
 	return h.mgr.ExportDiscoveredEvents(dir)
 }

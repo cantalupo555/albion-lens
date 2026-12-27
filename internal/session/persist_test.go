@@ -741,11 +741,11 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The start shows that America was loaded back, not started again.
-	if a := hero("UserData-AMERICA"); a.StartTotal != 5_000_000 || a.Total != 5_001_000 {
-		t.Errorf("America: start %d, total %d; want 5000000 and 5001000", a.StartTotal, a.Total)
+	if a := hero("UserData-AMERICA"); a.StartTotal != 4_999_000 || a.Total != 5_001_000 {
+		t.Errorf("America: start %d, total %d; want 4999000 and 5001000", a.StartTotal, a.Total)
 	}
-	if e := hero("UserData-EUROPE"); e.StartTotal != 200_000 || e.Total != 200_000 {
-		t.Errorf("Europe: start %d, total %d; want 200000 for both", e.StartTotal, e.Total)
+	if e := hero("UserData-EUROPE"); e.StartTotal != 199_000 || e.Total != 200_000 {
+		t.Errorf("Europe: start %d, total %d; want 199000 and 200000", e.StartTotal, e.Total)
 	}
 }
 

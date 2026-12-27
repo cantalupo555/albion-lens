@@ -1,0 +1,388 @@
+// @vitest-environment jsdom
+
+import { render } from "@solidjs/web";
+import { flush } from "solid-js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { CharacterDTO, ProgressDTO } from "./api";
+
+const api = vi.hoisted(() => ({ getProgress: vi.fn() }));
+vi.mock("./api", () => api);
+
+import { applySnapshot, emptySnapshot } from "./store";
+import Progress, { REFRESH_MS } from "./views/Progress";
+
+const profile = (date: string, pve: number) => ({
+  date,
+  read_at: `${date}T12:00:00`,
+  pvp: 10,
+  pve,
+  gathering: 30,
+  crafting: 40,
+  players_killed: 1,
+});
+
+function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
+  return {
+    name: "Hero",
+    server: "Europe",
+    current: true,
+    started_at: "2026-12-25T09:00:00",
+    start_total: 1000,
+    total: 2900,
+    days: [
+      { date: "2026-12-25", total: 1300, gained: 300, away: 0 },
+      { date: "2026-12-27", total: 2900, gained: 600, away: 1000 },
+    ],
+    profiles: [profile("2026-12-25", 1200), profile("2026-12-27", 2700)],
+    ...more,
+  };
+}
+
+let dispose: (() => void) | undefined;
+let saved: Map<string, string>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 27, 15) });
+  saved = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+});
+
+function close() {
+  dispose?.();
+  dispose = undefined;
+  document.body.replaceChildren();
+}
+
+afterEach(() => {
+  close();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  api.getProgress.mockReset();
+});
+
+async function settle(ms = 0) {
+  await vi.advanceTimersByTimeAsync(ms);
+  flush();
+}
+
+async function open(progress?: Partial<ProgressDTO>) {
+  close();
+  if (progress) {
+    api.getProgress.mockResolvedValue({ characters: [], error: "", ...progress });
+  }
+  const root = document.createElement("div");
+  document.body.append(root);
+  dispose = render(() => <Progress />, root);
+  flush();
+  await settle();
+}
+
+const text = () => document.body.textContent ?? "";
+const alert = () => document.querySelector('[role="alert"]')?.textContent;
+const button = (label: string) =>
+  [...document.querySelectorAll("button")].find((b) => b.textContent === label);
+const click = (label: string) => {
+  button(label)?.click();
+  flush();
+};
+const pressed = () =>
+  [...document.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
+const charts = () =>
+  [...document.querySelectorAll("svg")].map((svg) => svg.getAttribute("aria-label"));
+
+it("shows the total, its start, and the fame by type", async () => {
+  await open({ characters: [hero()] });
+  expect(text()).toContain("2,900+1,900 since the start");
+  expect(text()).toContain("Started at 1,000 on 2026-12-25 09:00");
+  expect(text()).toContain("Read on 2026-12-27 12:00");
+  expect(text()).toContain("PvE2,700+1,500 since 2026-12-25");
+  expect(text()).toContain("Gathering30Crafting40"); // no gain, no line
+  expect(document.querySelector("select")).toBeNull();
+});
+
+it("draws the chosen numbers and remembers the choice", async () => {
+  await open({ characters: [hero()] });
+  expect(pressed()).toEqual([
+    "30 days",
+    "Gain per day",
+    "Total fame",
+    "PvP",
+    "PvE",
+    "Gathering",
+    "Crafting",
+  ]);
+  expect(charts()).toEqual([
+    "Total fame: +1,900 in 30 days",
+    "PvP: +0 in 30 days",
+    "PvE: +1,500 in 30 days",
+    "Gathering: +0 in 30 days",
+    "Crafting: +0 in 30 days",
+  ]);
+  expect(document.querySelector("svg")?.querySelectorAll("rect")).toHaveLength(30);
+
+  for (const label of ["PvP", "Gathering", "Crafting", "All", "Total", "Players killed"]) {
+    click(label);
+  }
+  for (let i = 0; i < 2; i++) {
+    expect(pressed()).toEqual(["All", "Total", "Total fame", "PvE", "Players killed"]);
+    expect(charts()).toEqual([
+      "Total fame: +1,900 in 3 days",
+      "PvE: +1,500 in 3 days",
+      "Players killed: +0 in 3 days",
+    ]);
+    expect(document.querySelectorAll("svg path")).toHaveLength(3);
+    await open(); // as in the next start
+  }
+  for (const label of ["Total fame", "PvE", "Players killed"]) {
+    click(label);
+  }
+  expect(charts()).toEqual([]);
+  expect(text()).toContain("Nothing selected.");
+});
+
+it("scales the bars and marks days without data", async () => {
+  await open({ characters: [hero()] });
+  click("7 days");
+  const bars = (chart: number) =>
+    [...(document.querySelectorAll("svg")[chart]?.querySelectorAll("rect") ?? [])].map((bar) => [
+      bar.getAttribute("class"),
+      Math.round(Number(bar.getAttribute("height"))),
+    ]);
+  const none = ["fill-mist/50", 3];
+  // 300, nothing, 1600: the highest one takes the full height.
+  expect(bars(0)).toEqual([
+    none,
+    none,
+    none,
+    none,
+    ["fill-gold", 25],
+    ["fill-gold", 0],
+    ["fill-gold", 134],
+  ]);
+  expect(bars(2)).toEqual([none, none, none, none, none, none, ["fill-gold", 134]]);
+});
+
+it("draws totals from the lowest to the highest, over the missing days", async () => {
+  const flat = [profile("2026-12-25", 1200), profile("2026-12-27", 1200)];
+  const shape = (chart: number) => {
+    const path = document.querySelectorAll("svg")[chart]?.querySelector("path")?.getAttribute("d");
+    return path
+      ?.slice(1)
+      .split(" L")
+      .map((point) => point.split(" ").map((n) => Math.round(Number(n))));
+  };
+  await open({ characters: [hero()] });
+  click("7 days");
+  click("Total");
+  // Dec 25, 26 and 27 are the last three of seven columns.
+  expect(shape(0)).toEqual([
+    [643, 146],
+    [786, 146],
+    [929, 12],
+  ]);
+  expect(shape(2)).toEqual([
+    [643, 146],
+    [929, 12],
+  ]);
+  await open({ characters: [hero({ profiles: flat })] });
+  expect(shape(2)).toEqual([
+    [643, 146],
+    [929, 146],
+  ]);
+});
+
+it("starts with the usual choice when the stored one cannot be read", async () => {
+  saved.set("albion-lens.progress.v1", "{bad");
+  await open({ characters: [hero()] });
+  expect(pressed().slice(0, 2)).toEqual(["30 days", "Gain per day"]);
+  vi.stubGlobal("localStorage", {
+    getItem: () => {
+      throw new Error("denied");
+    },
+  });
+  await open();
+  expect(pressed().slice(0, 2)).toEqual(["30 days", "Gain per day"]);
+});
+
+it("keeps the choice for this run when it cannot be stored", async () => {
+  await open({ characters: [hero()] });
+  click("90 days");
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: () => {
+      throw new Error("full");
+    },
+  });
+  click("7 days");
+  await open();
+  expect(pressed()).toContain("7 days"); // not the stored 90
+  vi.stubGlobal("localStorage", undefined);
+  click("All");
+  await open();
+  expect(pressed()).toContain("All");
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  click("30 days");
+  await open();
+  expect(pressed()).toContain("30 days");
+});
+
+it("tells the value of the day under the pointer", async () => {
+  await open({ characters: [hero()] });
+  click("7 days");
+  const svg = document.querySelector("svg") as SVGSVGElement;
+  svg.getBoundingClientRect = () => ({ left: 100, width: 700 }) as DOMRect;
+  const value = () => svg.parentElement?.querySelector("p")?.textContent;
+  const point = (x: number) => {
+    svg.dispatchEvent(new MouseEvent("pointermove", { clientX: x, bubbles: true }));
+    flush();
+    return value();
+  };
+  expect(value()).toBe("+1,900 in 7 days");
+  expect(point(790)).toBe("Dec 27: +1,600 (1,000 while not tracked)");
+  expect(point(900)).toBe("Dec 27: +1,600 (1,000 while not tracked)");
+  expect(point(650)).toBe("Dec 26: +0");
+  expect(point(0)).toBe("Dec 21: no data");
+  svg.dispatchEvent(new MouseEvent("pointerleave"));
+  flush();
+  expect(value()).toBe("+1,900 in 7 days");
+  click("Total");
+  expect(point(790)).toBe("Dec 27: 2,900");
+  expect(point(650)).toBe("Dec 26: 1,300");
+});
+
+it("lists the values by day, newest first", async () => {
+  await open({ characters: [hero()] });
+  const rows = (chart: number) =>
+    [...(document.querySelectorAll("table")[chart]?.querySelectorAll("tbody tr") ?? [])].map((r) =>
+      [...r.children].map((cell) => cell.textContent),
+    );
+  expect(rows(0)).toEqual([
+    ["Dec 27", "+1,600 (1,000 while not tracked)", "2,900"],
+    ["Dec 26", "+0", "1,300"],
+    ["Dec 25", "+300", "1,300"],
+  ]);
+  expect(rows(2)).toEqual([
+    ["Dec 27", "+1,500", "2,700"],
+    ["Dec 25", "first reading", "1,200"],
+  ]);
+});
+
+it("explains what is missing", async () => {
+  await open({ characters: [] });
+  expect(text()).toContain("No progress yet.");
+  await open({ characters: [hero({ profiles: [] })] });
+  expect(text()).toContain("No profile read yet.");
+  await open({ characters: [hero({ profiles: [profile("2026-12-27", 5)] })] });
+  expect(text()).not.toContain("No profile read yet.");
+  expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(4);
+});
+
+it("asks for a map change until the character is known", async () => {
+  const notice = () => document.querySelector('[role="status"]')?.textContent;
+  await open({ characters: [hero()] });
+  expect(notice()).toBeUndefined(); // the game is closed
+  applySnapshot({ ...emptySnapshot(), online: true });
+  flush();
+  expect(notice()).toContain("Change maps or log in again");
+  applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
+  flush();
+  expect(notice()).toBeUndefined();
+  applySnapshot(emptySnapshot());
+});
+
+it("needs two days to draw a total", async () => {
+  const days = [{ date: "2026-12-27", total: 2900, gained: 1900, away: 0 }];
+  await open({ characters: [hero({ days, profiles: [] })] });
+  expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
+  click("Total");
+  expect(charts()).toEqual([]);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(5);
+});
+
+it("shows another character on request", async () => {
+  const alt = hero({ name: "Alt", server: "Americas", current: false, total: 7777 });
+  await open({ characters: [hero(), alt] });
+  const select = document.querySelector("select") as HTMLSelectElement;
+  expect([...select.options].map((o) => o.textContent)).toEqual([
+    "Alt (Americas)",
+    "Hero (Europe)",
+  ]);
+  expect(select.value).toBe("Europe/Hero");
+  select.value = "Americas/Alt";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+  expect(text()).toContain("7,777");
+  // The pick stays when the order changes.
+  api.getProgress.mockResolvedValue({ characters: [alt, hero()], error: "" });
+  await settle(REFRESH_MS);
+  expect(text()).toContain("7,777");
+  expect(select.value).toBe("Americas/Alt");
+});
+
+it("follows who is playing until one is picked", async () => {
+  const alt = hero({ name: "Alt", server: "Americas", total: 7777 });
+  await open({ characters: [hero(), alt] });
+  const select = document.querySelector("select") as HTMLSelectElement;
+  expect(select.value).toBe("Europe/Hero");
+  api.getProgress.mockResolvedValue({ characters: [alt, hero()], error: "" });
+  await settle(REFRESH_MS);
+  expect(text()).toContain("7,777");
+  expect(select.value).toBe("Americas/Alt");
+});
+
+it("follows the game while open, and stops when closed", async () => {
+  await open({ characters: [hero()] });
+  api.getProgress.mockResolvedValue({ characters: [hero({ total: 3000 })], error: "" });
+  await settle(REFRESH_MS);
+  expect(text()).toContain("3,000");
+  const calls = api.getProgress.mock.calls.length;
+  close();
+  await settle(REFRESH_MS * 3);
+  expect(api.getProgress.mock.calls.length).toBe(calls);
+});
+
+it("ignores an answer that comes after it was closed", async () => {
+  let answer: (progress: ProgressDTO) => void = () => {};
+  let fail: (err: Error) => void = () => {};
+  api.getProgress.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await open();
+  close();
+  answer({ characters: [hero()], error: "" });
+  await settle(REFRESH_MS * 2);
+  api.getProgress.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  await open();
+  close();
+  fail(new Error("late"));
+  await settle(REFRESH_MS * 2);
+  expect(api.getProgress).toHaveBeenCalledTimes(2); // no refresh was scheduled
+});
+
+it("reports what could not be read and recovers", async () => {
+  await open({ characters: [hero()], error: "Asia: bad file" });
+  expect(alert()).toBe("Some histories could not be read. Asia: bad file");
+  expect(text()).toContain("2,900");
+  api.getProgress.mockRejectedValueOnce(new Error("boom"));
+  await settle(REFRESH_MS);
+  expect(alert()).toContain("boom");
+  expect(text()).toContain("2,900");
+  api.getProgress.mockResolvedValue({ characters: [hero()], error: "" });
+  await settle(REFRESH_MS);
+  expect(alert()).toBeUndefined();
+});

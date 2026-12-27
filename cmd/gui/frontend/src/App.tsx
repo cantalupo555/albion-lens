@@ -15,6 +15,7 @@ import DebugFilter from "./views/DebugFilter";
 import Diagnostics, { diagnosticsLabel } from "./views/Diagnostics";
 import Dungeons from "./views/Dungeons";
 import EventLog from "./views/EventLog";
+import Progress from "./views/Progress";
 import Sessions from "./views/Sessions";
 import Settings from "./views/Settings";
 import Zone from "./views/Zone";
@@ -80,6 +81,11 @@ export default function App() {
           <Show when={activeView() === "dashboard"}>
             <Errored fallback={viewFallback}>
               <Dashboard />
+            </Errored>
+          </Show>
+          <Show when={activeView() === "progress"}>
+            <Errored fallback={viewFallback}>
+              <Progress />
             </Errored>
           </Show>
           <Show when={activeView() === "settings"}>

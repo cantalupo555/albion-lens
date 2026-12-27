@@ -78,31 +78,44 @@ func checkFame(t *testing.T, h *AlbionHandler, name string, start, total int64, 
 	}
 }
 
-func TestFameHistoryStartsAtFirstTotalSeen(t *testing.T) {
+func TestFameHistoryStartsBeforeFirstGain(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
 	if got := h.fameHistory.snapshot(); len(got) != 0 {
 		t.Fatalf("history before any fame event = %+v, want none", got)
 	}
 	sendFame(h, 5_000_000, 1000)
-	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
-		"2026-12-27": {Total: 5_000_000},
+	checkFame(t, h, "Hero", 4_999_000, 5_000_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_000_000, Gained: 1000},
 	})
 	started := fameDay1
 	h.nowFunc = func() time.Time { return started.Add(time.Hour) }
 	sendFame(h, 5_001_000, 1000)
-	checkFame(t, h, "Hero", 5_000_000, 5_001_000, map[string]FameDay{
-		"2026-12-27": {Total: 5_001_000, Gained: 1000},
+	checkFame(t, h, "Hero", 4_999_000, 5_001_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_001_000, Gained: 2000},
 	})
 	if got := h.fameHistory.snapshot()["Hero"].StartedAt; !got.Equal(fameDay1) {
 		t.Errorf("started at %v, want %v", got, fameDay1)
 	}
 }
 
+func TestFameHistoryStartsWithoutAUsableGain(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 5_000_000, 0) // the gain is unknown
+	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
+		"2026-12-27": {Total: 5_000_000},
+	})
+	h = fameHandler("Hero", fameDay1)
+	sendFame(h, 5000, 9000) // more than the total
+	checkFame(t, h, "Hero", 0, 5000, map[string]FameDay{
+		"2026-12-27": {Total: 5000, Gained: 5000},
+	})
+}
+
 func TestFameHistoryKeepsEachDay(t *testing.T) {
 	now := fameDay1
 	h := fameHandler("Hero", now)
 	h.nowFunc = func() time.Time { return now }
-	sendFame(h, 5_000_000, 1000)
+	sendFame(h, 5_000_000, 0)
 	// The total grows more than the reported gain: the total is what counts.
 	sendFame(h, 5_001_500, 1000)
 	sendFame(h, 5_002_000, 0)
@@ -119,7 +132,7 @@ func TestFameHistoryKeepsEachDay(t *testing.T) {
 
 func TestFameHistoryShowsFameEarnedWhileClosed(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 1000)
+	sendFame(h, 5_000_000, 0)
 
 	h = restart(t, h, "Hero", fameDay1.AddDate(0, 0, 3))
 	sendFame(h, 5_081_000, 1000)
@@ -139,7 +152,7 @@ func TestFameHistoryShowsFameEarnedWhileClosed(t *testing.T) {
 
 func TestFameHistoryTotalOnlyEventAfterRestart(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 1000)
+	sendFame(h, 5_000_000, 0)
 	h = restart(t, h, "Hero", fameDay1)
 	sendFame(h, 5_010_000, 0)
 	checkFame(t, h, "Hero", 5_000_000, 5_010_000, map[string]FameDay{
@@ -169,11 +182,11 @@ func TestFameHistorySeparatesCharacters(t *testing.T) {
 	sendFame(h, 5_002_000, 1000)
 	// Growth beyond the reported gain is not "away" while following Hero.
 	sendFame(h, 5_003_500, 1000)
-	checkFame(t, h, "Hero", 5_000_000, 5_003_500, map[string]FameDay{
-		"2026-12-27": {Total: 5_003_500, Gained: 3500},
+	checkFame(t, h, "Hero", 4_999_000, 5_003_500, map[string]FameDay{
+		"2026-12-27": {Total: 5_003_500, Gained: 4500},
 	})
-	checkFame(t, h, "Alt", 200_000, 200_500, map[string]FameDay{
-		"2026-12-27": {Total: 200_500, Gained: 500},
+	checkFame(t, h, "Alt", 199_500, 200_500, map[string]FameDay{
+		"2026-12-27": {Total: 200_500, Gained: 1000},
 	})
 }
 
@@ -185,7 +198,7 @@ func TestFameHistoryIgnoresWhatItCannotAttribute(t *testing.T) {
 	}
 
 	h = fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 1000)
+	sendFame(h, 5_000_000, 0)
 	h = restart(t, h, "Hero", fameDay1)
 	sendFame(h, 4_000_000, 1000) // lower than the stored total
 	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
@@ -270,7 +283,7 @@ func TestFameHistoryResetBeforeCorruptFile(t *testing.T) {
 
 func TestFameHistoryAddsUpAwayFame(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 1000)
+	sendFame(h, 5_000_000, 0)
 	h = restart(t, h, "Hero", fameDay1)
 	sendFame(h, 5_011_000, 1000)
 	h = restart(t, h, "Hero", fameDay1)
@@ -287,7 +300,7 @@ func TestFameHistoryAddsUpAwayFame(t *testing.T) {
 // the same run.
 func TestFameHistoryLoadEndsFollowing(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 1000)
+	sendFame(h, 5_000_000, 0)
 	path := filepath.Join(t.TempDir(), "fame-history.json")
 	if err := h.SaveFameHistory(path); err != nil {
 		t.Fatal(err)
@@ -302,13 +315,17 @@ func TestFameHistoryLoadEndsFollowing(t *testing.T) {
 	})
 }
 
-func TestFameHistorySnapshotIsACopy(t *testing.T) {
+func TestFameHistoryIsACopy(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 1000)
-	h.fameHistory.snapshot()["Hero"].Days["2026-12-27"] = FameDay{Total: 1}
-	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
-		"2026-12-27": {Total: 5_000_000},
-	})
+	openProfile(h, profileParams("Hero"))
+	want := h.FameHistory()
+	got := h.FameHistory()
+	got["Hero"].Days["2026-12-27"] = FameDay{Total: 1}
+	got["Hero"].Profiles["2026-12-27"] = FameProfile{}
+	delete(got, "Hero")
+	if now := h.FameHistory(); len(now) != 1 || !reflect.DeepEqual(now, want) {
+		t.Errorf("history = %+v, want %+v", now, want)
+	}
 }
 
 // Saving runs beside the capture. The race detector fails this test when they
@@ -324,12 +341,15 @@ func TestFameHistorySaveDuringCapture(t *testing.T) {
 		}
 	}()
 	for range 20 {
+		for _, c := range h.FameHistory() {
+			_ = len(c.Days)
+		}
 		if err := h.SaveFameHistory(path); err != nil {
 			t.Error(err)
 		}
 	}
 	<-done
-	checkFame(t, h, "Hero", 5_000_000, 5_049_900, map[string]FameDay{
-		"2026-12-27": {Total: 5_049_900, Gained: 49_900},
+	checkFame(t, h, "Hero", 4_999_900, 5_049_900, map[string]FameDay{
+		"2026-12-27": {Total: 5_049_900, Gained: 50_000},
 	})
 }

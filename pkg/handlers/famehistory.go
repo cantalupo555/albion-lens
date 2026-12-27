@@ -93,12 +93,14 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 		if f.characters == nil {
 			f.characters = make(map[string]CharacterFame)
 		}
+		// The gain that came with the first total was seen, so it counts.
+		start := min(max(0, before), total)
 		f.characters[name] = CharacterFame{
 			StartedAt:  now,
-			StartTotal: total,
+			StartTotal: start,
 			UpdatedAt:  now,
 			Total:      total,
-			Days:       map[string]FameDay{day: {Total: total}},
+			Days:       map[string]FameDay{day: {Total: total, Gained: total - start}},
 		}
 		f.following = name
 		return true
@@ -206,12 +208,25 @@ func (h *AlbionHandler) SaveFameHistory(path string) error {
 	})
 }
 
+// FameHistory returns a copy of the total fame of each character of the active
+// server, by name.
+func (h *AlbionHandler) FameHistory() map[string]CharacterFame {
+	return h.fameHistory.snapshot()
+}
+
+// ReadFameHistory returns the characters stored in path, and none when there
+// is no such file. Unlike LoadFameHistory it changes nothing.
+func ReadFameHistory(path string) (map[string]CharacterFame, error) {
+	f, err := storage.Load[fameHistoryFile](path)
+	return f.Characters, err
+}
+
 // LoadFameHistory restores the total fame of each character from path. A
 // missing file is an empty history. A file that cannot be read is returned as
 // err and leaves the history unchanged. It is also moved aside, because the
 // next save would replace a history that cannot be collected again.
 func (h *AlbionHandler) LoadFameHistory(path string) error {
-	f, err := storage.Load[fameHistoryFile](path)
+	characters, err := ReadFameHistory(path)
 	if err != nil {
 		base := path + ".corrupt-" + h.nowFunc().Format("20060102-150405")
 		aside := base
@@ -226,6 +241,6 @@ func (h *AlbionHandler) LoadFameHistory(path string) error {
 		}
 		return fmt.Errorf("%w (kept as %s)", err, aside)
 	}
-	h.fameHistory.replace(f.Characters)
+	h.fameHistory.replace(characters)
 	return nil
 }

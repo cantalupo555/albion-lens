@@ -44,7 +44,14 @@ export function emptySnapshot(): Snapshot {
 }
 
 export type ViewName =
-  "dashboard" | "eventlog" | "settings" | "zone" | "dungeons" | "debugfilter" | "sessions";
+  | "dashboard"
+  | "eventlog"
+  | "settings"
+  | "zone"
+  | "dungeons"
+  | "debugfilter"
+  | "sessions"
+  | "progress";
 
 const [snapshot, setSnapshot] = createSignal<Snapshot>(emptySnapshot());
 const [events, setEvents] = createSignal<EventDTO[]>([]);
@@ -202,8 +209,8 @@ export interface ViewKeyEvent {
   altKey?: boolean;
 }
 
-// viewKeyAction maps a keydown event to a navigation action: "1"-"7"
-// switch views (TUI tab parity), while modifier chords and keystrokes
+// viewKeyAction maps a keydown event to a navigation action: "1"-"8"
+// switch views, while modifier chords and keystrokes
 // aimed at form fields are ignored. Structural shape so it stays
 // testable without a DOM.
 export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
@@ -238,6 +245,8 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
       return "debugfilter";
     case "7":
       return "sessions";
+    case "8":
+      return "progress";
     default:
       return undefined;
   }

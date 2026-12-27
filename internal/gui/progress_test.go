@@ -1,0 +1,113 @@
+package gui
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
+)
+
+// The same file is read by the frontend tests, so both sides agree on it.
+func TestGetProgressMatchesFixture(t *testing.T) {
+	at := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	sess := newFakeSession(new([]string))
+	sess.charactersErr = errors.New("Asia: cannot read")
+	sess.characters = []session.Character{
+		{
+			Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true,
+			CharacterFame: handlers.CharacterFame{
+				StartedAt: at, StartTotal: 1000, UpdatedAt: at, Total: 1900,
+				Days: map[string]handlers.FameDay{
+					"2026-12-27": {Total: 1900, Gained: 200, Away: 400},
+					"2026-12-25": {Total: 1300, Gained: 300},
+				},
+				Profiles: map[string]handlers.FameProfile{
+					"2026-12-27": {ReadAt: at.AddDate(0, 0, 2), PvP: 12, PvE: 1500, Gathering: 13, Crafting: 14, PlayersKilled: 2},
+					"2026-12-25": {ReadAt: at, PvP: 10, PvE: 1200, Gathering: 13, Crafting: 4, PlayersKilled: 1},
+				},
+			},
+		},
+		{Name: "Alt", Server: serverdetect.ServerLocationAmerica},
+	}
+	svc, _, _ := newTestService(t, sess)
+	if _, err := svc.GetProgress(); err == nil {
+		t.Error("no error before the session exists")
+	}
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	progress, err := svc.GetProgress()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.MarshalIndent(progress, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile("testdata/progress.json")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	// Git checks the file out with CRLF on Windows.
+	if strings.TrimSpace(strings.ReplaceAll(string(want), "\r\n", "\n")) != string(got) {
+		t.Errorf("progress = %s\nwant %s", got, want)
+	}
+}
+
+func TestGetProgressWithoutHistory(t *testing.T) {
+	got, err := json.Marshal(toProgressDTO(nil, nil))
+	if want := `{"characters":[],"error":""}`; err != nil || string(got) != want {
+		t.Errorf("progress = %s, %v; want %s", got, err, want)
+	}
+}
+
+// The frontend can call while the session starts. Needs the race detector.
+func TestGetProgressDuringStart(t *testing.T) {
+	sess := newFakeSession(new([]string))
+	svc, _, _ := newTestService(t, sess)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 1000 {
+			_, _ = svc.GetProgress()
+		}
+	}()
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	svc.Stop()
+}
+
+func TestProgressIsOldestFirst(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{
+		Days: map[string]handlers.FameDay{}, Profiles: map[string]handlers.FameProfile{},
+	}}
+	var want []string
+	for day := 10; day < 30; day++ { // enough for a random order to show
+		date := fmt.Sprintf("2026-12-%d", day)
+		want = append(want, date)
+		c.Days[date] = handlers.FameDay{}
+		c.Profiles[date] = handlers.FameProfile{}
+	}
+	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
+	var days, profiles []string
+	for _, d := range got.Days {
+		days = append(days, d.Date)
+	}
+	for _, p := range got.Profiles {
+		profiles = append(profiles, p.Date)
+	}
+	if !slices.Equal(days, want) || !slices.Equal(profiles, want) {
+		t.Errorf("days = %v, profiles = %v; want both %v", days, profiles, want)
+	}
+}

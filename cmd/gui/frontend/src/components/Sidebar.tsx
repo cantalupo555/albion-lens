@@ -13,7 +13,12 @@ interface NavItem {
 
 // The shortcuts keep the numbers they had before the pages were grouped.
 const GROUPS: { title?: string; items: NavItem[] }[] = [
-  { items: [{ view: "dashboard", label: "Overview", icon: "overview", shortcut: "1" }] },
+  {
+    items: [
+      { view: "dashboard", label: "Overview", icon: "overview", shortcut: "1" },
+      { view: "progress", label: "Progress", icon: "progress", shortcut: "8" },
+    ],
+  },
   {
     title: "Activity",
     items: [
