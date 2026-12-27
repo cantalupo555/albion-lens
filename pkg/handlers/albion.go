@@ -864,6 +864,10 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		h.handleUpdateFame(parameters)
 		handled = true
 
+	case events.EventCharacterStats:
+		h.handleCharacterStats(parameters)
+		handled = true
+
 	case events.EventUpdateMoney:
 		h.handleUpdateMoney(parameters)
 		handled = true
