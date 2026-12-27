@@ -69,6 +69,36 @@ function TotalCard(props: { character: CharacterDTO }) {
   );
 }
 
+function ReSpecCard(props: { character: CharacterDTO }) {
+  const today = (id: MetricId) => gainToday(props.character, id, localDate(new Date()));
+  return (
+    <div class="rounded-xl border border-gold/30 bg-panel p-4">
+      <p class="text-xs uppercase tracking-wider text-mist">ReSpec</p>
+      <Show
+        when={props.character.respec}
+        fallback={
+          <>
+            <p class="mt-1 text-3xl font-semibold">–</p>
+            <p class="mt-2 text-xs text-mist">Change maps in the game to see it.</p>
+          </>
+        }
+      >
+        {(respec) => (
+          <>
+            <p class="mt-1 flex flex-wrap items-baseline gap-x-3">
+              <span class="text-3xl font-semibold tabular-nums">{formatInt(respec().total)}</span>
+              <span class="text-sm text-gold-bright">{`+${formatInt(today("respec"))} today`}</span>
+            </p>
+            <p class="mt-2 text-xs text-mist">
+              {`${formatInt(today("respec_silver"))} silver spent on it today`}
+            </p>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
 function TypeCard(props: { label: string; value: string; today: number; note?: string }) {
   return (
     <div class="rounded-xl border border-white/10 bg-panel p-4">
@@ -316,7 +346,10 @@ export default function Progress() {
       >
         {(c) => (
           <>
-            <TotalCard character={c()} />
+            <div class="grid gap-4 md:grid-cols-2">
+              <TotalCard character={c()} />
+              <ReSpecCard character={c()} />
+            </div>
             <TypeCards character={c()} />
             <section aria-labelledby="progress-by-day" class="mt-6">
               <h3 id="progress-by-day" class="section-title">

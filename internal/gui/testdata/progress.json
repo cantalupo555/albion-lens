@@ -68,7 +68,25 @@
         "crafting": 14
       },
       "untyped": 50,
-      "types_since": "2026-12-27T10:00:00Z"
+      "types_since": "2026-12-27T10:00:00Z",
+      "respec": {
+        "since": "2026-12-25T10:00:00Z",
+        "total": 700,
+        "days": [
+          {
+            "date": "2026-12-25",
+            "total": 900,
+            "gained": 100,
+            "silver": 0
+          },
+          {
+            "date": "2026-12-27",
+            "total": 700,
+            "gained": 50,
+            "silver": 20
+          }
+        ]
+      }
     },
     {
       "name": "Alt",
@@ -81,7 +99,8 @@
       "profiles": [],
       "types": null,
       "untyped": 0,
-      "types_since": null
+      "types_since": null,
+      "respec": null
     }
   ],
   "error": "Asia: cannot read"

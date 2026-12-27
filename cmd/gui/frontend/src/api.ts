@@ -265,6 +265,23 @@ export interface CharacterDTO {
   untyped: number;
   /** When Albion Lens began to tell the type of each gain. */
   types_since: string | null;
+  /** null until the game reported it. */
+  respec: ReSpecDTO | null;
+}
+
+/** What a character has in ReSpec, the credits that a mastered item earns. */
+export interface ReSpecDTO {
+  since: string;
+  total: number;
+  days: ReSpecDayDTO[];
+}
+
+/** total can fall, since ReSpec is there to be spent. */
+export interface ReSpecDayDTO {
+  date: string;
+  total: number;
+  gained: number;
+  silver: number;
 }
 
 /** error tells which histories could not be read; the others are still there. */
