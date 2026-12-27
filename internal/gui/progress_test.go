@@ -25,8 +25,13 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 			Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true,
 			CharacterFame: handlers.CharacterFame{
 				StartedAt: at, StartTotal: 1000, UpdatedAt: at, Total: 1900,
+				TypesSince: at.AddDate(0, 0, 2),
+				Types:      &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
 				Days: map[string]handlers.FameDay{
-					"2026-12-27": {Total: 1900, Gained: 200, Away: 400},
+					"2026-12-27": {
+						Total: 1900, Gained: 200, Away: 400, PvE: 60, Gathering: 10, Crafting: 5, Fishing: 30, FishEaten: 15,
+						Types: &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
+					},
 					"2026-12-25": {Total: 1300, Gained: 300},
 				},
 				Profiles: map[string]handlers.FameProfile{
@@ -109,5 +114,43 @@ func TestProgressIsOldestFirst(t *testing.T) {
 	}
 	if !slices.Equal(days, want) || !slices.Equal(profiles, want) {
 		t.Errorf("days = %v, profiles = %v; want both %v", days, profiles, want)
+	}
+}
+
+func TestProgressTypesWithoutAProfileThatDay(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{
+		Total: 900, // below what the types account for
+		Types: &handlers.FameTypes{PvE: 1000, Accounted: 1000},
+		Days: map[string]handlers.FameDay{
+			"2026-12-26": {Total: 800, Gained: 30, PvE: 30},
+			"2026-12-27": {Total: 900},
+		},
+		Profiles: map[string]handlers.FameProfile{"2026-12-27": {PvE: 1000}},
+	}}
+	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
+	if got.Untyped != 0 {
+		t.Errorf("untyped = %d, want 0", got.Untyped)
+	}
+	if d := got.Days[0]; d.Types != nil || d.PvE != 30 {
+		t.Errorf("day without a profile = %+v, want 30 PvE and no types", d)
+	}
+	if d := got.Days[1]; d.Types == nil || d.Types.PvE != 1000 {
+		t.Errorf("day with a profile = %+v, want its 1000 PvE", d)
+	}
+}
+
+// Histories saved before the types were kept have only the profiles.
+func TestProgressTypesFromAnOlderHistory(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{
+		Total: 1100,
+		Days:  map[string]handlers.FameDay{"2026-12-27": {Total: 1100}},
+		Profiles: map[string]handlers.FameProfile{
+			"2026-12-26": {TotalFame: 900, PvE: 800},
+			"2026-12-27": {TotalFame: 1000, PvE: 870},
+		},
+	}}
+	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
+	if got.Types == nil || got.Types.PvE != 870 || got.Untyped != 100 {
+		t.Errorf("types = %+v, untyped %d; want 870 PvE and 100", got.Types, got.Untyped)
 	}
 }

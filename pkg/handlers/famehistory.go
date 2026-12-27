@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,6 +36,8 @@ type FameDay struct {
 	// FishEaten is fishing fame from eating fish. The game does not add it to
 	// the total, so it is not part of Gained.
 	FishEaten int64 `json:"fish_eaten,omitempty"`
+	// Types is the character's Types at the end of the day, when it changed.
+	Types *FameTypes `json:"types,omitempty"`
 }
 
 // CharacterFame is the total fame of one character over time. StartTotal plus
@@ -49,7 +52,44 @@ type CharacterFame struct {
 	// Profiles holds the last profile read each day, keyed like Days. A day on
 	// which the player did not open the profile has none.
 	Profiles map[string]FameProfile `json:"profiles,omitempty"`
+	// Types is the last profile plus the gains typed since. It is nil until
+	// the player opens the profile. The value is replaced, never changed.
+	Types *FameTypes `json:"types,omitempty"`
+	// TypesSince is when the app began to type gains, and to count fishing.
+	TypesSince time.Time `json:"types_since,omitzero"`
+	// TypedAt is saved because the profile may still be late after a restart.
+	TypedAt TypedAt `json:"typed_at,omitzero"`
 }
+
+// TypedAt is when each type last gained.
+type TypedAt struct {
+	PvE       time.Time `json:"pve,omitzero"`
+	Gathering time.Time `json:"gathering,omitzero"`
+	Crafting  time.Time `json:"crafting,omitzero"`
+}
+
+// FameTypes splits the total fame by type.
+type FameTypes struct {
+	PvP       int64 `json:"pvp"`
+	PvE       int64 `json:"pve"`
+	Gathering int64 `json:"gathering"`
+	Crafting  int64 `json:"crafting"`
+	// Accounted is the total fame this split was made from. What the total has
+	// above it is not typed yet.
+	Accounted int64 `json:"accounted"`
+}
+
+func (t *FameTypes) clone() *FameTypes {
+	if t == nil {
+		return nil
+	}
+	c := *t
+	return &c
+}
+
+// profileLag is how long the profile may leave recent gains out. It missed the
+// crafting fame of 30 seconds before, and had it 100 seconds later.
+const profileLag = 10 * time.Minute
 
 // FameProfile is what the game shows when a player opens their own profile.
 // It splits the total fame by type. The split can lag behind TotalFame by the
@@ -93,7 +133,17 @@ type fameHistory struct {
 func (f *fameHistory) record(name string, before, total int64, now time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.recordLocked(name, before, total, now)
+	if f.recordLocked(name, before, total, now) {
+		f.typingLocked(name, now)
+	}
+}
+
+// typingLocked notes when the app began to type the gains of the character.
+func (f *fameHistory) typingLocked(name string, now time.Time) {
+	if c := f.characters[name]; c.TypesSince.IsZero() {
+		c.TypesSince = now
+		f.characters[name] = c
+	}
 }
 
 // recordLocked reports whether the total belongs to the character.
@@ -169,34 +219,92 @@ func (f *fameHistory) extendFirst(name string, n int64) {
 	f.characters[name] = c
 }
 
-// addType gives a type to n of the fame gained on a day.
-func (f *fameHistory) addType(name, day string, kind fameType, n int64) {
+// addType gives a type to n of the fame gained on the day of at.
+func (f *fameHistory) addType(name string, at time.Time, kind fameType, n int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, known := f.characters[name]
 	if !known {
 		return
 	}
+	day := at.Format("2006-01-02")
 	d := c.Days[day]
 	// A profile read before the event may have booked part of it as away.
 	n = min(n, d.Gained-d.PvE-d.Gathering-d.Crafting-d.Fishing)
 	if n <= 0 {
 		return
 	}
+	var types FameTypes
+	current := c.CurrentTypes()
+	if current != nil {
+		types = *current
+	}
 	switch kind {
 	case famePvE:
 		d.PvE += n
+		types.PvE += n
+		c.TypedAt.PvE = at
 	case fameGathering:
 		d.Gathering += n
+		types.Gathering += n
+		c.TypedAt.Gathering = at
 	case fameCrafting:
 		d.Crafting += n
+		types.Crafting += n
+		c.TypedAt.Crafting = at
 	case fameFishing:
-		d.Fishing += n
+		d.Fishing += n // the profile has no field for it
 	default:
 		return
 	}
+	types.Accounted += n
+	if current != nil {
+		c.Types, d.Types = &types, &types
+	}
 	c.Days[day] = d
 	f.characters[name] = c
+}
+
+// CurrentTypes returns the split of the total, or nil when no profile was read.
+// A history written before the split was kept has only the profiles.
+func (c CharacterFame) CurrentTypes() *FameTypes {
+	if c.Types != nil || len(c.Profiles) == 0 {
+		return c.Types
+	}
+	return c.Profiles[slices.Max(slices.Collect(maps.Keys(c.Profiles)))].Types()
+}
+
+// Types returns the split the profile shows.
+func (p FameProfile) Types() *FameTypes {
+	return &FameTypes{PvP: p.PvP, PvE: p.PvE, Gathering: p.Gathering, Crafting: p.Crafting, Accounted: p.TotalFame}
+}
+
+// correctTypes replaces the split by the one of a profile. A type keeps a higher
+// value while its last gain is recent enough to be missing there. Before the
+// first profile only what was seen is known, and a type cannot have less.
+func (c *CharacterFame) correctTypes(p FameProfile) {
+	types := p.Types()
+	old := c.CurrentTypes()
+	if old == nil {
+		old = &FameTypes{}
+		for _, d := range c.Days {
+			old.PvE += d.PvE
+			old.Gathering += d.Gathering
+			old.Crafting += d.Crafting
+		}
+	}
+	keep := func(at time.Time, now *int64, before int64) {
+		if p.ReadAt.Sub(at) < profileLag {
+			*now = max(*now, before)
+		}
+	}
+	keep(c.TypedAt.PvE, &types.PvE, old.PvE)
+	keep(c.TypedAt.Gathering, &types.Gathering, old.Gathering)
+	keep(c.TypedAt.Crafting, &types.Crafting, old.Crafting)
+	day := p.ReadAt.Format("2006-01-02")
+	d := c.Days[day]
+	c.Types, d.Types = types, types
+	c.Days[day] = d
 }
 
 // addFishEaten books n fame from an eaten fish on a day.
@@ -232,6 +340,7 @@ func (f *fameHistory) recordProfile(name string, p FameProfile) {
 		return
 	}
 	c := f.characters[name]
+	c.correctTypes(p)
 	if c.Profiles == nil {
 		c.Profiles = make(map[string]FameProfile)
 	}
@@ -245,7 +354,12 @@ func (f *fameHistory) snapshot() map[string]CharacterFame {
 	defer f.mu.Unlock()
 	out := make(map[string]CharacterFame, len(f.characters))
 	for name, c := range f.characters {
+		c.Types = c.Types.clone()
 		c.Days = maps.Clone(c.Days)
+		for day, d := range c.Days {
+			d.Types = d.Types.clone()
+			c.Days[day] = d
+		}
 		c.Profiles = maps.Clone(c.Profiles)
 		out[name] = c
 	}

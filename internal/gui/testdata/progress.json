@@ -12,13 +12,33 @@
           "date": "2026-12-25",
           "total": 1300,
           "gained": 300,
-          "away": 0
+          "away": 0,
+          "pve": 0,
+          "gathering": 0,
+          "crafting": 0,
+          "fishing": 0,
+          "types": {
+            "pvp": 10,
+            "pve": 1200,
+            "gathering": 13,
+            "crafting": 4
+          }
         },
         {
           "date": "2026-12-27",
           "total": 1900,
           "gained": 200,
-          "away": 400
+          "away": 400,
+          "pve": 60,
+          "gathering": 10,
+          "crafting": 5,
+          "fishing": 45,
+          "types": {
+            "pvp": 12,
+            "pve": 1560,
+            "gathering": 23,
+            "crafting": 14
+          }
         }
       ],
       "profiles": [
@@ -40,7 +60,15 @@
           "crafting": 14,
           "players_killed": 2
         }
-      ]
+      ],
+      "types": {
+        "pvp": 12,
+        "pve": 1560,
+        "gathering": 23,
+        "crafting": 14
+      },
+      "untyped": 50,
+      "types_since": "2026-12-27T10:00:00Z"
     },
     {
       "name": "Alt",
@@ -50,7 +78,10 @@
       "start_total": 0,
       "total": 0,
       "days": [],
-      "profiles": []
+      "profiles": [],
+      "types": null,
+      "untyped": 0,
+      "types_since": null
     }
   ],
   "error": "Asia: cannot read"

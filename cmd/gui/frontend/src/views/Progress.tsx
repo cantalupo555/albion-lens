@@ -7,13 +7,18 @@ import { formatDateTime, formatInt } from "../format";
 import {
   type Choice,
   FAME_TYPES,
-  lastProfiles,
+  type FameType,
+  formatDay,
+  gainSeen,
+  gainToday,
+  lastProfile,
   localDate,
   METRICS,
   type MetricId,
   PERIODS,
   parseChoice,
   series,
+  sinceDay,
 } from "../progress";
 import { loadProgressChoice, saveProgressChoice } from "../settingsStorage";
 import { snapshot } from "../store";
@@ -63,11 +68,39 @@ function TotalCard(props: { character: CharacterDTO }) {
   );
 }
 
+function TypeCard(props: { label: string; value: string; today: number; note?: string }) {
+  return (
+    <div class="rounded-xl border border-white/10 bg-panel p-4">
+      <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{props.value}</p>
+      <Show when={props.today > 0}>
+        <p class="mt-1 text-xs text-gold-bright">{`+${formatInt(props.today)} today`}</p>
+      </Show>
+      <Show when={props.note}>
+        <p class="mt-1 text-xs text-mist">{props.note}</p>
+      </Show>
+    </div>
+  );
+}
+
 function TypeCards(props: { character: CharacterDTO }) {
-  const profiles = createMemo(() => lastProfiles(props.character));
-  const gain = (id: Exclude<MetricId, "total">) => {
-    const { last, before } = profiles();
-    return last && before ? last[id] - before[id] : 0;
+  const c = () => props.character;
+  const since = () => sinceDay(c());
+  const today = (id: MetricId) => gainToday(c(), id, localDate(new Date()));
+  const value = (id: FameType) => {
+    const types = c().types;
+    if (types) {
+      return formatInt(types[id]);
+    }
+    // Without a profile only what was seen is known, and never PvP.
+    return id === "pvp" ? "–" : formatInt(gainSeen(c(), id));
+  };
+  const hint = () => {
+    const profile = lastProfile(c());
+    if (profile) {
+      return `Updated as you play. Profile last read on ${formatDateTime(profile.read_at)}.`;
+    }
+    return "Only what was gained with Albion Lens open. Open your profile in the game to see the totals.";
   };
   return (
     <section aria-labelledby="fame-by-type" class="mt-6">
@@ -75,43 +108,41 @@ function TypeCards(props: { character: CharacterDTO }) {
         <h3 id="fame-by-type" class="section-title">
           Fame by type
         </h3>
-        <Show when={profiles().last}>
-          {(last) => (
-            <p class="text-xs text-mist">
-              {`Read on ${formatDateTime(last().read_at)}. Open your profile in the game to update it.`}
-            </p>
-          )}
+        <Show when={c().types || since()}>
+          <p class="text-xs text-mist">{hint()}</p>
         </Show>
       </div>
       <Show
-        when={profiles().last}
+        when={c().types || since()}
         fallback={
           <EmptyState
-            title="No profile read yet."
-            hint="Open your own profile in the game to see it here."
+            title="No fame by type yet."
+            hint="Gain some fame, or open your own profile in the game to see it here."
           />
         }
       >
-        {(last) => (
-          <div class="mt-2 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <For each={METRICS.filter((m) => FAME_TYPES.includes(m.id))}>
-              {(m) => {
-                const id = m.id as Exclude<MetricId, "total">;
-                return (
-                  <div class="rounded-xl border border-white/10 bg-panel p-4">
-                    <p class="text-xs uppercase tracking-wider text-mist">{m.label}</p>
-                    <p class="mt-1 text-xl font-semibold tabular-nums">{formatInt(last()[id])}</p>
-                    <Show when={gain(id) > 0}>
-                      <p class="mt-1 text-xs text-gold-bright">
-                        {`+${formatInt(gain(id))} since ${profiles().before?.date}`}
-                      </p>
-                    </Show>
-                  </div>
-                );
-              }}
-            </For>
-          </div>
-        )}
+        <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
+          <For each={FAME_TYPES}>
+            {(id) => (
+              <TypeCard
+                label={METRICS.find((m) => m.id === id)?.label ?? id}
+                value={value(id)}
+                today={today(id)}
+              />
+            )}
+          </For>
+          <TypeCard
+            label="Fishing"
+            value={formatInt(gainSeen(c(), "fishing"))}
+            today={today("fishing")}
+            note={since() ? `Since ${formatDay(since() as string)}` : "Not counted yet"}
+          />
+        </div>
+        <Show when={c().untyped > 0}>
+          <p class="mt-2 text-xs text-mist">
+            {`${formatInt(c().untyped)} fame has no type yet. Open your profile in the game to update it.`}
+          </p>
+        </Show>
       </Show>
     </section>
   );
