@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -112,5 +113,23 @@ func TestReSpecIsSavedAndCopied(t *testing.T) {
 		if got := reSpecOf(t, h, "Hero").Days["2026-12-27"]; got != want {
 			t.Errorf("day = %+v, want %+v", got, want)
 		}
+	}
+}
+
+// A file with ReSpec but no days must not break the next gain.
+func TestReSpecFileWithoutDays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	data := `{"characters":{"Hero":{"start_total":1000,"total":1000,"respec":{"total":90}}}}`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := fameHandler("Hero", fameDay1)
+	if err := h.LoadFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	sendFame(h, 1100, 100)
+	sendReSpec(h, []int64{0, 100_0000}, 10_0000, 0)
+	if got := reSpecOf(t, h, "Hero").Days["2026-12-27"]; got != (ReSpecDay{Total: 100, Gained: 10}) {
+		t.Errorf("day = %+v, want a total of 100 and a gain of 10", got)
 	}
 }

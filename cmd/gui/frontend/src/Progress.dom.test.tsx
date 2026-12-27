@@ -398,7 +398,7 @@ it("lists the values by day, newest first", async () => {
 
 it("shows the ReSpec the character has and what it cost", async () => {
   const days = [
-    { date: "2026-12-26", total: 900, gained: 100, silver: 70 },
+    { date: "2026-12-25", total: 900, gained: 100, silver: 70 },
     { date: "2026-12-27", total: 700, gained: 50, silver: 20 },
   ];
   await open({ characters: [hero({ respec: { since: "", total: 700, days } })] });
@@ -406,6 +406,25 @@ it("shows the ReSpec the character has and what it cost", async () => {
   expect(charts()).toContain("ReSpec: +150 in 30 days");
   click("Silver spent on ReSpec");
   expect(charts()).toContain("Silver spent on ReSpec: +90 in 30 days");
+  const rows = [...document.querySelectorAll("table")]
+    .slice(-2)
+    .map((table) =>
+      [...table.querySelectorAll("tbody tr")].map((r) =>
+        [...r.children].map((cell) => cell.textContent),
+      ),
+    );
+  expect(rows).toEqual([
+    [
+      ["Dec 27", "+50", "700"],
+      ["Dec 26", "+0", "900"],
+      ["Dec 25", "+100", "900"],
+    ],
+    [
+      ["Dec 27", "+20", "90"],
+      ["Dec 26", "+0", "70"],
+      ["Dec 25", "+70", "70"],
+    ],
+  ]);
   await open({ characters: [hero()] });
   expect(text()).toContain("ReSpec–Change maps in the game to see it.");
 });
