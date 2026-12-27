@@ -1,8 +1,16 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CharacterDTO, ProgressDTO } from "./api";
-import { formatDay, gainOf, lastProfiles, localDate, parseChoice, series } from "./progress";
+import {
+  formatDay,
+  gainOf,
+  lastProfiles,
+  localDate,
+  PERIODS,
+  parseChoice,
+  series,
+} from "./progress";
 
 // Written by the Go tests, so that both sides agree on the names.
 const fixture = JSON.parse(
@@ -12,6 +20,16 @@ const fixture = JSON.parse(
   ),
 ) as ProgressDTO;
 const [hero, alt] = fixture.characters as [CharacterDTO, CharacterDTO];
+
+// Behind UTC and with daylight saving, unlike the machines that run the checks.
+beforeAll(() => {
+  vi.stubEnv("TZ", "America/New_York");
+  expect(new Date(2026, 6, 1).getTimezoneOffset()).toBe(240);
+  expect(new Date(2026, 0, 1).getTimezoneOffset()).toBe(300);
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("series", () => {
   it("fills the total of days without play and leaves days before the start empty", () => {
@@ -88,4 +106,6 @@ it("keeps only the choices it knows", () => {
     shown: ["total", "crafting"],
   });
   expect(parseChoice({ shown: [] }).shown).toEqual([]);
+  expect(PERIODS).toEqual([7, 30, 90, 0]);
+  expect(PERIODS.map((days) => parseChoice({ days }).days)).toEqual(PERIODS);
 });

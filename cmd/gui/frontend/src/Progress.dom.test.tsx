@@ -165,6 +165,60 @@ it("scales the bars and marks days without data", async () => {
   expect(bars(2)).toEqual([none, none, none, none, none, none, ["fill-gold", 134]]);
 });
 
+it("draws totals from the lowest to the highest, over the missing days", async () => {
+  const flat = [profile("2026-12-25", 1200), profile("2026-12-27", 1200)];
+  const shape = (chart: number) => {
+    const path = document.querySelectorAll("svg")[chart]?.querySelector("path")?.getAttribute("d");
+    return path
+      ?.slice(1)
+      .split(" L")
+      .map((point) => point.split(" ").map((n) => Math.round(Number(n))));
+  };
+  await open({ characters: [hero()] });
+  click("7 days");
+  click("Total");
+  // Dec 25, 26 and 27 are the last three of seven columns.
+  expect(shape(0)).toEqual([
+    [643, 146],
+    [786, 146],
+    [929, 12],
+  ]);
+  expect(shape(2)).toEqual([
+    [643, 146],
+    [929, 12],
+  ]);
+  await open({ characters: [hero({ profiles: flat })] });
+  expect(shape(2)).toEqual([
+    [643, 146],
+    [929, 146],
+  ]);
+});
+
+it("keeps the choice for this run when it cannot be stored", async () => {
+  await open({ characters: [hero()] });
+  click("90 days");
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: () => {
+      throw new Error("full");
+    },
+  });
+  click("7 days");
+  await open();
+  expect(pressed()).toContain("7 days"); // not the stored 90
+  vi.stubGlobal("localStorage", undefined);
+  click("All");
+  await open();
+  expect(pressed()).toContain("All");
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  click("30 days");
+  await open();
+  expect(pressed()).toContain("30 days");
+});
+
 it("tells the value of the day under the pointer", async () => {
   await open({ characters: [hero()] });
   click("7 days");

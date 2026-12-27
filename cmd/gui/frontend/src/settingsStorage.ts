@@ -67,19 +67,24 @@ export function saveSidebarCollapsed(collapsed: boolean): void {
 
 const PROGRESS_KEY = "albion-lens.progress.v1";
 
+// Set only while storage fails, so an older stored choice cannot replace it.
+let unsavedProgress: string | undefined;
+
 /** What was saved, unchecked: the page keeps only what it knows. */
 export function loadProgressChoice(): unknown {
   try {
-    return JSON.parse(globalThis.localStorage?.getItem(PROGRESS_KEY) ?? "null");
+    return JSON.parse(unsavedProgress ?? globalThis.localStorage.getItem(PROGRESS_KEY) ?? "null");
   } catch {
     return null;
   }
 }
 
 export function saveProgressChoice(choice: unknown): void {
+  const value = JSON.stringify(choice);
   try {
-    globalThis.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(choice));
+    globalThis.localStorage.setItem(PROGRESS_KEY, value);
+    unsavedProgress = undefined;
   } catch {
-    // The choice still applies, only for this run.
+    unsavedProgress = value; // for this run only
   }
 }

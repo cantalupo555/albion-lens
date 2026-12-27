@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   throwDebugFilter: false,
   throwSettings: false,
   throwSessions: false,
+  throwProgress: false,
 }));
 
 vi.mock("./api", () => ({
@@ -86,7 +87,12 @@ vi.mock("./views/Sessions", () => ({
   },
 }));
 
-vi.mock("./views/Progress", () => ({ default: () => <div>MockProgress</div> }));
+vi.mock("./views/Progress", () => ({
+  default: () => {
+    if (h.throwProgress) throw new Error("progress boom");
+    return <div>MockProgress</div>;
+  },
+}));
 
 vi.mock("./views/DebugFilter", () => ({
   default: () => {
@@ -108,6 +114,7 @@ beforeEach(async () => {
   h.throwDebugFilter = false;
   h.throwSettings = false;
   h.throwSessions = false;
+  h.throwProgress = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
   h.store = store;
@@ -143,8 +150,13 @@ describe("App wiring", () => {
     const zoneIdx = html.indexOf('data-view="zone"');
     const dungeonsIdx = html.indexOf('data-view="dungeons"');
     const sessionsIdx = html.indexOf('data-view="sessions"');
-    const order = [dashIdx, sessionsIdx, dungeonsIdx, zoneIdx, settingsIdx];
+    const progressIdx = html.indexOf('data-view="progress"');
+    const order = [dashIdx, progressIdx, sessionsIdx, dungeonsIdx, zoneIdx, settingsIdx];
     expect(order).toEqual([...order].sort((a, b) => a - b));
+    const progressSeg = html.slice(progressIdx, sessionsIdx);
+    expect(progressSeg).toContain('aria-keyshortcuts="8"');
+    expect(progressSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?8(?:<!--\/>-->)?<\/kbd>/);
+    expect(progressSeg).toContain("M8 16v-4"); // the chart icon
     const sessionsSeg = html.slice(sessionsIdx, sessionsIdx + 1200);
     expect(sessionsSeg).toContain('aria-keyshortcuts="7"');
     expect(sessionsSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?7(?:<!--\/>-->)?<\/kbd>/);
@@ -424,6 +436,19 @@ describe("App wiring", () => {
     expect(html).toContain("Something went wrong:");
     expect(html).toContain('role="alert"');
     expect(html).toContain("sessions boom");
+    expect(html).toContain("Overview");
+  });
+
+  it("falls back per-view while navigation survives a Progress crash", async () => {
+    h.throwProgress = true;
+    h.store.setActiveView("progress");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    const html = renderToString(() => createComponent(App, {}));
+    expect(html).toContain("Something went wrong:");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("progress boom");
     expect(html).toContain("Overview");
   });
 
