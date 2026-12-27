@@ -1195,6 +1195,7 @@ func (h *AlbionHandler) resetFameBaselineLocked() {
 	h.totalFame.Store(0) // the next event starts a new firstFame
 	h.openGain = openGain{}
 	clear(h.fameSignals)
+	h.lastGrowth = time.Time{}
 	// The stacks stay: the bag may be sent before the character is named.
 	h.fishEating.meal, h.fishEating.rest = fishMeal{}, 0
 }

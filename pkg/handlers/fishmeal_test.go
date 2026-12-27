@@ -17,8 +17,9 @@ const (
 	stone = 977
 )
 
-func fishHandler() *AlbionHandler {
-	h := fameHandler("Hero", fameDay1)
+func fishHandler() *AlbionHandler { return withFish(fameHandler("Hero", fameDay1)) }
+
+func withFish(h *AlbionHandler) *AlbionHandler {
 	h.LoadGameData(&gamedata.Data{Items: []gamedata.Item{
 		{Index: rudd, UniqueName: "T1_FISH_FRESHWATER_ALL_COMMON"},
 		{Index: chops, UniqueName: "T1_FISHCHOPS"},
@@ -219,16 +220,70 @@ func TestFishStackWithoutData(t *testing.T) {
 
 func TestFishStacksAreBounded(t *testing.T) {
 	h := fishHandler()
-	for i := range int64(maxFishStacks + 5) {
-		playTypes(h, stack(i, i, rudd, 1))
+	// Object numbers have no order: the oldest stack has neither the lowest nor
+	// the highest one.
+	const oldest = 500
+	playTypes(h, stack(0, oldest, rudd, 1))
+	for i := range int64(maxFishStacks) {
+		if i != oldest {
+			playTypes(h, stack(maxFishStacks-i, i, rudd, 1))
+		}
 	}
+	if got := len(h.fishEating.stacks); got != maxFishStacks {
+		t.Fatalf("%d stacks kept, want %d", got, maxFishStacks)
+	}
+	playTypes(h, stack(maxFishStacks+1, maxFishStacks+7, rudd, 1))
 	if got := len(h.fishEating.stacks); got != maxFishStacks {
 		t.Errorf("%d stacks kept, want %d", got, maxFishStacks)
 	}
-	if _, ok := h.fishEating.stacks[maxFishStacks+4]; !ok {
-		t.Error("the newest stack was dropped")
-	}
-	if _, ok := h.fishEating.stacks[0]; ok {
+	if _, ok := h.fishEating.stacks[oldest]; ok {
 		t.Error("the oldest stack was kept")
+	}
+}
+
+// The total may be known before the name of the character.
+func TestFishEatenWithoutACharacter(t *testing.T) {
+	h := withFish(NewAlbionHandler())
+	playTypes(h, gain(-5000, 10, 50000000000, 0), stack(0, 5, rudd, 1), gone(9000, 5), gain(9000, 10, 50000000000, 150000))
+	if got := h.FameHistory(); len(got) != 0 {
+		t.Errorf("history without a character = %+v", got)
+	}
+}
+
+// A gain of one character does not hide a meal of the next.
+func TestFishEatenRightAfterCharacterChange(t *testing.T) {
+	h := fishHandler()
+	h.fameHistory.record("Alt", 6_000_000, 6_000_000, fameDay1)
+	playTypes(h, mobGain(0, 10, 50000000000, 90000, 90000))
+	joinAs(h, "Alt")
+	playTypes(h, stack(100, 5, rudd, 1), gone(500, 5), gain(500, 10, 60000000000, 150000))
+	if got := today(h, "Alt").FishEaten; got != 15 {
+		t.Errorf("fish eaten = %d, want 15", got)
+	}
+}
+
+// For the race detector: the page and the save read while a meal is booked.
+func TestFishEatenWhileHistoryIsRead(t *testing.T) {
+	h := fishHandler()
+	playTypes(h, gain(-5000, 10, 50000000000, 0))
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = h.FameHistory()
+			}
+		}
+	}()
+	for i := range int64(200) {
+		playTypes(h, stack(i*1000, 5, rudd, 1), gone(i*1000, 5), gain(i*1000, 10, 50000000000, 150000))
+	}
+	close(stop)
+	<-done
+	if got := today(h, "Hero").FishEaten; got != 200*15 {
+		t.Errorf("fish eaten = %d, want %d", got, 200*15)
 	}
 }
