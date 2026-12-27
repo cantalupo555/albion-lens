@@ -150,6 +150,59 @@ it("shows what was seen when no profile was read", async () => {
   expect(table?.querySelector("tbody")?.textContent).toBe("Dec 27+100no dataDec 26+50no data");
 });
 
+const summary = () =>
+  [
+    ...(document.querySelectorAll('[aria-label="Total fame in this period"] .grid > div') ?? []),
+  ].map((card) => [...card.querySelectorAll("p")].map((p) => p.textContent));
+
+it("sums up the period", async () => {
+  const days = [
+    day("2026-12-13", 1100, 100, 0),
+    day("2026-12-20", 1300, 200, 0),
+    day("2026-12-26", 1500, 200, 0),
+    day("2026-12-27", 1525, 25, 0),
+  ];
+  await open({ characters: [hero({ days })] });
+  expect(summary()).toEqual([
+    ["Average per day played", "131", "4 days played"],
+    ["Best day", "200", "Dec 20"],
+    ["Compared with the 30 days before", "–", "Needs 60 days of history"],
+  ]);
+  expect(text()).not.toContain("leave out");
+  click("7 days");
+  expect(summary()).toEqual([
+    ["Average per day played", "113", "2 days played"],
+    ["Best day", "200", "Dec 26"],
+    ["Compared with the 7 days before", "+13%", "225 now, 200 before"],
+  ]);
+  click("All");
+  expect(summary()[2]).toEqual(["Compared with before", "–", "Choose a shorter period to compare"]);
+});
+
+it("sums up a period with less play, or none", async () => {
+  const start = day("2026-12-01", 1100, 100, 0);
+  await open({
+    characters: [
+      hero({ days: [start, day("2026-12-18", 1500, 400, 0), day("2026-12-27", 1600, 100, 0)] }),
+    ],
+  });
+  click("7 days");
+  expect(summary()[0]?.[2]).toBe("1 day played");
+  expect(summary()[2]).toEqual(["Compared with the 7 days before", "-75%", "100 now, 400 before"]);
+  await open({ characters: [hero({ days: [start] })] });
+  expect(summary()).toEqual([
+    ["Average per day played", "0", "0 days played"],
+    ["Best day", "0", "No fame in this period"],
+    ["Compared with the 7 days before", "–", "0 now, 0 before"],
+  ]);
+});
+
+it("tells what the average leaves out", async () => {
+  await open({ characters: [hero()] });
+  expect(summary()[1]).toEqual(["Best day", "600", "Dec 27"]);
+  expect(text()).toContain("leave out 1,000 fame earned while not tracked.");
+});
+
 it("draws the chosen numbers and remembers the choice", async () => {
   await open({ characters: [hero()] });
   expect(pressed()).toEqual([

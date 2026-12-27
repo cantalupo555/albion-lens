@@ -12,6 +12,7 @@ import {
   PERIODS,
   parseChoice,
   series,
+  summarize,
 } from "./progress";
 
 // The Go tests compare their output with this file, so both sides agree on it.
@@ -33,6 +34,19 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
+const day = (date: string, more: Partial<FameDayDTO> = {}): FameDayDTO => ({
+  date,
+  total: 0,
+  gained: 0,
+  away: 0,
+  pve: 0,
+  gathering: 0,
+  crafting: 0,
+  fishing: 0,
+  types: null,
+  ...more,
+});
+
 describe("series", () => {
   it("fills the total of days without play and leaves days before the start empty", () => {
     expect(series(hero, "total", 5, "2026-12-28")).toEqual([
@@ -51,18 +65,6 @@ describe("series", () => {
     ]);
   });
 
-  const day = (date: string, more: Partial<FameDayDTO>): FameDayDTO => ({
-    date,
-    total: 0,
-    gained: 0,
-    away: 0,
-    pve: 0,
-    gathering: 0,
-    crafting: 0,
-    fishing: 0,
-    types: null,
-    ...more,
-  });
   const values = (c: CharacterDTO, metric: Parameters<typeof series>[1], today: string) =>
     series(c, metric, 0, today).map((p) => [p.date.slice(8), p.gain, p.total]);
 
@@ -193,6 +195,73 @@ it("tells what was gained today and since the start", () => {
   expect(gainSeen(hero, "pve")).toBe(60);
   expect(gainSeen(hero, "fishing")).toBe(45);
   expect(gainSeen(hero, "pvp")).toBe(0);
+});
+
+describe("summarize", () => {
+  const on = (date: string, gained: number, away = 0) => ({ ...day(date), gained, away });
+  // Totals are filled in, since the series needs them.
+  const player = (...days: ReturnType<typeof on>[]): CharacterDTO => {
+    let total = 1000;
+    const all = days.map((d) => {
+      total += d.gained + d.away;
+      return { ...d, total };
+    });
+    return { ...alt, days: all };
+  };
+
+  it("averages the days played and finds the best one", () => {
+    const c = player(on("2026-12-21", 100), on("2026-12-24", 301), on("2026-12-26", 0));
+    expect(summarize(c, 7, "2026-12-27")).toEqual({
+      gain: 401,
+      away: 0,
+      played: 2,
+      average: 201,
+      best: { date: "2026-12-24", gain: 301 },
+      before: null,
+    });
+  });
+
+  it("leaves fame earned while not tracked out of the days, not out of the gain", () => {
+    const c = player(on("2026-12-26", 50), on("2026-12-27", 20, 9000));
+    expect(summarize(c, 7, "2026-12-27")).toMatchObject({
+      gain: 9070,
+      away: 9000,
+      played: 2,
+      average: 35,
+      best: { date: "2026-12-26", gain: 50 },
+    });
+  });
+
+  it("takes the first of two equal days", () => {
+    const c = player(on("2026-12-25", 50), on("2026-12-27", 50));
+    expect(summarize(c, 7, "2026-12-27").best?.date).toBe("2026-12-25");
+  });
+
+  it("compares with the days before only when all were followed", () => {
+    const from = (first: string) =>
+      player(on(first, 10), on("2026-12-20", 200), on("2026-12-21", 300), on("2026-12-27", 1));
+    // Dec 21 to 27, after Dec 14 to 20.
+    expect(summarize(from("2026-12-14"), 7, "2026-12-27")).toMatchObject({
+      gain: 301,
+      before: 210,
+    });
+    expect(summarize(from("2026-12-13"), 7, "2026-12-27")).toMatchObject({
+      gain: 301,
+      before: 200,
+    });
+    expect(summarize(from("2026-12-15"), 7, "2026-12-27").before).toBeNull();
+    expect(summarize(from("2026-12-13"), 0, "2026-12-27")).toMatchObject({
+      gain: 511,
+      before: null,
+    });
+  });
+
+  it("copes with no play", () => {
+    const nothing = { gain: 0, away: 0, played: 0, average: null, best: null };
+    expect(summarize(alt, 7, "2026-12-27")).toEqual({ ...nothing, before: null });
+    const c = player(on("2026-12-01", 10));
+    expect(summarize(c, 7, "2026-12-27")).toEqual({ ...nothing, before: 0 });
+  });
 });
 
 it("finds the last profile", () => {

@@ -198,6 +198,42 @@ export function gainOf(points: Point[]): number {
   return points.reduce((sum, p) => sum + (p.gain ?? 0), 0);
 }
 
+export interface Summary {
+  /** Total fame gained in the period, with what was earned while not tracked. */
+  gain: number;
+  /** The part of the gain earned while not tracked. */
+  away: number;
+  /** Days on which a gain was seen. */
+  played: number;
+  /** What was seen being gained on such a day. null without one. */
+  average: number | null;
+  best: { date: string; gain: number } | null;
+  /** The gain of as many days before. null when they were not all followed. */
+  before: number | null;
+}
+
+/**
+ * Sums up the total fame of a period. Fame earned while not tracked is booked
+ * on the day it was found, so it counts for no day in the average and the best.
+ */
+export function summarize(character: CharacterDTO, days: number, today: string): Summary {
+  const points = series(character, "total", days, today);
+  const seen = points
+    .map((p) => ({ date: p.date, gain: (p.gain ?? 0) - p.away }))
+    .filter((d) => d.gain > 0);
+  const sum = seen.reduce((total, d) => total + d.gain, 0);
+  // All days have no period before them.
+  const earlier = days > 0 ? series(character, "total", days * 2, today).slice(0, days) : [];
+  return {
+    gain: gainOf(points),
+    away: points.reduce((total, p) => total + p.away, 0),
+    played: seen.length,
+    average: seen.length ? Math.round(sum / seen.length) : null,
+    best: seen.reduce<Summary["best"]>((a, b) => (a && a.gain >= b.gain ? a : b), null),
+    before: earlier.length && earlier[0]?.total !== null ? gainOf(earlier) : null,
+  };
+}
+
 /** What was gained today, 0 when nothing is known. */
 export function gainToday(character: CharacterDTO, metric: MetricId, today: string): number {
   return gainOf(series(character, metric, 1, today).filter((p) => p.date === today));

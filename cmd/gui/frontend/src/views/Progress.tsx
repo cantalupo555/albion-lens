@@ -19,6 +19,7 @@ import {
   parseChoice,
   series,
   sinceDay,
+  summarize,
 } from "../progress";
 import { loadProgressChoice, saveProgressChoice } from "../settingsStorage";
 import { snapshot } from "../store";
@@ -143,6 +144,67 @@ function TypeCards(props: { character: CharacterDTO }) {
             {`${formatInt(c().untyped)} fame has no type yet. Open your profile in the game to update it.`}
           </p>
         </Show>
+      </Show>
+    </section>
+  );
+}
+
+function SummaryCard(props: { label: string; value: string; note: string }) {
+  return (
+    <div class="rounded-xl border border-white/10 bg-panel p-4">
+      <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
+      <p class="mt-1 text-xl font-semibold tabular-nums">{props.value}</p>
+      <p class="mt-1 text-xs text-mist">{props.note}</p>
+    </div>
+  );
+}
+
+function PeriodSummary(props: { character: CharacterDTO; days: number }) {
+  const s = createMemo(() => summarize(props.character, props.days, localDate(new Date())));
+  const played = () => (s().played === 1 ? "1 day played" : `${s().played} days played`);
+  const change = () => {
+    const { gain, before } = s();
+    if (!before) {
+      return "–";
+    }
+    const percent = Math.round((gain / before - 1) * 100);
+    return `${percent > 0 ? "+" : ""}${formatInt(percent)}%`;
+  };
+  const compared = () => {
+    const { gain, before } = s();
+    if (!props.days) {
+      return "Choose a shorter period to compare";
+    }
+    if (before === null) {
+      return `Needs ${props.days * 2} days of history`;
+    }
+    return `${formatInt(gain)} now, ${formatInt(before)} before`;
+  };
+  return (
+    <section aria-label="Total fame in this period" class="mt-4">
+      <div class="grid gap-4 sm:grid-cols-3">
+        <SummaryCard
+          label="Average per day played"
+          value={formatInt(s().average ?? 0)}
+          note={played()}
+        />
+        <SummaryCard
+          label="Best day"
+          value={formatInt(s().best?.gain ?? 0)}
+          note={s().best ? formatDay(s().best?.date ?? "") : "No fame in this period"}
+        />
+        <SummaryCard
+          label={
+            props.days ? `Compared with the ${props.days} days before` : "Compared with before"
+          }
+          value={change()}
+          note={compared()}
+        />
+      </div>
+      <Show when={s().away > 0}>
+        <p class="mt-2 text-xs text-mist">
+          {`The average and the best day leave out ${formatInt(s().away)} fame earned while not tracked.`}
+        </p>
       </Show>
     </section>
   );
@@ -298,6 +360,7 @@ export default function Progress() {
                   )}
                 </For>
               </fieldset>
+              <PeriodSummary character={c()} days={choice().days} />
               <For
                 each={METRICS.filter((m) => choice().shown.includes(m.id))}
                 fallback={
