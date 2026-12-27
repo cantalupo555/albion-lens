@@ -370,6 +370,11 @@ type AlbionHandler struct {
 
 	// Fame tracking
 	totalFame atomic.Int64
+	firstFame firstFame
+	// Each capture device has its own goroutine. fameMu keeps an event from
+	// being compared with the total of one character or server and counted for
+	// another. It is taken before the other locks.
+	fameMu sync.Mutex
 
 	// Total fame of each character over time, persisted to disk.
 	fameHistory fameHistory
@@ -496,12 +501,14 @@ func (h *AlbionHandler) SetLocalPlayer(name string) {
 	if name == "" {
 		return
 	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
 	h.localPlayerMu.Lock()
 	changed := h.localPlayer != name
 	h.localPlayer = name
 	h.localPlayerMu.Unlock()
 	if changed {
-		h.totalFame.Store(0)
+		h.resetFameBaselineLocked()
 	}
 }
 
@@ -1160,6 +1167,8 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.kdLog = nil
 	h.kdLogMu.Unlock()
 
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
 	h.fameHistory.replace(nil)
 
 	h.stats.apply(TotalStats{
@@ -1169,7 +1178,12 @@ func (h *AlbionHandler) ResetPersistedState() {
 
 	// Reset the fame-dedup baseline so the new region's events are not
 	// rejected by the "totalFame must not decrease" guard.
-	h.totalFame.Store(0)
+	h.resetFameBaselineLocked()
+}
+
+// resetFameBaselineLocked forgets the last total. Caller must hold h.fameMu.
+func (h *AlbionHandler) resetFameBaselineLocked() {
+	h.totalFame.Store(0) // the next event starts a new firstFame
 }
 
 // GetTotalFame returns the cumulative fame gained across all launches.
@@ -1319,94 +1333,99 @@ func (h *AlbionHandler) LoadTotalStats(path string) error {
 	return nil
 }
 
-// handleUpdateFame handles fame/XP gain events
-// Supports multiple event formats as they vary between game versions
+// firstFameWindow is how long events with the first total still belong to it.
+// The gains of one craft arrive together; the repeat the game sends of a
+// refining run came about 250 ms later.
+const firstFameWindow = 100 * time.Millisecond
+
+// firstFame is the first gain after the fame baseline was unset. There is no
+// earlier total to compare with, so it relies on the gains the game reports.
+type firstFame struct {
+	before int64 // total without the gains seen so far, in FixPoint
+	least  int64 // total saved by an earlier run, which before cannot go under
+	at     time.Time
+}
+
+// handleUpdateFame handles fame events: [1] is the total fame and [2] the gain,
+// both in FixPoint. Some events carry only the total.
+//
+// The gain is how much the total grew since the last event, because the
+// reported one is not reliable: a craft with several qualities sends one event
+// per quality, all with the final total, a refining run may be sent twice, and
+// eating a fish reports a gain that is not part of the total.
 func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	if params == nil {
 		return
 	}
-	// Detect event format based on available parameters
-	// Format 1 (Event #81 simple): [0]=playerID, [1]=totalFame
-	// Format 2 (Event #82 detailed): [0]=playerID, [1]=totalFame, [2]=gained, [3]=zone
-
-	// Get total fame from parameter 1
-	totalFame := getInt64(params, 1)
-
-	// Validation: Total fame should be a large number (> 1 million in FixPoint = 100 fame)
-	// This helps filter out events with similar structure but different purpose
-	if totalFame < 1000000 {
+	total := getInt64(params, 1)
+	// A total under 100 fame is an event with a similar structure but another
+	// purpose.
+	if total < 1000000 {
 		return
 	}
-
-	// Deduplication: Server sends both Event #81 and #82 for the same fame gain
-	// Skip if we already processed an event with this exact totalFame
-	if totalFame == h.totalFame.Load() {
-		return
-	}
-
-	// Check if we have additional parameters (Format 2)
-	hasDetailedFormat := false
-	var fameGained int64
-	var zoneFame int64
-
+	var reported int64
 	if val, ok := params.GetAny(2); ok {
-		hasDetailedFormat = true
-		fameGained = toInt64(val)
-	}
-	if val, ok := params.GetAny(3); ok {
-		zoneFame = toInt64(val)
+		reported = max(0, toInt64(val))
 	}
 
-	// Validation: Total fame should not decrease significantly
-	// This helps filter out events with similar structure but different purpose
-	if prev := h.totalFame.Load(); prev > 0 && totalFame < prev {
+	now := h.nowFunc()
+	h.fameMu.Lock()
+	from, to := h.followFameLocked(total, reported, now)
+	// Both are cut to whole fame before the subtraction, so fractions of a
+	// gain add up instead of being lost.
+	gained := to/10000 - from/10000
+	if gained <= 0 {
+		h.fameMu.Unlock()
 		return
 	}
-
-	// Calculate values (divide by 10000 for FixPoint format)
-	// Use Floor (truncate) to match game's display behavior
-	totalFameVal := math.Floor(float64(totalFame) / 10000.0)
-
-	if hasDetailedFormat {
-		// Detailed format: we have the actual gained fame
-		fameGainedVal := math.Floor(float64(fameGained) / 10000.0)
-		_ = zoneFame // Zone fame available but not displayed in simplified view
-
-		// Only notify if fame was actually gained
-		if fameGainedVal > 0 {
-			h.stats.addFame(int64(fameGainedVal), h.nowFunc())
-			h.totalFame.Store(totalFame) // Update tracked total
-			h.fameHistory.record(h.GetLocalPlayer(), (totalFame-fameGained)/10000, int64(totalFameVal), h.nowFunc())
-
-			// Message formatting is now handled by the frontend (TUI)
-			h.notifyEvent("fame", "", &FameEventData{
-				Gained:  int64(fameGainedVal),
-				Total:   int64(totalFameVal),
-				AllTime: h.stats.fameNow(),
-				Daily:   h.stats.dailyValueNow(h.nowFunc(), "fame"),
-			})
-		}
-	} else {
-		// Simple format: we only have total fame
-		// Calculate gained by comparing with previous total
-		if h.totalFame.Load() > 0 {
-			gained := totalFame - h.totalFame.Load()
-			if gained > 0 {
-				gainedVal := math.Floor(float64(gained) / 10000.0)
-				h.stats.addFame(int64(gainedVal), h.nowFunc())
-				// Message formatting is now handled by the frontend (TUI)
-				h.notifyEvent("fame", "", &FameEventData{
-					Gained:  int64(gainedVal),
-					Total:   int64(totalFameVal),
-					AllTime: h.stats.fameNow(),
-					Daily:   h.stats.dailyValueNow(h.nowFunc(), "fame"),
-				})
-			}
-		}
-		h.totalFame.Store(totalFame)
-		// The gain is unknown here, so it counts as part of the total before.
-		h.fameHistory.record(h.GetLocalPlayer(), int64(totalFameVal), int64(totalFameVal), h.nowFunc())
+	h.stats.addFame(gained, now)
+	// Read before another device can add its own gain.
+	data := &FameEventData{
+		Gained:  gained,
+		Total:   total / 10000,
+		AllTime: h.stats.fameNow(),
+		Daily:   h.stats.dailyValueNow(now, "fame"),
 	}
+	h.fameMu.Unlock()
+	h.notifyEvent("fame", "", data)
+}
+
+// followFameLocked moves the baseline to total and records it in the history. It
+// returns the fame values between which the character gained, equal when the
+// event brings nothing new. Caller must hold h.fameMu.
+func (h *AlbionHandler) followFameLocked(total, reported int64, now time.Time) (from, to int64) {
+	prev := h.totalFame.Load()
+	before := max(0, total-reported)
+	player := h.GetLocalPlayer()
+	switch {
+	case prev == 0:
+		// The gain cannot be more than the growth since the saved total.
+		saved := h.fameHistory.total(player)
+		if total/10000 < saved {
+			return total, total // not this character's
+		}
+		before = max(before, saved*10000)
+		h.totalFame.Store(total)
+		h.firstFame = firstFame{before: before, least: saved * 10000}
+		if reported > 0 {
+			h.firstFame.at = now
+		}
+		h.fameHistory.record(player, before/10000, total/10000, now)
+		return before, total
+	case total > prev: // a lower total is not this character's
+		h.totalFame.Store(total)
+		h.firstFame = firstFame{}
+		h.fameHistory.record(player, before/10000, total/10000, now)
+		return prev, total
+	case total == prev && !h.firstFame.at.IsZero() && now.Sub(h.firstFame.at) < firstFameWindow:
+		// Another gain of the first total.
+		to = h.firstFame.before
+		from = max(h.firstFame.least, to-reported)
+		h.firstFame.before = from
+		h.fameHistory.extendFirst(player, to/10000-from/10000)
+		return from, to
+	}
+	return total, total
 }
 
 // toInt64 converts an interface{} to int64

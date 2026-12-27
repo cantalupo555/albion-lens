@@ -72,6 +72,12 @@ type fameHistory struct {
 	// following is the character whose last total was recorded by this run,
 	// with no other character in between. Empty after a load.
 	following string
+	// lastNew and lastAway tell how the last growth booked the fame from before
+	// its gain: as the start of a new character, or as earned while away.
+	// lastDay is the day it was booked on.
+	lastNew  bool
+	lastAway int64
+	lastDay  string
 }
 
 // record stores a total reported by the game. before is the total without the
@@ -103,6 +109,7 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 			Days:       map[string]FameDay{day: {Total: total, Gained: total - start}},
 		}
 		f.following = name
+		f.lastNew, f.lastAway, f.lastDay = true, 0, day
 		return true
 	}
 	// Total fame never falls, so a lower value is not this character's.
@@ -114,6 +121,10 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 	if f.following != name {
 		away = min(max(0, before-c.Total), total-c.Total)
 	}
+	if total > c.Total || f.following != name {
+		// A profile with the same total leaves the last record as it was.
+		f.lastNew, f.lastAway, f.lastDay = false, away, day
+	}
 	d := c.Days[day]
 	d.Away += away
 	d.Gained += total - c.Total - away
@@ -124,6 +135,37 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 	f.characters[name] = c
 	f.following = name
 	return true
+}
+
+// extendFirst raises the gain of the last growth by n: the game reported more
+// gains with the same total. The total stays, so n leaves the start of a new
+// character or the fame booked as away.
+func (f *fameHistory) extendFirst(name string, n int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, known := f.characters[name]
+	if !known || f.following != name {
+		return
+	}
+	d := c.Days[f.lastDay]
+	if f.lastNew {
+		n = min(n, c.StartTotal)
+		c.StartTotal -= n
+	} else {
+		n = min(n, f.lastAway)
+		f.lastAway -= n
+		d.Away -= n
+	}
+	d.Gained += n
+	c.Days[f.lastDay] = d
+	f.characters[name] = c
+}
+
+// total returns the last total of the character, or 0 when there is none.
+func (f *fameHistory) total(name string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.characters[name].Total
 }
 
 // recordProfile stores a profile as the last one of its day. Its total counts
@@ -173,6 +215,8 @@ func (f *fameHistory) replace(characters map[string]CharacterFame) {
 // one. Only the local character's is kept. Until the first map change the
 // name is unknown, so a profile opened before it is ignored.
 func (h *AlbionHandler) handleCharacterStats(params photon.Params) {
+	h.fameMu.Lock() // a fame event must not see the history change halfway
+	defer h.fameMu.Unlock()
 	name := getString(params, 1)
 	if name == "" || name != h.GetLocalPlayer() {
 		return

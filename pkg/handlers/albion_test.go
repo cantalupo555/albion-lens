@@ -243,7 +243,9 @@ func TestHandleUpdateFameDuplicateIgnored(t *testing.T) {
 	}
 	handler.OnEvent(byte(events.EventUpdateFame), params)
 
-	// Duplicate event with same total fame
+	// Duplicate event with same total fame, as late as the game sends it
+	later := time.Now().Add(250 * time.Millisecond)
+	handler.nowFunc = func() time.Time { return later }
 	handler.OnEvent(byte(events.EventUpdateFame), params)
 
 	if callCount != 1 {
