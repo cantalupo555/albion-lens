@@ -57,6 +57,18 @@ it("shows the item's icon in place of the bag", () => {
   expect(line()).toContain("T4.1 Adept's Bag x3 looted by Tester from Mob");
 });
 
+it("asks for an icon only when its line is near", () => {
+  openWith("T4_BAG@1");
+  expect(image()?.getAttribute("loading")).toBe("lazy");
+});
+
+it("centers the text of a line that has an icon", () => {
+  openWith("T4_BAG@1");
+  const [loot, fame] = document.querySelectorAll("li");
+  expect(loot?.className).toContain("items-center py-1");
+  expect(fame?.className).toContain("items-baseline py-2");
+});
+
 it("keeps the bag when there is no icon", () => {
   openWith("T4_BAG@1");
   image()?.dispatchEvent(new Event("error"));
