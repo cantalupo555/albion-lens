@@ -1,10 +1,8 @@
 # Albion Lens GUI
 
-Desktop frontend for Albion Lens (Wails v3 + SolidJS), Linux build.
-This is PR B1: the foundation and Dashboard view. Event Log/Settings
-(B2) and the remaining parity views (C1) land in follow-up PRs;
-Linux packaging (deb/rpm/arch via nfpm, with the install-time
-capability grant) is included.
+Desktop frontend for Albion Lens (Wails v3 + SolidJS). A sidebar opens
+the pages, which the keys 1 to 7 also do, and a bar at the top shows the
+character, server, zone and connection on all of them.
 
 The Go service layer lives in `internal/gui` (no Wails imports);
 `cmd/gui` is the Wails host and is built only with the `gui` build

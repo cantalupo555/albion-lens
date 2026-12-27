@@ -51,7 +51,7 @@ describe("Zone view", () => {
     const html = renderToString(() => createComponent(Zone, {}));
     expect(html).toContain("Elms");
     expect(html).toContain("—");
-    expect(html).toContain("No zone transitions yet.");
+    expect(html).toContain("No maps visited yet.");
     expect(html).toContain("Clear history");
   });
 
@@ -65,7 +65,7 @@ describe("Zone view", () => {
     const html = renderToString(() => createComponent(Zone, {}));
     expect(html).toContain("Only Zone");
     expect(html.match(/Only Zone/g)).toHaveLength(1);
-    expect(html).not.toContain("No zone transitions yet.");
+    expect(html).not.toContain("No maps visited yet.");
     expect(html.match(/tabindex="0"/g)).toHaveLength(1);
     expect(html.match(/aria-labelledby="zone-heading"/g)).toHaveLength(1);
     expect(html).toContain('id="zone-heading"');
@@ -102,6 +102,6 @@ describe("Zone view", () => {
     );
     const timeIdx = html.indexOf("Time in zone");
     expect(html.slice(timeIdx, timeIdx + 200)).toContain("2h 30m 35s");
-    expect(html).not.toContain("No zone transitions yet.");
+    expect(html).not.toContain("No maps visited yet.");
   });
 });

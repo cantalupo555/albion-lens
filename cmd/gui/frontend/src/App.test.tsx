@@ -134,42 +134,42 @@ describe("App wiring", () => {
     expect(html.slice(dashIdx, dashIdx + 220)).toContain('aria-current="page"');
     const logIdx = html.indexOf('data-view="eventlog"');
     expect(html.slice(logIdx, logIdx + 220)).not.toContain('aria-current="page"');
-    expect(html.slice(logIdx, logIdx + 420)).toContain('aria-keyshortcuts="2"');
-    expect(html.slice(logIdx, logIdx + 420)).toMatch(/<kbd>(?:<!--\$-->)?2(?:<!--\/>-->)?<\/kbd>/);
-    const dashSeg = html.slice(dashIdx, dashIdx + 420);
+    expect(html.slice(logIdx, logIdx + 1200)).toContain('aria-keyshortcuts="2"');
+    expect(html.slice(logIdx, logIdx + 1200)).toMatch(
+      /<kbd[^>]*>(?:<!--\$-->)?2(?:<!--\/>-->)?<\/kbd>/,
+    );
+    const dashSeg = html.slice(dashIdx, dashIdx + 1200);
     expect(dashSeg).toContain('aria-keyshortcuts="1"');
-    expect(dashSeg).toMatch(/<kbd>(?:<!--\$-->)?1(?:<!--\/>-->)?<\/kbd>/);
+    expect(dashSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?1(?:<!--\/>-->)?<\/kbd>/);
     const settingsIdx = html.indexOf('data-view="settings"');
     const zoneIdx = html.indexOf('data-view="zone"');
     const dungeonsIdx = html.indexOf('data-view="dungeons"');
     const debugFilterIdx = html.indexOf('data-view="debugfilter"');
-    expect(zoneIdx).toBeGreaterThan(settingsIdx);
-    expect(dungeonsIdx).toBeGreaterThan(zoneIdx);
-    expect(debugFilterIdx).toBeGreaterThan(dungeonsIdx);
     const sessionsIdx = html.indexOf('data-view="sessions"');
-    expect(sessionsIdx).toBeGreaterThan(debugFilterIdx);
-    const sessionsSeg = html.slice(sessionsIdx, sessionsIdx + 420);
+    const order = [dashIdx, sessionsIdx, dungeonsIdx, zoneIdx, logIdx, debugFilterIdx, settingsIdx];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    const sessionsSeg = html.slice(sessionsIdx, sessionsIdx + 1200);
     expect(sessionsSeg).toContain('aria-keyshortcuts="7"');
-    expect(sessionsSeg).toMatch(/<kbd>(?:<!--\$-->)?7(?:<!--\/>-->)?<\/kbd>/);
+    expect(sessionsSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?7(?:<!--\/>-->)?<\/kbd>/);
     expect(html).not.toContain("MockSessions");
     expect(html).not.toContain("MockZone");
     expect(html).not.toContain("MockDungeons");
     expect(html).not.toContain("MockDebugFilter");
-    const settingsSeg = html.slice(settingsIdx, settingsIdx + 420);
-    expect(html.slice(zoneIdx, zoneIdx + 420)).toContain('aria-keyshortcuts="4"');
-    expect(html.slice(zoneIdx, zoneIdx + 420)).toMatch(
-      /<kbd>(?:<!--\$-->)?4(?:<!--\/>-->)?<\/kbd>/,
+    const settingsSeg = html.slice(settingsIdx, settingsIdx + 1200);
+    expect(html.slice(zoneIdx, zoneIdx + 1200)).toContain('aria-keyshortcuts="4"');
+    expect(html.slice(zoneIdx, zoneIdx + 1200)).toMatch(
+      /<kbd[^>]*>(?:<!--\$-->)?4(?:<!--\/>-->)?<\/kbd>/,
     );
-    expect(html.slice(dungeonsIdx, dungeonsIdx + 420)).toContain('aria-keyshortcuts="5"');
-    expect(html.slice(dungeonsIdx, dungeonsIdx + 420)).toMatch(
-      /<kbd>(?:<!--\$-->)?5(?:<!--\/>-->)?<\/kbd>/,
+    expect(html.slice(dungeonsIdx, dungeonsIdx + 1200)).toContain('aria-keyshortcuts="5"');
+    expect(html.slice(dungeonsIdx, dungeonsIdx + 1200)).toMatch(
+      /<kbd[^>]*>(?:<!--\$-->)?5(?:<!--\/>-->)?<\/kbd>/,
     );
-    expect(html.slice(debugFilterIdx, debugFilterIdx + 420)).toContain('aria-keyshortcuts="6"');
-    expect(html.slice(debugFilterIdx, debugFilterIdx + 420)).toMatch(
-      /<kbd>(?:<!--\$-->)?6(?:<!--\/>-->)?<\/kbd>/,
+    expect(html.slice(debugFilterIdx, debugFilterIdx + 1200)).toContain('aria-keyshortcuts="6"');
+    expect(html.slice(debugFilterIdx, debugFilterIdx + 1200)).toMatch(
+      /<kbd[^>]*>(?:<!--\$-->)?6(?:<!--\/>-->)?<\/kbd>/,
     );
     expect(settingsSeg).toContain('aria-keyshortcuts="3"');
-    expect(settingsSeg).toMatch(/<kbd>(?:<!--\$-->)?3(?:<!--\/>-->)?<\/kbd>/);
+    expect(settingsSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?3(?:<!--\/>-->)?<\/kbd>/);
     expect(html).toContain("Event Log");
     expect(html).toContain("Settings");
     expect(html).not.toContain("MockEventLog");
@@ -207,6 +207,25 @@ describe("App wiring", () => {
     expect(h.offs.slice(offsBefore)).toEqual(["snapshot", "events", "log"]);
   });
 
+  it("keeps the top bar on every page, in a column that long names cannot widen", async () => {
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    h.store.applySnapshot({ ...h.store.emptySnapshot(), player: "Tester", online: true });
+    for (const view of ["dashboard", "settings"] as const) {
+      h.store.setActiveView(view);
+      const html = renderToString(() => createComponent(App, {}));
+      const column = html.indexOf('class="min-w-0 flex-1"');
+      const bar = html.indexOf("<header");
+      expect(column).toBeGreaterThan(html.indexOf("</aside>"));
+      expect(bar).toBeGreaterThan(column);
+      expect(html.indexOf("<main")).toBeGreaterThan(bar);
+      const text = html.slice(bar, html.indexOf("</header>"));
+      expect(text).toContain("Tester");
+      expect(text).toContain("Online");
+    }
+  });
+
   it("renders the seeded non-default view and names it current", async () => {
     h.store.setActiveView("eventlog");
     const { createComponent } = await import("@solidjs/web");
@@ -235,7 +254,7 @@ describe("App wiring", () => {
     expect(settingsStatusSeg).toContain("Settings");
     expect(settingsStatusSeg).not.toContain("MockSettings");
     for (const [view, marker, label] of [
-      ["zone", "MockZone", "Zone"],
+      ["zone", "MockZone", "Map history"],
       ["dungeons", "MockDungeons", "Dungeons"],
       ["debugfilter", "MockDebugFilter", "Debug Filter"],
       ["sessions", "MockSessions", "Sessions"],
@@ -348,7 +367,7 @@ describe("App wiring", () => {
     expect(htmlLog).toContain("Something went wrong:");
     expect(htmlLog).toContain('role="alert"');
     expect(htmlLog).toContain("eventlog boom");
-    expect(htmlLog).toContain("Dashboard");
+    expect(htmlLog).toContain("Overview");
     expect(htmlLog).toContain("Settings");
     h.throwEventLog = false;
     h.throwSettings = true;
@@ -370,7 +389,7 @@ describe("App wiring", () => {
     expect(html).toContain("Something went wrong:");
     expect(html).toContain('role="alert"');
     expect(html).toContain("zone boom");
-    expect(html).toContain("Dashboard");
+    expect(html).toContain("Overview");
     expect(html).toContain("Debug Filter");
   });
 
@@ -384,7 +403,7 @@ describe("App wiring", () => {
     expect(htmlDungeons).toContain("Something went wrong:");
     expect(htmlDungeons).toContain('role="alert"');
     expect(htmlDungeons).toContain("dungeons boom");
-    expect(htmlDungeons).toContain("Zone");
+    expect(htmlDungeons).toContain("Map history");
     expect(htmlDungeons).toContain("Debug Filter");
     h.throwDungeons = false;
     h.throwDebugFilter = true;
@@ -406,7 +425,7 @@ describe("App wiring", () => {
     expect(html).toContain("Something went wrong:");
     expect(html).toContain('role="alert"');
     expect(html).toContain("sessions boom");
-    expect(html).toContain("Dashboard");
+    expect(html).toContain("Overview");
   });
 
   it("renders the Errored fallback when Dashboard throws", async () => {

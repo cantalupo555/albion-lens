@@ -20,8 +20,10 @@
   --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
 }
 
+/* The padding keeps what gets the focus from hiding under the top bar. */
 :root {
   color-scheme: dark;
+  scroll-padding-top: 5rem;
 }
 
 body {

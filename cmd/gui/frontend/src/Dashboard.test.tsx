@@ -42,7 +42,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
 }
 
 describe("Dashboard rendering", () => {
-  it("renders newest events first with per-type classes and header fallbacks", () => {
+  it("renders newest events first with per-type classes", () => {
     store.applySnapshot(
       snap({
         player: "Tester",
@@ -73,29 +73,6 @@ describe("Dashboard rendering", () => {
     expect(html.indexOf("text-silver")).toBeLessThan(html.indexOf("newer-silver"));
     expect(html.indexOf("text-fame")).toBeGreaterThan(-1);
     expect(html.indexOf("text-fame")).toBeLessThan(html.indexOf("older-fame"));
-    expect(html).toContain("Tester");
-    expect(html).toContain("Offline");
-    expect(html).toContain("bg-mist");
-    expect(html).toContain("No zone yet");
-    store.applySnapshot(
-      snap({
-        player: "",
-        online: true,
-        zone: {
-          display: "Elms",
-          map_type: "",
-          cluster_index: "",
-          island_name: "",
-          has_dungeon_info: false,
-        },
-      }),
-    );
-    const htmlOnline = renderToString(() => createComponent(Dashboard, {}));
-    expect(htmlOnline).toContain("Online");
-    expect(htmlOnline).toContain("bg-emerald-400");
-    expect(htmlOnline).toContain("Elms");
-    expect(htmlOnline).not.toContain("No zone yet");
-    expect(html).toContain("Unknown server");
     expect(html).not.toContain("9,999");
     expect(html).toContain("500 silver");
     expect(html).not.toContain("· 500 silver");
@@ -226,13 +203,6 @@ describe("Dashboard rendering", () => {
       `${pad(entered.getHours())}:${pad(entered.getMinutes())}:${pad(entered.getSeconds())}`,
     );
   });
-  it("renders the server name when known", () => {
-    store.applySnapshot(snap({ player: "Tester", server: { name: "Europe", known: true } }));
-    const html = renderToString(() => createComponent(Dashboard, {}));
-    expect(html).toContain("Europe");
-    expect(html).not.toContain("Unknown server");
-  });
-
   it("renders empty states for no runs and no events", () => {
     store.applySnapshot(snap({ player: "Tester" }));
     const html = renderToString(() => createComponent(Dashboard, {}));
