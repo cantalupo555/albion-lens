@@ -513,7 +513,13 @@ it("shows the challenge of the month and its daily bonus", async () => {
   await open({ characters: [hero({ points: { challenge } })] });
   expect(text()).toContain("Challenge9,696+86 todayDaily bonus: 696");
   expect(text()).not.toContain("Daily bonus: 696 /");
-  await open({ characters: [hero()], challenge: { daily: 1200, total: 600000 } });
+  // Only fights so far.
+  const fights = [{ date: "2026-12-27", total: null, gained: 3 }];
+  const partial = { challenge: { since: "", total: null, days: fights, daily: null } };
+  const goals = { daily: 1200, total: 600000 };
+  await open({ characters: [hero({ points: partial })], challenge: goals });
+  expect(text()).toContain("Challenge–+3 todayChange maps in the game to see it.");
+  await open({ characters: [hero()], challenge: goals });
   expect(text()).toContain("Challenge–Change maps in the game to see it.");
 });
 
