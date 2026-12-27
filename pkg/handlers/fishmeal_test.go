@@ -65,17 +65,18 @@ func TestFishEaten(t *testing.T) {
 		want  FameDay
 	}{
 		// The order the game used on 2026-12-27.
-		"the last fish":        {[]typeStep{stack(0, 5, rudd, 1), gone(9000, 5), eat(9000)}, FameDay{FishEaten: 15}},
-		"fame first":           {[]typeStep{stack(0, 5, rudd, 1), eat(9000), gone(9099, 5)}, FameDay{FishEaten: 15}},
-		"fish long before":     {[]typeStep{stack(0, 5, rudd, 1), gone(9000, 5), eat(9100)}, FameDay{}},
-		"fish long after":      {[]typeStep{stack(0, 5, rudd, 1), eat(9000), gone(9100, 5)}, FameDay{}},
-		"one of a stack":       {[]typeStep{stack(0, 5, rudd, 3), stack(9000, 5, rudd, 2), eat(9000)}, FameDay{FishEaten: 15}},
-		"a stack that grew":    {[]typeStep{stack(0, 5, rudd, 3), stack(9000, 5, rudd, 4), eat(9000)}, FameDay{}},
-		"a stack sent again":   {[]typeStep{stack(0, 5, rudd, 3), stack(9000, 5, rudd, 3), eat(9000)}, FameDay{}},
-		"stack in a new place": {[]typeStep{stack(0, 5, rudd, 3), gone(9000, 5), eat(9000), stack(9000, 6, rudd, 2), gone(19000, 6), eat(19000)}, FameDay{FishEaten: 30}},
-		"a dish":               {[]typeStep{stack(0, 5, soup, 1), gone(9000, 5), eat(9000)}, FameDay{}},
-		"chopped fish":         {[]typeStep{stack(0, 5, chops, 2), stack(9000, 5, chops, 1), eat(9000)}, FameDay{}},
-		"an unknown item":      {[]typeStep{gone(9000, 5), eat(9000)}, FameDay{}},
+		"the last fish":                 {[]typeStep{stack(0, 5, rudd, 1), gone(9000, 5), eat(9000)}, FameDay{FishEaten: 15}},
+		"fame first":                    {[]typeStep{stack(0, 5, rudd, 1), eat(9000), gone(9099, 5)}, FameDay{FishEaten: 15}},
+		"fish long before":              {[]typeStep{stack(0, 5, rudd, 1), gone(9000, 5), eat(9100)}, FameDay{}},
+		"fish long after":               {[]typeStep{stack(0, 5, rudd, 1), eat(9000), gone(9100, 5)}, FameDay{}},
+		"one of a stack":                {[]typeStep{stack(0, 5, rudd, 3), stack(9000, 5, rudd, 2), eat(9000)}, FameDay{FishEaten: 15}},
+		"fame before the smaller stack": {[]typeStep{stack(0, 5, rudd, 3), eat(9000), stack(9000, 5, rudd, 2)}, FameDay{FishEaten: 15}},
+		"a stack that grew":             {[]typeStep{stack(0, 5, rudd, 3), stack(9000, 5, rudd, 4), eat(9000)}, FameDay{}},
+		"a stack sent again":            {[]typeStep{stack(0, 5, rudd, 3), stack(9000, 5, rudd, 3), eat(9000)}, FameDay{}},
+		"stack in a new place":          {[]typeStep{stack(0, 5, rudd, 3), gone(9000, 5), eat(9000), stack(9000, 6, rudd, 2), gone(19000, 6), eat(19000)}, FameDay{FishEaten: 30}},
+		"a dish":                        {[]typeStep{stack(0, 5, soup, 1), gone(9000, 5), eat(9000)}, FameDay{}},
+		"chopped fish":                  {[]typeStep{stack(0, 5, chops, 2), stack(9000, 5, chops, 1), eat(9000)}, FameDay{}},
+		"an unknown item":               {[]typeStep{gone(9000, 5), eat(9000)}, FameDay{}},
 		"an item not in the game data": {[]typeStep{
 			stack(0, 5, 99999, 1), gone(9000, 5), eat(9000),
 		}, FameDay{}},
@@ -192,6 +193,14 @@ func TestFishMealAfterCharacterChange(t *testing.T) {
 		t.Errorf("fish eaten after the switch = %d, want 0", got)
 	}
 
+	// The bag may be sent before the character is named, so its fish still count.
+	playTypes(h, stack(15000, 6, rudd, 1), gain(15000, 10, 60000000000, 0))
+	joinAs(h, "Third")
+	playTypes(h, gain(16000, 10, 70000000000, 0), gone(20000, 6), gain(20000, 10, 70000000000, 150000))
+	if got := today(h, "Third").FishEaten; got != 15 {
+		t.Errorf("fish eaten from a bag sent before the switch = %d, want 15", got)
+	}
+
 	// Half a fame of one character is not given to the next.
 	h = fishHandler()
 	for i, name := range []string{"Hero", "Alt"} {
@@ -285,5 +294,19 @@ func TestFishEatenWhileHistoryIsRead(t *testing.T) {
 	<-done
 	if got := today(h, "Hero").FishEaten; got != 200*15 {
 		t.Errorf("fish eaten = %d, want %d", got, 200*15)
+	}
+}
+
+// The game sends the real event code in the parameters, not in the header.
+func TestFishEatenWithAnotherHeader(t *testing.T) {
+	h := fishHandler()
+	playTypes(h, gain(-5000, 10, 50000000000, 0))
+	for _, s := range []typeStep{stack(0, 5, rudd, 1), gone(9000, 5), gain(9000, 10, 50000000000, 150000)} {
+		h.nowFunc = func() time.Time { return fameDay1.Add(time.Duration(s.at) * time.Millisecond) }
+		s.params[events.ParamEventCode] = int16(s.code)
+		h.OnEvent(1, s.params)
+	}
+	if got := today(h, "Hero").FishEaten; got != 15 {
+		t.Errorf("fish eaten = %d, want 15", got)
 	}
 }
