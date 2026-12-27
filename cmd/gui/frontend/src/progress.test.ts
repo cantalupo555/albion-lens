@@ -216,6 +216,26 @@ describe("series", () => {
       ["01", 5, 905],
       ["02", 0, 0],
     ]);
+    // A day without a total changes neither what is known nor its month.
+    const untold = challenge(
+      [
+        ["2026-12-30", null],
+        ["2026-12-31", 5],
+        ["2027-01-01", null],
+      ],
+      "2027-01-01",
+    );
+    expect(values(untold, "challenge", "2027-01-02")).toEqual([
+      ["30", 5, null],
+      ["31", 5, 5],
+      ["01", 5, 5],
+      ["02", 0, 5],
+    ]);
+    const unknown = challenge([["2026-12-31", null]], "2026-12-31");
+    expect(values(unknown, "challenge", "2027-01-01")).toEqual([
+      ["31", 5, null],
+      ["01", null, null],
+    ]);
     // Only the last total is known to be from another month than its day.
     const played = challenge(
       [

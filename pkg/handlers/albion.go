@@ -764,8 +764,8 @@ func (h *AlbionHandler) GetTotalLoot() int {
 	return h.stats.lootNow()
 }
 
-// LoadGameData uses the items, mobs and zones of the installed game. It may run
-// while events are being handled.
+// LoadGameData uses the items, mobs, zones and challenge goals of the installed
+// game. It may run while events are being handled.
 func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	db := items.GetDatabase()
 	db.LoadGame(data.Items)

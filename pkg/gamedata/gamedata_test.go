@@ -232,6 +232,14 @@ func TestLoadWithoutChallenges(t *testing.T) {
 	if data, err := Load(folder); err != nil || len(data.Challenges) != 2 {
 		t.Errorf("the new file was not read: %+v, %v", data, err)
 	}
+	write(strings.Replace(gametest.Challenges, `psp="1200"`, `psp="1300"`, 1)) // of the same size
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := Load(folder); err != nil || data.Challenges[0].Daily != 1300 {
+		t.Errorf("the change was not noticed: %+v, %v", data, err)
+	}
 }
 
 func TestLoadErrors(t *testing.T) {
