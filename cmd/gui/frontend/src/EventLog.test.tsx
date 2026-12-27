@@ -96,6 +96,6 @@ describe("EventLog view", () => {
     const html = renderToString(() => createComponent(EventLog, {}));
     expect(html).toContain("No events yet.");
     expect(html).toContain("No messages yet.");
-    expect(html).toMatch(/<h2[^>]*id="eventlog-logs-heading"[^>]*>\s*App messages\s*<\/h2>/);
+    expect(html).toMatch(/<h3[^>]*id="eventlog-logs-heading"[^>]*>\s*App messages\s*<\/h3>/);
   });
 });

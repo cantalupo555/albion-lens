@@ -37,7 +37,7 @@ export default function Diagnostics(props: { children: JSX.Element }) {
         >
           ← Settings
         </button>
-        <h2 class="mt-2 text-lg font-semibold">Diagnostics</h2>
+        <h2 class="mt-2 text-xl font-semibold">Diagnostics</h2>
         <dl class="mt-3 flex flex-wrap gap-x-8 gap-y-2 rounded-xl border border-white/10 bg-panel px-4 py-3">
           <For each={facts}>
             {(fact) => (

@@ -1,5 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { setDebugHidden } from "../api";
+import EmptyState from "../components/EmptyState";
 import { formatInt } from "../format";
 import {
   createDebugFilterChangeHandler,
@@ -25,12 +26,9 @@ export default function DebugFilter() {
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
       <section aria-labelledby="debugfilter-heading">
-        <h2
-          id="debugfilter-heading"
-          class="text-sm font-semibold uppercase tracking-wider text-mist"
-        >
+        <h3 id="debugfilter-heading" class="section-title">
           Debug filter
-        </h2>
+        </h3>
         <p class="mt-1 text-xs text-mist">
           Hidden codes are counted and dropped; toggling takes effect on the next matching event.
         </p>
@@ -46,10 +44,10 @@ export default function DebugFilter() {
         <Show
           when={snapshot().debug_filter.length > 0}
           fallback={
-            <p class="mt-2 text-sm text-mist">
-              No debug codes counted yet. Codes appear here once captured; enable Debug in Settings
-              to capture them.
-            </p>
+            <EmptyState
+              title="No debug codes counted yet."
+              hint="Turn on Debug events in Settings, and the codes appear here as they are captured."
+            />
           }
         >
           <ul aria-labelledby="debugfilter-heading" class="scroll-list">

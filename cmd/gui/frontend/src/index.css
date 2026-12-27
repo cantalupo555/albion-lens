@@ -35,3 +35,24 @@ body {
 .scroll-list {
   @apply mt-2 max-h-[40vh] space-y-1 overflow-y-auto focus-visible:outline-2 focus-visible:outline-gold-bright;
 }
+
+.section-title {
+  @apply text-sm font-semibold uppercase tracking-wider text-mist;
+}
+
+.data-table {
+  @apply w-full text-sm;
+
+  th {
+    @apply px-3 py-2 text-left text-xs font-medium uppercase text-mist;
+  }
+
+  td {
+    @apply border-t border-white/5 px-3 py-2;
+  }
+
+  /* Numbers, so that their digits line up. */
+  .num {
+    @apply text-right tabular-nums;
+  }
+}

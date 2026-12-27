@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DungeonRunDTO, EventDTO, Snapshot } from "./api";
+import type { DungeonRunDTO, EventDTO, PlaySessionDTO, Snapshot } from "./api";
 
 type Store = typeof import("./store");
 
@@ -30,6 +30,23 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     level: -1,
     status: "Done",
     close_at: "2026-12-06T15:01:30Z",
+    fame: 0,
+    silver: 0,
+    respec: 0,
+    respec_silver: 0,
+    kills: 0,
+    deaths: 0,
+    loot: 0,
+    ...partial,
+  };
+}
+
+function played(partial: Partial<PlaySessionDTO>): PlaySessionDTO {
+  return {
+    started_at: "2026-12-06T14:00:00Z",
+    ended_at: "2026-12-06T15:30:00Z",
+    active: true,
+    server: "Europe",
     fame: 0,
     silver: 0,
     respec: 0,
@@ -102,15 +119,17 @@ describe("Dashboard rendering", () => {
   it("renders active dungeon, distinct totals/today/parser and every event type class", () => {
     store.applySnapshot(
       snap({
-        session: {
-          fame: 1201,
-          silver: 1302,
-          respec: 1403,
-          respec_silver: 1504,
-          kills: 21,
-          deaths: 22,
-          loot: 23,
-        },
+        play_sessions: [
+          played({
+            fame: 1201,
+            silver: 1302,
+            respec: 1403,
+            respec_silver: 1504,
+            kills: 21,
+            deaths: 22,
+            loot: 23,
+          }),
+        ],
         totals: {
           fame: 1111,
           silver: 2222,
@@ -160,9 +179,9 @@ describe("Dashboard rendering", () => {
     const seg = (label: string) => {
       const i = html.indexOf(label);
       expect(i, label).toBeGreaterThan(-1);
-      return html.slice(i, i + 240);
+      return html.slice(i, i + 400);
     };
-    const heading = html.match(/<h2[^>]*\bid="([^"]+)"[^>]*>\s*This session\s*<\/h2>/);
+    const heading = html.match(/<h3[^>]*\bid="([^"]+)"[^>]*>\s*This session\s*<\/h3>/);
     expect(heading, "session heading").not.toBeNull();
     const section = html.indexOf(`<section aria-labelledby="${heading?.[1]}"`);
     expect(section, "section named by its heading").toBeGreaterThan(-1);
@@ -204,6 +223,33 @@ describe("Dashboard rendering", () => {
     store.applySnapshot(snap({ player: "Tester" }));
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html).toContain("No dungeon runs yet.");
-    expect(html).toContain("Waiting for Albion Online traffic...");
+    expect(html).toContain("No events yet.");
+    expect(html).toContain("Enter a dungeon while Albion Lens is open");
+    expect(html).toContain("Play Albion Online with Albion Lens open");
+    expect(html).toContain("This session");
+    expect(html.match(/— per hour/g)).toHaveLength(2);
+  });
+
+  it("tells the hourly gain of fame and silver only", () => {
+    store.applySnapshot(snap({ play_sessions: [played({ fame: 3000, silver: 1500, loot: 9 })] }));
+    const html = renderToString(() => createComponent(Dashboard, {}));
+    expect(html).toContain(">3,000<");
+    expect(html).toContain("2,000 per hour"); // in one hour and a half
+    expect(html).toContain("1,000 per hour");
+    expect(html.match(/per hour/g)).toHaveLength(2);
+    expect(html).toMatch(/Europe · 2026-12-0\d \d\d:\d\d · 1h 30m 0s/);
+  });
+
+  it("prefers the active session, and calls an ended one the last", () => {
+    const ended = played({ active: false, fame: 111 });
+    store.applySnapshot(snap({ play_sessions: [ended, played({ fame: 222 })] }));
+    const active = renderToString(() => createComponent(Dashboard, {}));
+    expect(active).toContain(">222<");
+    expect(active).toContain("This session");
+    store.applySnapshot(snap({ play_sessions: [ended, played({ active: false, fame: 333 })] }));
+    const last = renderToString(() => createComponent(Dashboard, {}));
+    expect(last).toContain(">111<");
+    expect(last).toContain("Last session");
+    expect(last).not.toContain("This session");
   });
 });

@@ -1,5 +1,7 @@
 import { createMemo, For, Show } from "solid-js";
 import type { DungeonRunDTO } from "../api";
+import EmptyState from "../components/EmptyState";
+import PageHeader from "../components/PageHeader";
 import { formatElapsedMs, formatInt } from "../format";
 import { snapshot } from "../store";
 
@@ -22,19 +24,14 @@ export default function Dungeons() {
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
       <section aria-labelledby="dungeons-active-heading">
-        <h2
-          id="dungeons-active-heading"
-          class="text-sm font-semibold uppercase tracking-wider text-mist"
-        >
-          Dungeons
-        </h2>
+        <PageHeader title="Dungeons" id="dungeons-active-heading" />
         <Show
           when={snapshot().active_dungeon}
           keyed
-          fallback={<p class="mt-3 text-sm text-mist">No active dungeon run.</p>}
+          fallback={<p class="text-sm text-mist">No active dungeon run.</p>}
         >
           {(run) => (
-            <div class="mt-3 rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
+            <div class="rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
               <p>
                 <span class="font-semibold text-gold-bright">Active:</span> {run.mode} (
                 {run.faction || "—"}, {tierLabel(run.tier)},{" "}
@@ -49,28 +46,36 @@ export default function Dungeons() {
       </section>
 
       <section class="mt-6">
-        <h3
-          id="dungeons-runs-heading"
-          class="text-sm font-semibold uppercase tracking-wider text-mist"
-        >
+        <h3 id="dungeons-runs-heading" class="section-title">
           Runs
         </h3>
         <Show
           when={newestFirst().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">No dungeon runs yet.</p>}
+          fallback={
+            <EmptyState
+              title="No dungeon runs yet."
+              hint="Enter a dungeon while Albion Lens is open, and the run appears here."
+            />
+          }
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <section tabindex="0" aria-labelledby="dungeons-runs-heading" class="scroll-list">
-            <table class="w-full text-sm">
+            <table class="data-table">
               <thead>
-                <tr class="text-left text-xs uppercase text-mist">
+                <tr>
                   <th scope="col">Mode</th>
                   <th scope="col">Faction</th>
                   <th scope="col">Tier</th>
                   <th scope="col">Duration</th>
-                  <th scope="col">Fame</th>
-                  <th scope="col">Kills</th>
-                  <th scope="col">Loot</th>
+                  <th scope="col" class="num">
+                    Fame
+                  </th>
+                  <th scope="col" class="num">
+                    Kills
+                  </th>
+                  <th scope="col" class="num">
+                    Loot
+                  </th>
                   <th scope="col">Status</th>
                 </tr>
               </thead>
@@ -82,9 +87,9 @@ export default function Dungeons() {
                       <td>{run().faction || "—"}</td>
                       <td>{tierLabel(run().tier)}</td>
                       <td>{formatElapsedMs(durationMs(run(), Date.now()))}</td>
-                      <td class="text-right">{formatInt(run().fame)}</td>
-                      <td class="text-right">{run().kills}</td>
-                      <td class="text-right">{run().loot}</td>
+                      <td class="num">{formatInt(run().fame)}</td>
+                      <td class="num">{run().kills}</td>
+                      <td class="num">{run().loot}</td>
                       <td>{run().status}</td>
                     </tr>
                   )}
