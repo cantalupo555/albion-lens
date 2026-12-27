@@ -209,7 +209,7 @@ func TestFameHistoryTakesAllGainsOfTheFirstTotal(t *testing.T) {
 	h.fameHistory.recordProfile("Hero", FameProfile{ReadAt: fameDay1, TotalFame: start})
 	playFame(t, h, bows)
 	c := h.fameHistory.snapshot()["Hero"]
-	if d := c.Days["2026-12-27"]; c.StartTotal != start || d != (FameDay{Total: total, Gained: 480}) {
+	if d := withoutTypes(c.Days["2026-12-27"]); c.StartTotal != start || d != (FameDay{Total: total, Gained: 480}) {
 		t.Errorf("after a profile: start %d, day %+v", c.StartTotal, d)
 	}
 }
@@ -353,7 +353,7 @@ func TestFameHistoryExtendFirst(t *testing.T) {
 	after := next.AddDate(0, 0, 1)
 	f.recordProfile("Hero", FameProfile{ReadAt: after, TotalFame: 1200})
 	f.extendFirst("Hero", 10)
-	if c := f.snapshot()["Hero"]; c.Days[after.Format("2006-01-02")] != (FameDay{Total: 1200}) ||
+	if c := f.snapshot()["Hero"]; withoutTypes(c.Days[after.Format("2006-01-02")]) != (FameDay{Total: 1200}) ||
 		c.Days[next.Format("2006-01-02")] != (FameDay{Total: 1200, Gained: 120, Away: 80}) {
 		t.Errorf("after midnight: %+v", c)
 	}

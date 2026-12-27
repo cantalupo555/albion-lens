@@ -30,7 +30,6 @@ const fishCaught = 9
 type openGain struct {
 	object int64 // the character on the map, as the events call it
 	player string
-	day    string
 	total  int64
 	amount int64
 	at     time.Time
@@ -50,7 +49,6 @@ func (h *AlbionHandler) typeGainLocked(params photon.Params, total, gained int64
 	g := openGain{
 		object: number(params, 0),
 		player: h.GetLocalPlayer(),
-		day:    now.Format("2006-01-02"),
 		total:  total,
 		amount: gained,
 		at:     now,
@@ -58,7 +56,7 @@ func (h *AlbionHandler) typeGainLocked(params photon.Params, total, gained int64
 	if number(params, 3) > 0 {
 		h.openGain = openGain{}
 		delete(h.fameSignals, g.object)
-		h.fameHistory.addType(g.player, g.day, famePvE, g.amount)
+		h.fameHistory.addType(g.player, g.at, famePvE, g.amount)
 		return
 	}
 	// One craft may give several gains, all with the same total.
@@ -112,7 +110,7 @@ func (h *AlbionHandler) matchGainLocked() {
 	}
 	h.openGain = openGain{}
 	delete(h.fameSignals, g.object)
-	h.fameHistory.addType(g.player, g.day, s.kind, g.amount)
+	h.fameHistory.addType(g.player, g.at, s.kind, g.amount)
 }
 
 // number reads an integer of any size. The parser may deliver small ones as

@@ -211,9 +211,9 @@ func TestFameTypeNeverAboveTheGain(t *testing.T) {
 	var f fameHistory
 	day := fameDay1.Format("2006-01-02")
 	f.record("Hero", 90, 100, fameDay1)
-	f.addType("Hero", day, famePvE, 6)
-	f.addType("Hero", day, fameFishing, 6)
-	f.addType("Hero", day, fameCrafting, 6)
+	f.addType("Hero", fameDay1, famePvE, 6)
+	f.addType("Hero", fameDay1, fameFishing, 6)
+	f.addType("Hero", fameDay1, fameCrafting, 6)
 	want := FameDay{Total: 100, Gained: 10, PvE: 6, Fishing: 4}
 	if got := f.snapshot()["Hero"].Days[day]; got != want {
 		t.Errorf("day = %+v, want %+v", got, want)

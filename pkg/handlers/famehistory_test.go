@@ -63,6 +63,9 @@ func checkFame(t *testing.T, h *AlbionHandler, name string, start, total int64, 
 	if c.StartTotal != start || c.Total != total {
 		t.Errorf("%s: start %d, total %d; want %d and %d", name, c.StartTotal, c.Total, start, total)
 	}
+	for day, d := range c.Days {
+		c.Days[day] = withoutTypes(d) // tested on their own
+	}
 	if !reflect.DeepEqual(c.Days, days) {
 		t.Errorf("%s: days = %+v, want %+v", name, c.Days, days)
 	}
@@ -76,6 +79,11 @@ func checkFame(t *testing.T, h *AlbionHandler, name string, start, total int64, 
 	if sum != c.Total {
 		t.Errorf("%s: start and days add up to %d, total is %d", name, sum, c.Total)
 	}
+}
+
+func withoutTypes(d FameDay) FameDay {
+	d.Types = nil
+	return d
 }
 
 func TestFameHistoryStartsBeforeFirstGain(t *testing.T) {
