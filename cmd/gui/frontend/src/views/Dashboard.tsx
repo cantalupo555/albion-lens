@@ -1,13 +1,21 @@
 import { createMemo, For, Show } from "solid-js";
 import type { StatValues } from "../api";
+import EmptyState from "../components/EmptyState";
 import EventLine from "../components/EventLine";
+import PageHeader from "../components/PageHeader";
 import StatCard from "../components/StatCard";
-import { formatClock, formatInt } from "../format";
+import { formatClock, formatDateTime, formatElapsedMs, formatInt } from "../format";
+import { perHour, sessionMs } from "../playSession";
 import { events, snapshot } from "../store";
 
-const STATS: { label: string; key: keyof StatValues }[] = [
+type Stat = { label: string; key: keyof StatValues };
+
+const MAIN: Stat[] = [
   { label: "Fame", key: "fame" },
   { label: "Silver", key: "silver" },
+];
+
+const OTHERS: Stat[] = [
   { label: "Kills", key: "kills" },
   { label: "Deaths", key: "deaths" },
   { label: "Loot", key: "loot" },
@@ -17,9 +25,25 @@ const STATS: { label: string; key: keyof StatValues }[] = [
 export default function Dashboard() {
   const recentEvents = createMemo(() => events().slice(-8).reverse());
   const recentRuns = createMemo(() => (snapshot().recent_runs ?? []).slice(-3).reverse());
+  // The same session as the first one of the Sessions page, so that a number
+  // and its hourly rate are about the same time.
+  const session = createMemo(
+    () => snapshot().play_sessions.find((s) => s.active) ?? snapshot().play_sessions[0],
+  );
+
+  const card = (stat: Stat, rate?: () => string) => (
+    <StatCard
+      label={stat.label}
+      session={session()?.[stat.key] ?? 0}
+      today={snapshot().today[stat.key]}
+      total={snapshot().totals[stat.key]}
+      rate={rate?.()}
+    />
+  );
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
+      <PageHeader title="Overview" />
       <div>
         <Show when={snapshot().active_dungeon}>
           {(run) => (
@@ -33,34 +57,41 @@ export default function Dashboard() {
         </Show>
 
         <section aria-labelledby="session-heading">
-          <h2 id="session-heading" class="text-sm font-semibold uppercase tracking-wider text-mist">
-            This session
-          </h2>
-          <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 2xl:grid-cols-6">
-            <For each={STATS}>
-              {(stat) => (
-                <StatCard
-                  label={stat.label}
-                  session={snapshot().session[stat.key]}
-                  today={snapshot().today[stat.key]}
-                  total={snapshot().totals[stat.key]}
-                />
+          <div class="flex flex-wrap items-baseline gap-x-3">
+            <h3 id="session-heading" class="section-title">
+              {session() && !session()?.active ? "Last session" : "This session"}
+            </h3>
+            <Show when={session()}>
+              {(s) => (
+                <p class="text-xs text-mist">
+                  {`${s().server} · ${formatDateTime(s().started_at)} · ${formatElapsedMs(sessionMs(s()))}`}
+                </p>
               )}
+            </Show>
+          </div>
+          <div class="mt-2 grid gap-4 md:grid-cols-2">
+            <For each={MAIN}>
+              {(stat) => card(stat, () => perHour(session()?.[stat.key] ?? 0, session()))}
             </For>
+          </div>
+          <div class="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
+            <For each={OTHERS}>{(stat) => card(stat)}</For>
           </div>
         </section>
 
         <div class="mt-6 grid gap-6 lg:grid-cols-2">
           <section aria-labelledby="recent-runs-heading">
-            <h2
-              id="recent-runs-heading"
-              class="text-sm font-semibold uppercase tracking-wider text-mist"
-            >
+            <h3 id="recent-runs-heading" class="section-title">
               Recent runs
-            </h2>
+            </h3>
             <Show
               when={recentRuns().length > 0}
-              fallback={<p class="mt-2 text-sm text-mist">No dungeon runs yet.</p>}
+              fallback={
+                <EmptyState
+                  title="No dungeon runs yet."
+                  hint="Enter a dungeon while Albion Lens is open, and the run appears here."
+                />
+              }
             >
               <ul class="mt-2 space-y-1">
                 <For each={recentRuns()}>
@@ -85,15 +116,17 @@ export default function Dashboard() {
           </section>
 
           <section aria-labelledby="recent-events-heading">
-            <h2
-              id="recent-events-heading"
-              class="text-sm font-semibold uppercase tracking-wider text-mist"
-            >
+            <h3 id="recent-events-heading" class="section-title">
               Recent events
-            </h2>
+            </h3>
             <Show
               when={events().length > 0}
-              fallback={<p class="mt-2 text-sm text-mist">Waiting for Albion Online traffic...</p>}
+              fallback={
+                <EmptyState
+                  title="No events yet."
+                  hint="Play Albion Online with Albion Lens open: fame, silver and loot appear here."
+                />
+              }
             >
               <ul class="mt-2 space-y-1">
                 <For each={recentEvents()}>{(ev) => <EventLine event={ev} />}</For>

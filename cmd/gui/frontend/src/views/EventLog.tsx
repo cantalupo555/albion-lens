@@ -1,4 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
+import EmptyState from "../components/EmptyState";
 import EventLine from "../components/EventLine";
 import { formatClock } from "../format";
 import { clearEvents, clearLogs, events, logs, MAX_EVENTS, MAX_LOGS } from "../store";
@@ -22,12 +23,9 @@ export default function EventLog() {
     <div class="mx-auto w-full max-w-6xl p-6">
       <section aria-labelledby="eventlog-events-heading">
         <div class="flex items-center justify-between">
-          <h2
-            id="eventlog-events-heading"
-            class="text-sm font-semibold uppercase tracking-wider text-mist"
-          >
+          <h3 id="eventlog-events-heading" class="section-title">
             Events
-          </h2>
+          </h3>
           <button
             type="button"
             onClick={() => clearEvents()}
@@ -41,7 +39,12 @@ export default function EventLog() {
         </Show>
         <Show
           when={newestEvents().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">No events yet.</p>}
+          fallback={
+            <EmptyState
+              title="No events yet."
+              hint="Play Albion Online with Albion Lens open: fame, silver and loot appear here."
+            />
+          }
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <ul tabindex="0" aria-labelledby="eventlog-events-heading" class="scroll-list">
@@ -52,12 +55,9 @@ export default function EventLog() {
 
       <section aria-labelledby="eventlog-logs-heading" class="mt-6">
         <div class="flex items-center justify-between">
-          <h2
-            id="eventlog-logs-heading"
-            class="text-sm font-semibold uppercase tracking-wider text-mist"
-          >
+          <h3 id="eventlog-logs-heading" class="section-title">
             App messages
-          </h2>
+          </h3>
           <button
             type="button"
             onClick={() => clearLogs()}
@@ -71,7 +71,12 @@ export default function EventLog() {
         </Show>
         <Show
           when={newestLogs().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">No messages yet.</p>}
+          fallback={
+            <EmptyState
+              title="No messages yet."
+              hint="Notices and problems of Albion Lens itself appear here."
+            />
+          }
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <ul tabindex="0" aria-labelledby="eventlog-logs-heading" class="scroll-list">

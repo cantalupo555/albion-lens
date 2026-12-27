@@ -1,5 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import { chooseGameFolder, setDebug } from "../api";
+import PageHeader from "../components/PageHeader";
 import { saveDebugPreference } from "../settingsStorage";
 import {
   applyDebugToggle,
@@ -58,13 +59,11 @@ export default function Settings() {
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
+      <PageHeader title="Settings" />
       <section aria-labelledby="settings-game-heading" class="mb-6">
-        <h2
-          id="settings-game-heading"
-          class="text-sm font-semibold uppercase tracking-wider text-mist"
-        >
+        <h3 id="settings-game-heading" class="section-title">
           Game data
-        </h2>
+        </h3>
         <Show
           when={snapshot().game_data.folder}
           fallback={
@@ -99,12 +98,9 @@ export default function Settings() {
       </section>
 
       <section aria-labelledby="settings-debug-heading">
-        <h2
-          id="settings-debug-heading"
-          class="text-sm font-semibold uppercase tracking-wider text-mist"
-        >
+        <h3 id="settings-debug-heading" class="section-title">
           Debug
-        </h2>
+        </h3>
         <label class="mt-3 flex min-h-6 items-center gap-2 text-sm">
           <input
             id="settings-debug-toggle"
@@ -137,12 +133,9 @@ export default function Settings() {
       </section>
 
       <section aria-labelledby="settings-diagnostics-heading" class="mt-6">
-        <h2
-          id="settings-diagnostics-heading"
-          class="text-sm font-semibold uppercase tracking-wider text-mist"
-        >
+        <h3 id="settings-diagnostics-heading" class="section-title">
           Diagnostics
-        </h2>
+        </h3>
         <p class="mt-3 text-sm">
           Event log, debug filter and packet counters, to find out why something is not working.
         </p>

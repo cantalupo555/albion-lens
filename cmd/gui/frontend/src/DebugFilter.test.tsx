@@ -92,8 +92,8 @@ describe("DebugFilter view", () => {
 
   it("renders the empty state before any debug code is counted", () => {
     const html = renderToString(() => createComponent(DebugFilter, {}));
-    expect(html).toContain(
-      "No debug codes counted yet. Codes appear here once captured; enable Debug in Settings to capture them.",
-    );
+    expect(html).toContain("No debug codes counted yet.");
+    expect(html).toContain("Turn on Debug events in Settings");
+    expect(html).toContain("border-dashed");
   });
 });

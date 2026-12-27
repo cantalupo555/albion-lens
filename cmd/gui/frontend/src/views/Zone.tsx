@@ -1,4 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
+import EmptyState from "../components/EmptyState";
+import PageHeader from "../components/PageHeader";
 import { formatClock } from "../format";
 import {
   clearZoneHistory,
@@ -15,10 +17,8 @@ export default function Zone() {
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
       <section aria-labelledby="zone-heading">
-        <h2 id="zone-heading" class="text-sm font-semibold uppercase tracking-wider text-mist">
-          Map history
-        </h2>
-        <p class="mt-3 text-sm">
+        <PageHeader title="Map history" id="zone-heading" />
+        <p class="text-sm">
           <span class="text-mist">Current:</span> {snapshot().zone.display || "Unknown"}
         </p>
         <p class="text-sm">
@@ -26,10 +26,7 @@ export default function Zone() {
         </p>
 
         <div class="mt-6 flex items-center justify-between">
-          <h3
-            id="zone-history-heading"
-            class="text-sm font-semibold uppercase tracking-wider text-mist"
-          >
+          <h3 id="zone-history-heading" class="section-title">
             Visited maps
           </h3>
           <button
@@ -42,7 +39,12 @@ export default function Zone() {
         </div>
         <Show
           when={newestFirst().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">No maps visited yet.</p>}
+          fallback={
+            <EmptyState
+              title="No maps visited yet."
+              hint="Change maps in the game while Albion Lens is open, and each one appears here."
+            />
+          }
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <ul tabindex="0" aria-labelledby="zone-history-heading" class="scroll-list">
