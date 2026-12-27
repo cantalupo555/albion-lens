@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -93,6 +94,69 @@ func TestFameTypesAndALateProfile(t *testing.T) {
 				t.Errorf("profile kept as %d, want %d as read", got, tc.profile)
 			}
 		})
+	}
+}
+
+// Each type is kept for its own recent gain, and only for that.
+func TestFameTypesEachWaitsForItsOwnGain(t *testing.T) {
+	low := firstProfile
+	low.ReadAt, low.TotalFame = fameDay1.Add(30*time.Second), 1040
+	low.PvE, low.Gathering, low.Crafting = 1, 2, 3
+	for kind, want := range map[fameType]FameTypes{
+		famePvE:       {PvP: 10, PvE: 540, Gathering: 2, Crafting: 3, Accounted: 1040},
+		fameGathering: {PvP: 10, PvE: 1, Gathering: 240, Crafting: 3, Accounted: 1040},
+		fameCrafting:  {PvP: 10, PvE: 1, Gathering: 2, Crafting: 130, Accounted: 1040},
+	} {
+		var f fameHistory
+		f.recordProfile("Hero", firstProfile)
+		f.record("Hero", 1000, 1040, fameDay1)
+		f.addType("Hero", fameDay1, kind, 40)
+		f.recordProfile("Hero", low)
+		if got := typesOf(t, &f, "Hero"); got != want {
+			t.Errorf("type %d: types = %+v, want %+v", kind, got, want)
+		}
+	}
+}
+
+func TestFameHistoryCopyHasItsOwnTypes(t *testing.T) {
+	var f fameHistory
+	f.recordProfile("Hero", firstProfile)
+	c := f.snapshot()["Hero"]
+	c.Types.PvE, c.Days["2026-12-27"].Types.PvE = 1, 2
+	after := f.snapshot()["Hero"]
+	if a, b := after.Types.PvE, after.Days["2026-12-27"].Types.PvE; a != 500 || b != 500 {
+		t.Errorf("a change to the copy reached the history: %d and %d", a, b)
+	}
+}
+
+// The names in the file cannot change: a saved history would lose the values.
+func TestFameTypesFileFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	const file = `{"version":1,"characters":{"Hero":{"total":1040,
+		"types":{"pvp":1,"pve":2,"gathering":3,"crafting":4,"accounted":5},
+		"types_since":"2026-12-27T20:00:00Z",
+		"days":{"2026-12-27":{"total":1040,"gained":40,"pve":6,"gathering":7,"crafting":8,"fishing":9,"fish_eaten":10,
+			"types":{"pvp":11,"pve":12,"gathering":13,"crafting":14,"accounted":15}}}}}}`
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := ReadFameHistory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := saved["Hero"]
+	if want := (FameTypes{1, 2, 3, 4, 5}); c.Types == nil || *c.Types != want {
+		t.Errorf("types = %+v, want %+v", c.Types, want)
+	}
+	if want := time.Date(2026, 12, 27, 20, 0, 0, 0, time.UTC); !c.TypesSince.Equal(want) {
+		t.Errorf("types since %v, want %v", c.TypesSince, want)
+	}
+	d := c.Days["2026-12-27"]
+	if want := (FameTypes{11, 12, 13, 14, 15}); d.Types == nil || *d.Types != want {
+		t.Errorf("types of the day = %+v, want %+v", d.Types, want)
+	}
+	if want := (FameDay{Total: 1040, Gained: 40, PvE: 6, Gathering: 7, Crafting: 8, Fishing: 9, FishEaten: 10}); withoutTypes(d) != want {
+		t.Errorf("day = %+v, want %+v", d, want)
 	}
 }
 

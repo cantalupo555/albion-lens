@@ -79,6 +79,19 @@ describe("series", () => {
     expect(values(hero, "players_killed", "2026-12-28").at(-1)).toEqual(["28", null, null]);
   });
 
+  it("has no data while a followed character has no total by type", () => {
+    const c = {
+      ...alt,
+      types_since: "2026-12-25T10:00:00Z",
+      days: [day("2026-12-25", { gained: 9 }), day("2026-12-26", { pve: 30 })],
+    };
+    expect(values(c, "pve", "2026-12-28")).toEqual([
+      ["26", 30, null],
+      ["27", null, null],
+      ["28", null, null],
+    ]);
+  });
+
   it("counts fishing from the day it was first followed", () => {
     const c = { ...hero, days: [...hero.days, day("2026-12-29", { fishing: 5 })] };
     expect(values(c, "fishing", "2026-12-30")).toEqual([

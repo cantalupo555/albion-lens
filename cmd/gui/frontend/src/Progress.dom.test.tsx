@@ -118,27 +118,36 @@ it("shows the total, its start, and the fame by type", async () => {
 
 it("follows the types and fishing during play", async () => {
   const today = { ...day("2026-12-27", 2900, 600, 0, 2700), pve: 100, fishing: 45 };
+  const before = { ...day("2026-12-26", 2300, 300, 0, 2600), pve: 50, fishing: 20 };
   await open({
-    characters: [hero({ days: [today], types_since: "2026-12-26T08:00:00", untyped: 1234 })],
+    characters: [
+      hero({ days: [before, today], types_since: "2026-12-26T08:00:00", untyped: 1234 }),
+    ],
   });
   expect(text()).toContain("PvE2,700+100 today");
-  expect(text()).toContain("Fishing45+45 todaySince Dec 26");
+  expect(text()).toContain("Fishing65+45 todaySince Dec 26");
   expect(text()).toContain("1,234 fame has no type yet.");
 });
 
 it("shows what was seen when no profile was read", async () => {
   const today = { ...day("2026-12-27", 2900, 600, 0), pve: 100, gathering: 9 };
+  const before = { ...day("2026-12-26", 2300, 300, 0), pve: 50, gathering: 1 };
   await open({
     characters: [
-      hero({ days: [today], profiles: [], types: null, types_since: "2026-12-27T08:00:00" }),
+      hero({
+        days: [before, today],
+        profiles: [],
+        types: null,
+        types_since: "2026-12-26T08:00:00",
+      }),
     ],
   });
   expect(text()).toContain("Only what was gained with Albion Lens open.");
-  expect(text()).toContain("PvP–PvE100+100 todayGathering9+9 todayCrafting0Fishing0Since Dec 27");
+  expect(text()).toContain("PvP–PvE150+100 todayGathering10+9 todayCrafting0Fishing0Since Dec 26");
   const table = [...document.querySelectorAll("section")].find(
     (s) => s.getAttribute("aria-label") === "PvE by day",
   );
-  expect(table?.querySelector("tbody")?.textContent).toBe("Dec 27+100no data");
+  expect(table?.querySelector("tbody")?.textContent).toBe("Dec 27+100no dataDec 26+50no data");
 });
 
 it("draws the chosen numbers and remembers the choice", async () => {

@@ -116,3 +116,25 @@ func TestProgressIsOldestFirst(t *testing.T) {
 		t.Errorf("days = %v, profiles = %v; want both %v", days, profiles, want)
 	}
 }
+
+func TestProgressTypesWithoutAProfileThatDay(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{
+		Total: 900, // below what the types account for
+		Types: &handlers.FameTypes{PvE: 1000, Accounted: 1000},
+		Days: map[string]handlers.FameDay{
+			"2026-12-26": {Total: 800, Gained: 30, PvE: 30},
+			"2026-12-27": {Total: 900},
+		},
+		Profiles: map[string]handlers.FameProfile{"2026-12-27": {PvE: 1000}},
+	}}
+	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
+	if got.Untyped != 0 {
+		t.Errorf("untyped = %d, want 0", got.Untyped)
+	}
+	if d := got.Days[0]; d.Types != nil || d.PvE != 30 {
+		t.Errorf("day without a profile = %+v, want 30 PvE and no types", d)
+	}
+	if d := got.Days[1]; d.Types == nil || d.Types.PvE != 1000 {
+		t.Errorf("day with a profile = %+v, want its 1000 PvE", d)
+	}
+}

@@ -70,6 +70,14 @@ type FameTypes struct {
 	Accounted int64 `json:"accounted"`
 }
 
+func (t *FameTypes) clone() *FameTypes {
+	if t == nil {
+		return nil
+	}
+	c := *t
+	return &c
+}
+
 // profileLag is how long the profile may leave recent gains out. It missed the
 // crafting fame of 30 seconds before, and had it 100 seconds later.
 const profileLag = 10 * time.Minute
@@ -337,7 +345,12 @@ func (f *fameHistory) snapshot() map[string]CharacterFame {
 	defer f.mu.Unlock()
 	out := make(map[string]CharacterFame, len(f.characters))
 	for name, c := range f.characters {
+		c.Types = c.Types.clone()
 		c.Days = maps.Clone(c.Days)
+		for day, d := range c.Days {
+			d.Types = d.Types.clone()
+			c.Days[day] = d
+		}
 		c.Profiles = maps.Clone(c.Profiles)
 		out[name] = c
 	}
