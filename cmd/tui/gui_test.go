@@ -51,7 +51,7 @@ func TestGUIPaths(t *testing.T) {
 	app := filepath.Join("AlbionLens.app", "Contents", "MacOS", "albion-lens-gui")
 	for goos, want := range map[string][]string{
 		"linux":   {filepath.Join(dir, "albion-lens-gui")},
-		"windows": {filepath.Join(dir, "albion-lens-gui.exe")},
+		"windows": {filepath.Join(dir, "Albion Lens.exe")},
 		"darwin":  {filepath.Join(dir, app), filepath.Join(dir, "albion-lens-gui"), filepath.Join("/Applications", app)},
 	} {
 		if got := guiPaths(filepath.Join(dir, "albion-lens"), goos); !reflect.DeepEqual(got, want) {

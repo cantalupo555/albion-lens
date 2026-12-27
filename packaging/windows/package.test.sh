@@ -29,9 +29,9 @@ bash "$SCRIPT" "$TMP/tui" "$TMP/gui" "$TMP/out/lens.zip" >/dev/null
 [ "$(head -c 4 "$TMP/out/lens.zip" | od -An -tx1 | tr -d ' \n')" = 504b0304 ] || fail "the output is not in the zip format"
 (cd "$TMP/unzipped" && 7z x -y -bso0 ../out/lens.zip)
 got="$(LC_ALL=C ls "$TMP/unzipped")"
-[ "$got" = "$(printf 'albion-lens-gui.exe\nalbion-lens.exe')" ] || fail "files in the zip: $got"
+[ "$got" = "$(printf 'Albion Lens.exe\nalbion-lens.exe')" ] || fail "files in the zip: $got"
 cmp "$TMP/tui" "$TMP/unzipped/albion-lens.exe" || fail "the TUI is another file"
-cmp "$TMP/gui" "$TMP/unzipped/albion-lens-gui.exe" || fail "the GUI is another file"
+cmp "$TMP/gui" "$TMP/unzipped/Albion Lens.exe" || fail "the GUI is another file"
 echo "ok (both programs, and an existing zip is replaced)"
 
 (cd "$TMP/work" && bash "$SCRIPT" ../tui ../gui bin/lens.zip >/dev/null) || fail "relative output path"

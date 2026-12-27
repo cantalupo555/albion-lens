@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -243,6 +244,17 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	opts.Assets.Handler.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
 	if page.Code != 200 || !strings.Contains(page.Body.String(), "<title>Albion Lens</title>") {
 		t.Errorf("frontend page: status %d, body %q", page.Code, page.Body)
+	}
+}
+
+// TestWindowsKeepsThePreferencesFolder verifies that the new name of the program
+// does not lose the preferences saved by 0.9.0.
+func TestWindowsKeepsThePreferencesFolder(t *testing.T) {
+	folder := t.TempDir()
+	t.Setenv("AppData", folder)
+	got := appOptions(gui.NewService(gui.ServiceOptions{})).Windows.WebviewUserDataPath
+	if want := filepath.Join(folder, "albion-lens-gui.exe"); got != want {
+		t.Errorf("preferences are in %q, want %q, where 0.9.0 has them", got, want)
 	}
 }
 

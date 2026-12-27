@@ -425,10 +425,11 @@ jobs:
           ver="${VERSION%%-*}"; IFS='.' read -r a b c d <<< "$ver"; quad="${a:-0}.${b:-0}.${c:-0}.${d:-0}"
           for name in albion-lens albion-lens-gui; do
             exe="build-out/$name.exe"
+            original="$name.exe"; [ "$name" = albion-lens ] || original="Albion Lens.exe" # the name it is installed with
             grep -a -q "requireAdministrator" "$exe" || { echo "$name.exe missing requireAdministrator manifest" >&2; exit 1; }
             grep -a -q "version=\"$quad\"" "$exe" || { echo "$name.exe missing stamped manifest version $quad (unstamped manifest embedded?)" >&2; exit 1; }
             grep -a -q "name=\"$name\"" "$exe" || { echo "$name.exe missing its own assemblyIdentity (swapped manifest inputs?)" >&2; exit 1; }
-            tr -d '\0' < "$exe" | grep -a -q "$name.exe" || { echo "$name.exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
+            tr -d '\0' < "$exe" | grep -a -q "$original" || { echo "$name.exe missing its own OriginalFilename (swapped versioninfo inputs?)" >&2; exit 1; }
             perl -e 'my($f,$a,$b,$c,$d)=@ARGV; open(my $fh,"<",$f) or exit 1; binmode($fh); local $/; my $data=<$fh>; my $pat=pack("C8",$b&255,($b>>8)&255,$a&255,($a>>8)&255,$d&255,($d>>8)&255,$c&255,($c>>8)&255); exit(index($data,$pat)<0)' "$exe" "$a" "$b" "$c" "$d" || { echo "$name.exe missing stamped FileVersion $quad" >&2; exit 1; }
           done
           # 2 opens no console window, 3 does (PE optional header, Subsystem).

@@ -17,7 +17,7 @@ mkdir -p "$(dirname "$4")"
 stage="$(cd "$(dirname "$4")" && mktemp -d "$PWD/.installer-XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 cp "$1" "$stage/albion-lens.exe"
-cp "$2" "$stage/albion-lens-gui.exe"
+cp "$2" "$stage/Albion Lens.exe"
 
 # Git Bash would turn the /D options into paths.
 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp "/DVersion=$3" "/DNumericVersion=$numeric" \
