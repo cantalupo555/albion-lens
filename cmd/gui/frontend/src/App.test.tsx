@@ -226,6 +226,10 @@ describe("App wiring", () => {
     expect(html).not.toContain("MockDashboard");
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html.match(/aria-current="true"/g)).toHaveLength(1); // Settings, which opens it
+    const settingsNav = html.indexOf('data-view="settings"');
+    expect(html.slice(settingsNav, html.indexOf(">", settingsNav))).toContain(
+      'aria-current="true"',
+    );
     const eventlogIdx = html.indexOf('data-view="eventlog"');
     expect(html.slice(eventlogIdx, eventlogIdx + 220)).toContain('aria-current="page"');
     const statusIdx = html.indexOf('role="status"');

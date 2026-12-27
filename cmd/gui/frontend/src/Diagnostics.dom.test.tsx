@@ -36,6 +36,11 @@ afterEach(() => {
 
 const main = () => document.querySelector("main")?.textContent;
 const page = (view: string) => document.querySelector(`button[data-view="${view}"]`);
+const marked = () =>
+  [...document.querySelectorAll<HTMLElement>("[aria-current]")].map((button) => [
+    button.dataset.view,
+    button.getAttribute("aria-current"),
+  ]);
 const announced = () => document.querySelector('p[role="status"]')?.textContent;
 
 function click(text: string) {
@@ -51,21 +56,28 @@ function press(key: string) {
 }
 
 it("opens from Settings, changes page, and goes back", () => {
+  expect(marked()).toEqual([["dashboard", "page"]]);
   press("3");
   expect(main()).not.toContain("Packets/sec");
+  expect(marked()).toEqual([["settings", "page"]]);
   click("Open diagnostics");
   expect(announced()).toBe("Event Log");
   expect(main()).toContain("No events yet.");
-  expect(page("settings")?.getAttribute("aria-current")).toBe("true");
+  expect(marked()).toEqual([
+    ["settings", "true"],
+    ["eventlog", "page"],
+  ]);
   click("Debug Filter");
   expect(announced()).toBe("Debug Filter");
   expect(main()).toContain("No debug codes counted yet.");
   expect(main()).not.toContain("No events yet.");
-  expect(page("debugfilter")?.getAttribute("aria-current")).toBe("page");
-  expect(page("eventlog")?.hasAttribute("aria-current")).toBe(false);
+  expect(marked()).toEqual([
+    ["settings", "true"],
+    ["debugfilter", "page"],
+  ]);
   click("← Settings");
   expect(announced()).toBe("Settings");
-  expect(page("settings")?.getAttribute("aria-current")).toBe("page");
+  expect(marked()).toEqual([["settings", "page"]]);
   expect(page("eventlog")).toBeNull();
 });
 
@@ -79,6 +91,8 @@ it("opens by the shortcuts from any page and moves the focus there", () => {
     press(key);
     expect(page(view)).not.toBeNull();
     expect(document.activeElement).toBe(page(view));
+    expect(page(view)?.getAttribute("aria-keyshortcuts")).toBe(key);
+    expect(page(view)?.querySelector("kbd")?.textContent).toBe(key);
   }
 });
 
