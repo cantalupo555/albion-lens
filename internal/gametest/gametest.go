@@ -68,8 +68,8 @@ const (
     <psptracker uniquename="PSPTRACKER_SECONDARY_01" type="secondary"><rewardtrigger psp="150000" /><rewardtrigger psp="700000" /></psptracker>
   </psptrackers></personalseason>
   <personalseason uniquename="ADCSEASON_12" activemonth="12"><psptrackers>
-    <psptracker uniquename="PSPTRACKER_MAIN_01" type="main"><rewardtrigger psp="500000" /></psptracker>
-    <psptracker uniquename="PSPTRACKER_DAILY_01" type="daily"><rewardtrigger psp="1000" /></psptracker>
+    <psptracker uniquename="PSPTRACKER_MAIN_01" type="main"><rewardtrigger psp="100000" /><rewardtrigger psp="500000" /></psptracker>
+    <psptracker uniquename="PSPTRACKER_DAILY_01" type="daily"><rewardtrigger psp="1000" /><rewardtrigger psp="400" /></psptracker>
   </psptrackers></personalseason>
 </personalseasons>`
 )

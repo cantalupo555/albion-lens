@@ -70,7 +70,11 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Stop()
+	before := time.Now()
 	progress, err := svc.GetProgress()
+	if sess.challengeAt.Before(before) || sess.challengeAt.After(time.Now()) {
+		t.Errorf("goals asked for %v, want now", sess.challengeAt)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,5 +200,16 @@ func TestProgressTellsZeroPointsFromUnknown(t *testing.T) {
 	}
 	if days := favor.Days; days[0].Total != nil || days[1].Total == nil || *days[1].Total != 0 {
 		t.Errorf("days = %+v, want an unknown total and then 0", days)
+	}
+}
+
+func TestGetProgressWithoutGoals(t *testing.T) {
+	svc, _, _ := newTestService(t, newFakeSession(new([]string)))
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if progress, err := svc.GetProgress(); err != nil || progress.Challenge != nil {
+		t.Errorf("goals = %+v, %v; want none", progress.Challenge, err)
 	}
 }

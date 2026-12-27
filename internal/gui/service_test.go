@@ -81,6 +81,7 @@ type fakeSession struct {
 	characters    []session.Character
 	charactersErr error
 	challenge     *gamedata.Challenge
+	challengeAt   time.Time // of the last call
 	src           *fakeSource
 	order         *[]string
 	startErr      error
@@ -123,7 +124,8 @@ func (f *fakeSession) Characters() ([]session.Character, error) {
 	return f.characters, f.charactersErr
 }
 
-func (f *fakeSession) Challenge(time.Time) (gamedata.Challenge, bool) {
+func (f *fakeSession) Challenge(now time.Time) (gamedata.Challenge, bool) {
+	f.challengeAt = now
 	if f.challenge == nil {
 		return gamedata.Challenge{}, false
 	}
