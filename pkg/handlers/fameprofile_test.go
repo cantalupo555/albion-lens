@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -192,5 +193,67 @@ func TestFameProfileDuringServerSwitch(t *testing.T) {
 			}
 		}
 		h.fameHistory.replace(map[string]CharacterFame{"Hero": {StartTotal: 1, Total: 1}})
+	}
+}
+
+// The session counts what fame events report. A profile adds nothing to it, so
+// growth that a profile saw first is still counted by the next event, once.
+func TestFameProfileLeavesSessionGainsAlone(t *testing.T) {
+	tests := map[string]struct {
+		total, gained, want int64
+	}{
+		"total only, later":      {total: 3_140_990, want: 1000 + 40_990},
+		"with a gain, later":     {total: 3_140_990, gained: 1000, want: 1000 + 1000},
+		"same total as profile":  {total: 3_139_990, gained: 105, want: 1000 + 105},
+		"same total, total only": {total: 3_139_990, want: 1000 + 39_990},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			h := fameHandler("Hero", fameDay1)
+			sendFame(h, 3_100_000, 1000)
+			p := profileParams("Hero")
+			p[7] = int64(3_139_990 * 10000)
+			openProfile(h, p)
+			if got := h.GetTotalFame(); got != 1000 {
+				t.Errorf("fame gained after the profile = %d, want 1000", got)
+			}
+			sendFame(h, tc.total, tc.gained)
+			if got := h.GetTotalFame(); got != tc.want {
+				t.Errorf("fame gained = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// The names in the file are fixed: files of earlier versions must keep loading.
+func TestFameProfileFileFormat(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	const file = `{"version": 1, "characters": {"Hero": {
+		"started_at": "2026-12-26T10:00:00Z", "start_total": 90,
+		"updated_at": "2026-12-27T10:00:00Z", "total": 100,
+		"days": {"2026-12-27": {"total": 100, "gained": 7, "away": 3}},
+		"profiles": {"2026-12-27": {
+			"read_at": "2026-12-27T10:00:00Z", "total_fame": 100, "pvp": 1, "pve": 2,
+			"gathering": 3, "crafting": 4, "unidentified": 5, "silver": 6, "players_killed": 7
+		}}
+	}}}`
+	if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := fameHandler("Hero", fameDay1)
+	if err := h.LoadFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	want := CharacterFame{
+		StartedAt: at.AddDate(0, 0, -1), StartTotal: 90, UpdatedAt: at, Total: 100,
+		Days: map[string]FameDay{"2026-12-27": {Total: 100, Gained: 7, Away: 3}},
+		Profiles: map[string]FameProfile{"2026-12-27": {
+			ReadAt: at, TotalFame: 100, PvP: 1, PvE: 2, Gathering: 3, Crafting: 4,
+			Unidentified: 5, Silver: 6, PlayersKilled: 7,
+		}},
+	}
+	if got := h.fameHistory.snapshot()["Hero"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("history = %+v, want %+v", got, want)
 	}
 }
