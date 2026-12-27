@@ -35,10 +35,22 @@ type PointsDay struct {
 	Gained int64 `json:"gained,omitempty"`
 }
 
+func cloneTotal(total *int64) *int64 {
+	if total == nil {
+		return nil
+	}
+	return new(*total)
+}
+
 func clonePoints(points map[PointKind]PointsHistory) map[PointKind]PointsHistory {
 	points = maps.Clone(points)
 	for kind, p := range points {
-		p.Days = maps.Clone(p.Days) // a total is replaced, never changed
+		p.Total = cloneTotal(p.Total)
+		p.Days = maps.Clone(p.Days)
+		for day, d := range p.Days {
+			d.Total = cloneTotal(d.Total)
+			p.Days[day] = d
+		}
 		points[kind] = p
 	}
 	return points

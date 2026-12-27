@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,6 +109,8 @@ func TestPointsAreSavedAndCopied(t *testing.T) {
 	}
 	copied := h.FameHistory()["Hero"].Points
 	copied[PointsMight].Days["2026-12-27"] = PointsDay{}
+	*copied[PointsFavor].Total = 5
+	*copied[PointsFavor].Days["2026-12-27"].Total = 6
 	delete(copied, PointsFavor)
 	checkPoints(t, h, want)
 
@@ -136,5 +139,64 @@ func TestPointsFileWithoutDays(t *testing.T) {
 	sendPoints(h, int32(100), nil, nil)
 	if got := h.FameHistory()["Hero"].Points[PointsMight].Days["2026-12-27"].Gained; got != 100 {
 		t.Errorf("gained %d, want 100", got)
+	}
+}
+
+// Capture and saving run side by side. The race detector fails this test when
+// they share data without the lock.
+func TestPointsSaveDuringCapture(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 1000, 100)
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	var capture sync.WaitGroup
+	for range 2 { // one goroutine for each network device
+		capture.Go(func() {
+			for range 250 {
+				sendPoints(h, int32(100), int32(20), int64(5000))
+				joinWithBalances(h, map[any]any{byte(7): int64(5000)})
+			}
+		})
+	}
+	for range 20 {
+		if favor := h.FameHistory()["Hero"].Points[PointsFavor]; favor.Total != nil {
+			*favor.Total++
+		}
+		if err := h.SaveFameHistory(path); err != nil {
+			t.Error(err)
+		}
+	}
+	capture.Wait()
+	checkPoints(t, h, map[PointKind]PointsHistory{
+		PointsMight: {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 50_000}}},
+		PointsFavor: {Since: fameDay1, Total: new(int64(5000)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(5000)), Gained: 10_000}}},
+	})
+}
+
+// A server switch holds fameMu while it changes the history.
+func TestPointsWaitForAServerSwitch(t *testing.T) {
+	for name, send := range map[string]func(*AlbionHandler){
+		"fight": func(h *AlbionHandler) { sendPoints(h, int32(100), int32(20), int64(5000)) },
+		"login": func(h *AlbionHandler) {
+			h.handleJoinPoints("Hero", photon.MapParams{104: map[any]any{byte(7): int64(5000)}})
+		},
+	} {
+		h := fameHandler("Hero", fameDay1)
+		sendFame(h, 1000, 100)
+		done := make(chan struct{})
+		h.fameMu.Lock()
+		go func() {
+			defer close(done)
+			send(h)
+		}()
+		select {
+		case <-done:
+			t.Errorf("%s: points were recorded during the switch", name)
+		case <-time.After(30 * time.Millisecond):
+		}
+		h.fameMu.Unlock()
+		<-done
+		if h.FameHistory()["Hero"].Points[PointsFavor].Total == nil {
+			t.Errorf("%s: points were lost", name)
+		}
 	}
 }
