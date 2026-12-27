@@ -17,7 +17,7 @@ function describe(point: Point, mode: Mode): string {
   if (point.gain === null) {
     return "first reading";
   }
-  const away = point.away > 0 ? ` (${formatInt(point.away)} while the app was closed)` : "";
+  const away = point.away > 0 ? ` (${formatInt(point.away)} while not tracked)` : "";
   return `+${formatInt(point.gain)}${away}`;
 }
 

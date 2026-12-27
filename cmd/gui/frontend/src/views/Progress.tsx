@@ -16,6 +16,7 @@ import {
   series,
 } from "../progress";
 import { loadProgressChoice, saveProgressChoice } from "../settingsStorage";
+import { snapshot } from "../store";
 
 /** The history changes with play, and nothing announces it. */
 export const REFRESH_MS = 5000;
@@ -195,6 +196,16 @@ export default function Progress() {
           class="mb-4 rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
         >
           {error()}
+        </p>
+      </Show>
+      {/* The game names the character only when a map loads. */}
+      <Show when={snapshot().online && !snapshot().player}>
+        <p
+          role="status"
+          class="mb-4 rounded-xl border border-gold/30 bg-panel-2 p-4 text-sm text-gold-bright"
+        >
+          Change maps once so Albion Lens can tell which character you are playing. Fame earned
+          before that is added with your next gain.
         </p>
       </Show>
       <Show

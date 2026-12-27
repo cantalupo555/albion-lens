@@ -8,6 +8,7 @@ import type { CharacterDTO, ProgressDTO } from "./api";
 const api = vi.hoisted(() => ({ getProgress: vi.fn() }));
 vi.mock("./api", () => api);
 
+import { applySnapshot, emptySnapshot } from "./store";
 import Progress, { REFRESH_MS } from "./views/Progress";
 
 const profile = (date: string, pve: number) => ({
@@ -176,8 +177,8 @@ it("tells the value of the day under the pointer", async () => {
     return value();
   };
   expect(value()).toBe("+1,900 in 7 days");
-  expect(point(790)).toBe("Dec 27: +1,600 (1,000 while the app was closed)");
-  expect(point(900)).toBe("Dec 27: +1,600 (1,000 while the app was closed)");
+  expect(point(790)).toBe("Dec 27: +1,600 (1,000 while not tracked)");
+  expect(point(900)).toBe("Dec 27: +1,600 (1,000 while not tracked)");
   expect(point(650)).toBe("Dec 26: +0");
   expect(point(0)).toBe("Dec 21: no data");
   svg.dispatchEvent(new MouseEvent("pointerleave"));
@@ -193,7 +194,7 @@ it("lists the values by day, newest first", async () => {
       [...r.children].map((cell) => cell.textContent),
     );
   expect(rows(0)).toEqual([
-    ["Dec 27", "+1,600 (1,000 while the app was closed)", "2,900"],
+    ["Dec 27", "+1,600 (1,000 while not tracked)", "2,900"],
     ["Dec 26", "+0", "1,300"],
     ["Dec 25", "+300", "1,300"],
   ]);
@@ -212,6 +213,19 @@ it("explains what is missing", async () => {
   expect(text()).not.toContain("No profile read yet.");
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
   expect(text().match(/Not enough days yet\./g)).toHaveLength(4);
+});
+
+it("asks for a map change until the character is known", async () => {
+  const notice = () => document.querySelector('[role="status"]')?.textContent;
+  await open({ characters: [hero()] });
+  expect(notice()).toBeUndefined(); // the game is closed
+  applySnapshot({ ...emptySnapshot(), online: true });
+  flush();
+  expect(notice()).toContain("Change maps once");
+  applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
+  flush();
+  expect(notice()).toBeUndefined();
+  applySnapshot(emptySnapshot());
 });
 
 it("shows another character on request", async () => {
