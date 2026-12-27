@@ -445,7 +445,13 @@ describe("store", () => {
         silver: { amount: 5, total: 5, daily: 5, counted: true, looted_by: "T", looted_from: "M" },
       }),
       ev("loot", "l", {
-        loot: { item_name: "Bag", quantity: 2, looted_by: "T", looted_from: "M" },
+        loot: {
+          item_name: "Bag",
+          unique_name: "T4_BAG",
+          quantity: 2,
+          looted_by: "T",
+          looted_from: "M",
+        },
       }),
       ev("kill", "k", { kill: { total_kills: 7 } }),
       ev("death", "d", { death: { victim: "T", killer: "G", total_deaths: 3 } }),

@@ -636,6 +636,7 @@ type SilverEventData struct {
 type LootEventData struct {
 	LootedBy   string // Player who looted
 	ItemName   string // Name of the item
+	UniqueName string // Name the game's files use, such as T4_BAG@1; empty when unknown
 	Quantity   int32  // Quantity of the item
 	LootedFrom string // Source of the loot
 }
@@ -1474,9 +1475,12 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 		quantity := getInt32(params, 5)
 
 		// Try to get item name from database
-		itemName := fmt.Sprintf("Item#%d", itemID)
+		itemName, uniqueName := fmt.Sprintf("Item#%d", itemID), ""
 		if db := h.itemDB.Load(); db != nil && db.IsLoaded() {
 			itemName = db.GetItemName(itemID)
+			if item, ok := db.GetByID(int(itemID)); ok {
+				uniqueName = item.UniqueName
+			}
 		}
 
 		// Item loot counts every event the client sees (not just the local
@@ -1489,6 +1493,7 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 		h.notifyEvent("loot", "", &LootEventData{
 			LootedBy:   lootedBy,
 			ItemName:   itemName,
+			UniqueName: uniqueName,
 			Quantity:   quantity,
 			LootedFrom: lootedFrom,
 		})

@@ -14,6 +14,7 @@ import (
 
 	"github.com/cantalupo555/albion-lens/internal/console"
 	"github.com/cantalupo555/albion-lens/internal/gui"
+	"github.com/cantalupo555/albion-lens/internal/icons"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/capture"
@@ -92,7 +93,8 @@ func appOptions(svc *gui.Service) application.Options {
 			application.NewService(svc),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler:    application.AssetFileServerFS(assets),
+			Middleware: icons.New().Middleware,
 		},
 	}
 }

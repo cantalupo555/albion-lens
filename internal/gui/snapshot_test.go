@@ -321,10 +321,10 @@ func TestConvertEventPayloads(t *testing.T) {
 		},
 		{
 			name:    "loot carries item and quantity",
-			event:   backend.GameEvent{Type: "loot", Timestamp: ts, Data: &handlers.LootEventData{ItemName: "Adept's Bag", Quantity: 3, LootedBy: "Tester", LootedFrom: "Mob"}},
+			event:   backend.GameEvent{Type: "loot", Timestamp: ts, Data: &handlers.LootEventData{ItemName: "Adept's Bag", UniqueName: "T4_BAG", Quantity: 3, LootedBy: "Tester", LootedFrom: "Mob"}},
 			wantMsg: "🎒 Adept's Bag x3 looted by Tester from Mob",
 			check: func(t *testing.T, d *EventDataDTO) {
-				if d == nil || d.Loot == nil || d.Loot.Quantity != 3 || d.Loot.ItemName != "Adept's Bag" || d.Loot.LootedBy != "Tester" || d.Loot.LootedFrom != "Mob" {
+				if d == nil || d.Loot == nil || d.Loot.Quantity != 3 || d.Loot.ItemName != "Adept's Bag" || d.Loot.UniqueName != "T4_BAG" || d.Loot.LootedBy != "Tester" || d.Loot.LootedFrom != "Mob" {
 					t.Errorf("Data.Loot = %#v, want seeded loot payload", d)
 				}
 			},
@@ -841,8 +841,8 @@ func TestConvertEventWireTags(t *testing.T) {
 			"fame", map[string]any{"gained": float64(1234), "total": float64(50_000_000_000), "all_time": float64(1234), "daily": float64(1234)}},
 		{"silver", backend.GameEvent{Type: "silver", Timestamp: ts, Data: &handlers.SilverEventData{Amount: 500, Total: 9999, Daily: 500, Counted: true, LootedBy: "Tester", LootedFrom: "Mob"}},
 			"silver", map[string]any{"amount": float64(500), "total": float64(9999), "daily": float64(500), "looted_by": "Tester", "looted_from": "Mob", "counted": true}},
-		{"loot", backend.GameEvent{Type: "loot", Timestamp: ts, Data: &handlers.LootEventData{ItemName: "Adept's Bag", Quantity: 3, LootedBy: "Tester", LootedFrom: "Mob"}},
-			"loot", map[string]any{"item_name": "Adept's Bag", "quantity": float64(3), "looted_by": "Tester", "looted_from": "Mob"}},
+		{"loot", backend.GameEvent{Type: "loot", Timestamp: ts, Data: &handlers.LootEventData{ItemName: "Adept's Bag", UniqueName: "T4_BAG", Quantity: 3, LootedBy: "Tester", LootedFrom: "Mob"}},
+			"loot", map[string]any{"item_name": "Adept's Bag", "unique_name": "T4_BAG", "quantity": float64(3), "looted_by": "Tester", "looted_from": "Mob"}},
 		{"kill", backend.GameEvent{Type: "kill", Timestamp: ts, Data: &handlers.KillEventData{TotalKills: 7}},
 			"kill", map[string]any{"total_kills": float64(7)}},
 		{"death", backend.GameEvent{Type: "death", Timestamp: ts, Data: &handlers.DeathEventData{Victim: "Tester", Killer: "Ganker", TotalDeaths: 3}},
@@ -959,7 +959,7 @@ func eventFixtureEvents() []EventDTO {
 	return []EventDTO{
 		ConvertEvent(backend.GameEvent{Type: "fame", Timestamp: ts, Data: &handlers.FameEventData{Gained: 1234, Total: 50_000_000_000, AllTime: 987_654, Daily: 4321}}),
 		ConvertEvent(backend.GameEvent{Type: "silver", Timestamp: ts, Data: &handlers.SilverEventData{Amount: 500, Total: 9999, Daily: 125, Counted: true, LootedBy: "Tester", LootedFrom: "Mob"}}),
-		ConvertEvent(backend.GameEvent{Type: "loot", Timestamp: ts, Data: &handlers.LootEventData{ItemName: "Adept's Bag", Quantity: 3, LootedBy: "Tester", LootedFrom: "Mob"}}),
+		ConvertEvent(backend.GameEvent{Type: "loot", Timestamp: ts, Data: &handlers.LootEventData{ItemName: "Adept's Bag", UniqueName: "T4_BAG", Quantity: 3, LootedBy: "Tester", LootedFrom: "Mob"}}),
 		ConvertEvent(backend.GameEvent{Type: "kill", Timestamp: ts, Data: &handlers.KillEventData{TotalKills: 7}}),
 		ConvertEvent(backend.GameEvent{Type: "death", Timestamp: ts, Data: &handlers.DeathEventData{Victim: "Tester", Killer: "Ganker", TotalDeaths: 3}}),
 		ConvertEvent(backend.GameEvent{Type: "respec", Timestamp: ts, Data: &handlers.RespecEventData{Gained: 100, PaidSilver: 250, Total: 1000, TotalSilver: 750, Daily: 25}}),
