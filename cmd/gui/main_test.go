@@ -247,9 +247,8 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	}
 }
 
-// TestLinuxPackageMatchesAppID verifies the package installs the launcher and
-// icon under the id the window reports. Desktops pair a window with its
-// launcher by that id, so a mismatch shows a generic taskbar icon.
+// TestWindowsKeepsThePreferencesFolder verifies that the new name of the program
+// does not lose the preferences saved by 0.9.0.
 func TestWindowsKeepsThePreferencesFolder(t *testing.T) {
 	folder := t.TempDir()
 	t.Setenv("AppData", folder)
@@ -259,6 +258,9 @@ func TestWindowsKeepsThePreferencesFolder(t *testing.T) {
 	}
 }
 
+// TestLinuxPackageMatchesAppID verifies the package installs the launcher and
+// icon under the id the window reports. Desktops pair a window with its
+// launcher by that id, so a mismatch shows a generic taskbar icon.
 func TestLinuxPackageMatchesAppID(t *testing.T) {
 	if got := appOptions(gui.NewService(gui.ServiceOptions{})).Linux.ApplicationID; got != linuxAppID {
 		t.Errorf("window id = %q, want %q", got, linuxAppID)
