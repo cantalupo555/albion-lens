@@ -58,7 +58,7 @@ describe("EventLog view", () => {
     const d = new Date("2026-12-06T15:04:07Z");
     const pad = (n: number) => String(n).padStart(2, "0");
     expect(html).toContain(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
-    expect(html).toContain("Clear logs");
+    expect(html).toContain("Clear messages");
   });
 
   it("shows the at-cap caption only at 1000 entries, for both streams", () => {
@@ -89,12 +89,12 @@ describe("EventLog view", () => {
     expect(html).toContain("only-event");
     expect(html).toContain("only-log");
     expect(html).not.toContain("No events yet.");
-    expect(html).not.toContain("No diagnostics yet.");
+    expect(html).not.toContain("No messages yet.");
   });
 
   it("renders empty states when nothing has streamed", () => {
     const html = renderToString(() => createComponent(EventLog, {}));
     expect(html).toContain("No events yet.");
-    expect(html).toContain("No diagnostics yet.");
+    expect(html).toContain("No messages yet.");
   });
 });

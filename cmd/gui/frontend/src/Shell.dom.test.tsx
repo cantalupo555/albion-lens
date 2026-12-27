@@ -87,11 +87,11 @@ it("collapses, keeps the names of the pages, and remembers it", () => {
 it("groups the pages under titles, hidden when collapsed", () => {
   open();
   const titles = () => [...document.querySelectorAll("nav p")];
-  expect(titles().map((title) => title.textContent)).toEqual(["Activity", "Diagnostics"]);
+  expect(titles().map((title) => title.textContent)).toEqual(["Activity"]);
   expect(titles().some((title) => title.classList.contains("sr-only"))).toBe(false);
   toggle()?.click();
   flush();
-  expect(titles().map((title) => title.className)).toEqual(["sr-only", "sr-only"]);
+  expect(titles().map((title) => title.className)).toEqual(["sr-only"]);
 });
 
 it("collapses even when nothing can be stored", () => {

@@ -2,7 +2,7 @@ import { createMemo, For, Show } from "solid-js";
 import type { StatValues } from "../api";
 import EventLine from "../components/EventLine";
 import StatCard from "../components/StatCard";
-import { formatClock, formatInt, formatUptime } from "../format";
+import { formatClock, formatInt } from "../format";
 import { events, snapshot } from "../store";
 
 const STATS: { label: string; key: keyof StatValues }[] = [
@@ -49,24 +49,6 @@ export default function Dashboard() {
             </For>
           </div>
         </section>
-
-        <div class="mt-4 flex flex-wrap gap-4 rounded-xl border border-white/10 bg-panel px-4 py-3 text-xs text-mist">
-          <span>
-            Uptime <span class="text-fg">{formatUptime(snapshot().parser.uptime_seconds)}</span>
-          </span>
-          <span>
-            Packets/sec{" "}
-            <span class="text-fg">
-              {formatInt(Math.round(snapshot().parser.packets_per_second))}
-            </span>
-          </span>
-          <span>
-            Received <span class="text-fg">{formatInt(snapshot().parser.packets_received)}</span>
-          </span>
-          <span>
-            Dropped <span class="text-fg">{formatInt(snapshot().parser.events_dropped)}</span>
-          </span>
-        </div>
 
         <div class="mt-6 grid gap-6 lg:grid-cols-2">
           <section aria-labelledby="recent-runs-heading">

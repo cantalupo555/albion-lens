@@ -132,21 +132,16 @@ describe("App wiring", () => {
     const dashIdx = html.indexOf('data-view="dashboard"');
     expect(dashIdx).toBeGreaterThan(-1);
     expect(html.slice(dashIdx, dashIdx + 220)).toContain('aria-current="page"');
-    const logIdx = html.indexOf('data-view="eventlog"');
-    expect(html.slice(logIdx, logIdx + 220)).not.toContain('aria-current="page"');
-    expect(html.slice(logIdx, logIdx + 1200)).toContain('aria-keyshortcuts="2"');
-    expect(html.slice(logIdx, logIdx + 1200)).toMatch(
-      /<kbd[^>]*>(?:<!--\$-->)?2(?:<!--\/>-->)?<\/kbd>/,
-    );
+    expect(html).not.toContain('data-view="eventlog"'); // opened from Settings
+    expect(html).not.toContain('data-view="debugfilter"');
     const dashSeg = html.slice(dashIdx, dashIdx + 1200);
     expect(dashSeg).toContain('aria-keyshortcuts="1"');
     expect(dashSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?1(?:<!--\/>-->)?<\/kbd>/);
     const settingsIdx = html.indexOf('data-view="settings"');
     const zoneIdx = html.indexOf('data-view="zone"');
     const dungeonsIdx = html.indexOf('data-view="dungeons"');
-    const debugFilterIdx = html.indexOf('data-view="debugfilter"');
     const sessionsIdx = html.indexOf('data-view="sessions"');
-    const order = [dashIdx, sessionsIdx, dungeonsIdx, zoneIdx, logIdx, debugFilterIdx, settingsIdx];
+    const order = [dashIdx, sessionsIdx, dungeonsIdx, zoneIdx, settingsIdx];
     expect(order).toEqual([...order].sort((a, b) => a - b));
     const sessionsSeg = html.slice(sessionsIdx, sessionsIdx + 1200);
     expect(sessionsSeg).toContain('aria-keyshortcuts="7"');
@@ -164,13 +159,8 @@ describe("App wiring", () => {
     expect(html.slice(dungeonsIdx, dungeonsIdx + 1200)).toMatch(
       /<kbd[^>]*>(?:<!--\$-->)?5(?:<!--\/>-->)?<\/kbd>/,
     );
-    expect(html.slice(debugFilterIdx, debugFilterIdx + 1200)).toContain('aria-keyshortcuts="6"');
-    expect(html.slice(debugFilterIdx, debugFilterIdx + 1200)).toMatch(
-      /<kbd[^>]*>(?:<!--\$-->)?6(?:<!--\/>-->)?<\/kbd>/,
-    );
     expect(settingsSeg).toContain('aria-keyshortcuts="3"');
     expect(settingsSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?3(?:<!--\/>-->)?<\/kbd>/);
-    expect(html).toContain("Event Log");
     expect(html).toContain("Settings");
     expect(html).not.toContain("MockEventLog");
     expect(html).not.toContain("MockSettings");
@@ -234,7 +224,8 @@ describe("App wiring", () => {
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("MockEventLog");
     expect(html).not.toContain("MockDashboard");
-    expect(html.match(/aria-current/g)).toHaveLength(1);
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html.match(/aria-current="true"/g)).toHaveLength(1); // Settings, which opens it
     const eventlogIdx = html.indexOf('data-view="eventlog"');
     expect(html.slice(eventlogIdx, eventlogIdx + 220)).toContain('aria-current="page"');
     const statusIdx = html.indexOf('role="status"');
@@ -376,7 +367,7 @@ describe("App wiring", () => {
     expect(htmlSettings).toContain("Something went wrong:");
     expect(htmlSettings).toContain('role="alert"');
     expect(htmlSettings).toContain("settings boom");
-    expect(htmlSettings).toContain("Event Log");
+    expect(htmlSettings).toContain("Overview");
   });
 
   it("falls back per-view while navigation survives a Zone crash", async () => {
@@ -390,7 +381,7 @@ describe("App wiring", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("zone boom");
     expect(html).toContain("Overview");
-    expect(html).toContain("Debug Filter");
+    expect(html).toContain("Dungeons");
   });
 
   it("falls back per-view while navigation survives Dungeons and DebugFilter crashes", async () => {
@@ -404,7 +395,7 @@ describe("App wiring", () => {
     expect(htmlDungeons).toContain('role="alert"');
     expect(htmlDungeons).toContain("dungeons boom");
     expect(htmlDungeons).toContain("Map history");
-    expect(htmlDungeons).toContain("Debug Filter");
+    expect(htmlDungeons).toContain("Settings");
     h.throwDungeons = false;
     h.throwDebugFilter = true;
     h.store.setActiveView("debugfilter");

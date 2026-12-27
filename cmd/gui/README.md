@@ -1,8 +1,9 @@
 # Albion Lens GUI
 
 Desktop frontend for Albion Lens (Wails v3 + SolidJS). A sidebar opens
-the pages, which the keys 1 to 7 also do, and a bar at the top shows the
-character, server, zone and connection on all of them.
+the pages, and a bar at the top shows the character, server, zone and
+connection on all of them. The event log, the debug filter and the packet
+counters are under Settings, in Diagnostics. The keys 1 to 7 open any page.
 
 The Go service layer lives in `internal/gui` (no Wails imports);
 `cmd/gui` is the Wails host and is built only with the `gui` build

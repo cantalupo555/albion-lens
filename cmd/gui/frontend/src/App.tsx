@@ -1,4 +1,4 @@
-import { Errored, onCleanup, onSettled, Show } from "solid-js";
+import { Errored, flush, onCleanup, onSettled, Show } from "solid-js";
 import { getSnapshot, onEvents, onLog, onSnapshot, setDebug } from "./api";
 import Sidebar, { viewLabel } from "./components/Sidebar";
 import TopBar from "./components/TopBar";
@@ -12,6 +12,7 @@ import {
 } from "./store";
 import Dashboard from "./views/Dashboard";
 import DebugFilter from "./views/DebugFilter";
+import Diagnostics, { diagnosticsLabel } from "./views/Diagnostics";
 import Dungeons from "./views/Dungeons";
 import EventLog from "./views/EventLog";
 import Sessions from "./views/Sessions";
@@ -42,7 +43,10 @@ export default function App() {
     registerViewShortcuts({
       target: window,
       querySelector: (sel) => document.querySelector(sel),
-      setActiveView,
+      setActiveView: (view) => {
+        setActiveView(view);
+        flush(); // the button to focus may be on the page being opened
+      },
     }),
   );
 
@@ -61,7 +65,7 @@ export default function App() {
       <Sidebar />
       <div class="min-w-0 flex-1">
         <p role="status" class="sr-only">
-          {viewLabel(activeView())}
+          {viewLabel(activeView()) ?? diagnosticsLabel(activeView())}
         </p>
         <TopBar />
         <Show when={loadError()}>
@@ -76,11 +80,6 @@ export default function App() {
           <Show when={activeView() === "dashboard"}>
             <Errored fallback={viewFallback}>
               <Dashboard />
-            </Errored>
-          </Show>
-          <Show when={activeView() === "eventlog"}>
-            <Errored fallback={viewFallback}>
-              <EventLog />
             </Errored>
           </Show>
           <Show when={activeView() === "settings"}>
@@ -98,15 +97,24 @@ export default function App() {
               <Dungeons />
             </Errored>
           </Show>
-          <Show when={activeView() === "debugfilter"}>
-            <Errored fallback={viewFallback}>
-              <DebugFilter />
-            </Errored>
-          </Show>
           <Show when={activeView() === "sessions"}>
             <Errored fallback={viewFallback}>
               <Sessions />
             </Errored>
+          </Show>
+          <Show when={diagnosticsLabel(activeView())}>
+            <Diagnostics>
+              <Show when={activeView() === "eventlog"}>
+                <Errored fallback={viewFallback}>
+                  <EventLog />
+                </Errored>
+              </Show>
+              <Show when={activeView() === "debugfilter"}>
+                <Errored fallback={viewFallback}>
+                  <DebugFilter />
+                </Errored>
+              </Show>
+            </Diagnostics>
           </Show>
         </main>
       </div>

@@ -183,10 +183,7 @@ describe("Dashboard rendering", () => {
       expect(seg(`>${label}<`), label).toContain(`Today ${today}<`);
       expect(seg(`>${label}<`), label).toContain(`Total ${total}<`);
     }
-    expect(seg("Uptime")).toContain("1h 01m");
-    expect(seg("Packets/sec")).toContain(">13<");
-    expect(seg("Received")).toContain("12,345");
-    expect(seg("Dropped")).toContain(">9<");
+    expect(html).not.toContain("Packets/sec"); // on the diagnostics page
     for (const type of ["loot", "kill", "death", "respec", "zone", "warning", "debug"] as const) {
       expect(html.indexOf(`text-${type}`), `text-${type} class present`).toBeGreaterThan(-1);
       expect(html.indexOf(`text-${type}`)).toBeLessThan(html.indexOf(`${type}-msg`));
