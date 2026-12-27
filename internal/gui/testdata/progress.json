@@ -1,0 +1,57 @@
+{
+  "characters": [
+    {
+      "name": "Hero",
+      "server": "Europe",
+      "current": true,
+      "started_at": "2026-12-25T10:00:00Z",
+      "start_total": 1000,
+      "total": 1900,
+      "days": [
+        {
+          "date": "2026-12-25",
+          "total": 1300,
+          "gained": 300,
+          "away": 0
+        },
+        {
+          "date": "2026-12-27",
+          "total": 1900,
+          "gained": 200,
+          "away": 400
+        }
+      ],
+      "profiles": [
+        {
+          "date": "2026-12-25",
+          "read_at": "2026-12-25T10:00:00Z",
+          "pvp": 10,
+          "pve": 1200,
+          "gathering": 13,
+          "crafting": 4,
+          "players_killed": 1
+        },
+        {
+          "date": "2026-12-27",
+          "read_at": "2026-12-27T10:00:00Z",
+          "pvp": 12,
+          "pve": 1500,
+          "gathering": 13,
+          "crafting": 14,
+          "players_killed": 2
+        }
+      ]
+    },
+    {
+      "name": "Alt",
+      "server": "Americas",
+      "current": false,
+      "started_at": "0001-01-01T00:00:00Z",
+      "start_total": 0,
+      "total": 0,
+      "days": [],
+      "profiles": []
+    }
+  ],
+  "error": "Asia: cannot read"
+}

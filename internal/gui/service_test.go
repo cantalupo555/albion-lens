@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
@@ -76,18 +77,20 @@ func (f *fakeSource) setSnap(snap Snapshot) {
 }
 
 type fakeSession struct {
-	src       *fakeSource
-	order     *[]string
-	startErr  error
-	startGate chan struct{}
-	exportDir string
-	started   atomic.Bool
-	stopped   atomic.Bool
-	debug     atomic.Bool
-	exportErr error
-	playErr   error
-	folder    string
-	folderErr error
+	characters    []session.Character
+	charactersErr error
+	src           *fakeSource
+	order         *[]string
+	startErr      error
+	startGate     chan struct{}
+	exportDir     string
+	started       atomic.Bool
+	stopped       atomic.Bool
+	debug         atomic.Bool
+	exportErr     error
+	playErr       error
+	folder        string
+	folderErr     error
 }
 
 func (f *fakeSession) Start() error {
@@ -112,6 +115,10 @@ func (f *fakeSession) StartPlaySession() error {
 	}
 	f.src.setSnap(Snapshot{PlaySessions: []PlaySessionDTO{{Server: "Asia", Active: true}}})
 	return nil
+}
+
+func (f *fakeSession) Characters() ([]session.Character, error) {
+	return f.characters, f.charactersErr
 }
 
 func (f *fakeSession) ChooseGameFolder(folder string) error {
@@ -1111,10 +1118,14 @@ func TestServiceLogFallbackBeforeReady(t *testing.T) {
 // factory-result guard in Start.
 type nilSourceSession struct{}
 
-func (nilSourceSession) Start() error                  { return nil }
-func (nilSourceSession) Stop()                         {}
-func (nilSourceSession) Source() Source                { return nil }
-func (nilSourceSession) StartPlaySession() error       { return nil }
+func (nilSourceSession) Start() error            { return nil }
+func (nilSourceSession) Stop()                   {}
+func (nilSourceSession) Source() Source          { return nil }
+func (nilSourceSession) StartPlaySession() error { return nil }
+func (nilSourceSession) Characters() ([]session.Character, error) {
+	return nil, nil
+}
+
 func (nilSourceSession) ChooseGameFolder(string) error { return nil }
 func (nilSourceSession) SetDebug(bool)                 {}
 func (nilSourceSession) ExportDiscoveredEvents(string) (string, error) {
@@ -1584,8 +1595,12 @@ func (s *closingSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *closingSession) Source() Source                { return s.src }
-func (s *closingSession) StartPlaySession() error       { return nil }
+func (s *closingSession) Source() Source          { return s.src }
+func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) Characters() ([]session.Character, error) {
+	return nil, nil
+}
+
 func (s *closingSession) ChooseGameFolder(string) error { return nil }
 func (s *closingSession) SetDebug(bool)                 {}
 func (s *closingSession) ExportDiscoveredEvents(string) (string, error) {
@@ -1646,8 +1661,12 @@ func (s *stopEnqueueSession) Stop() {
 		close(s.src.onlineCh)
 	})
 }
-func (s *stopEnqueueSession) Source() Source                { return s.src }
-func (s *stopEnqueueSession) StartPlaySession() error       { return nil }
+func (s *stopEnqueueSession) Source() Source          { return s.src }
+func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) Characters() ([]session.Character, error) {
+	return nil, nil
+}
+
 func (s *stopEnqueueSession) ChooseGameFolder(string) error { return nil }
 func (s *stopEnqueueSession) SetDebug(bool)                 {}
 func (s *stopEnqueueSession) ExportDiscoveredEvents(string) (string, error) {
