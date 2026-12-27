@@ -196,15 +196,15 @@ func TestFameProfileDuringServerSwitch(t *testing.T) {
 	}
 }
 
-// The session counts what fame events report. A profile adds nothing to it, so
+// The session counts what fame events show. A profile adds nothing to it, so
 // growth that a profile saw first is still counted by the next event, once.
 func TestFameProfileLeavesSessionGainsAlone(t *testing.T) {
 	tests := map[string]struct {
 		total, gained, want int64
 	}{
 		"total only, later":      {total: 3_140_990, want: 1000 + 40_990},
-		"with a gain, later":     {total: 3_140_990, gained: 1000, want: 1000 + 1000},
-		"same total as profile":  {total: 3_139_990, gained: 105, want: 1000 + 105},
+		"with a gain, later":     {total: 3_140_990, gained: 1000, want: 1000 + 40_990},
+		"same total as profile":  {total: 3_139_990, gained: 105, want: 1000 + 39_990},
 		"same total, total only": {total: 3_139_990, want: 1000 + 39_990},
 	}
 	for name, tc := range tests {

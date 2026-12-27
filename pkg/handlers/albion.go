@@ -370,6 +370,8 @@ type AlbionHandler struct {
 
 	// Fame tracking
 	totalFame atomic.Int64
+	// Only used by handleUpdateFame.
+	firstFame firstFame
 
 	// Total fame of each character over time, persisted to disk.
 	fameHistory fameHistory
@@ -1319,94 +1321,80 @@ func (h *AlbionHandler) LoadTotalStats(path string) error {
 	return nil
 }
 
-// handleUpdateFame handles fame/XP gain events
-// Supports multiple event formats as they vary between game versions
+// firstFameWindow is how long events with the first total still belong to it.
+// The gains of one craft arrive together; the repeat the game sends of a
+// refining run came about 250 ms later.
+const firstFameWindow = 100 * time.Millisecond
+
+// firstFame is the first gain after the fame baseline was unset. There is no
+// earlier total to compare with, so it relies on the gains the game reports.
+type firstFame struct {
+	before int64 // total without the gains seen so far, in FixPoint
+	at     time.Time
+}
+
+// handleUpdateFame handles fame events: [1] is the total fame and [2] the gain,
+// both in FixPoint. Some events carry only the total.
+//
+// The gain is how much the total grew since the last event, because the
+// reported one is not reliable: a craft with several qualities sends one event
+// per quality, all with the final total, a refining run may be sent twice, and
+// eating a fish reports a gain that is not part of the total.
 func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	if params == nil {
 		return
 	}
-	// Detect event format based on available parameters
-	// Format 1 (Event #81 simple): [0]=playerID, [1]=totalFame
-	// Format 2 (Event #82 detailed): [0]=playerID, [1]=totalFame, [2]=gained, [3]=zone
-
-	// Get total fame from parameter 1
-	totalFame := getInt64(params, 1)
-
-	// Validation: Total fame should be a large number (> 1 million in FixPoint = 100 fame)
-	// This helps filter out events with similar structure but different purpose
-	if totalFame < 1000000 {
+	total := getInt64(params, 1)
+	// A total under 100 fame is an event with a similar structure but another
+	// purpose.
+	if total < 1000000 {
 		return
 	}
-
-	// Deduplication: Server sends both Event #81 and #82 for the same fame gain
-	// Skip if we already processed an event with this exact totalFame
-	if totalFame == h.totalFame.Load() {
-		return
-	}
-
-	// Check if we have additional parameters (Format 2)
-	hasDetailedFormat := false
-	var fameGained int64
-	var zoneFame int64
-
+	var reported int64
 	if val, ok := params.GetAny(2); ok {
-		hasDetailedFormat = true
-		fameGained = toInt64(val)
-	}
-	if val, ok := params.GetAny(3); ok {
-		zoneFame = toInt64(val)
+		reported = max(0, toInt64(val))
 	}
 
-	// Validation: Total fame should not decrease significantly
-	// This helps filter out events with similar structure but different purpose
-	if prev := h.totalFame.Load(); prev > 0 && totalFame < prev {
+	now := h.nowFunc()
+	prev := h.totalFame.Load()
+	switch {
+	case prev == 0:
+		before := max(0, total-reported)
+		h.totalFame.Store(total)
+		h.firstFame = firstFame{before: before}
+		if reported > 0 {
+			h.firstFame.at = now
+		}
+		h.fameHistory.record(h.GetLocalPlayer(), before/10000, total/10000, now)
+		h.addFameGain(before, total, total, now)
+	case total > prev: // a lower total is not this character's
+		h.totalFame.Store(total)
+		h.firstFame = firstFame{}
+		h.fameHistory.record(h.GetLocalPlayer(), max(0, total-reported)/10000, total/10000, now)
+		h.addFameGain(prev, total, total, now)
+	case total == prev && reported > 0 && !h.firstFame.at.IsZero() && now.Sub(h.firstFame.at) < firstFameWindow:
+		// Another gain of the first total.
+		end := h.firstFame.before
+		h.firstFame.before = max(0, end-reported)
+		h.fameHistory.extendFirst(h.GetLocalPlayer(), end/10000-h.firstFame.before/10000)
+		h.addFameGain(h.firstFame.before, end, total, now)
+	}
+}
+
+// addFameGain counts the fame between two values. Both are cut to whole fame
+// before the subtraction, so fractions of a gain add up instead of being lost.
+func (h *AlbionHandler) addFameGain(from, to, total int64, now time.Time) {
+	gained := to/10000 - from/10000
+	if gained <= 0 {
 		return
 	}
-
-	// Calculate values (divide by 10000 for FixPoint format)
-	// Use Floor (truncate) to match game's display behavior
-	totalFameVal := math.Floor(float64(totalFame) / 10000.0)
-
-	if hasDetailedFormat {
-		// Detailed format: we have the actual gained fame
-		fameGainedVal := math.Floor(float64(fameGained) / 10000.0)
-		_ = zoneFame // Zone fame available but not displayed in simplified view
-
-		// Only notify if fame was actually gained
-		if fameGainedVal > 0 {
-			h.stats.addFame(int64(fameGainedVal), h.nowFunc())
-			h.totalFame.Store(totalFame) // Update tracked total
-			h.fameHistory.record(h.GetLocalPlayer(), (totalFame-fameGained)/10000, int64(totalFameVal), h.nowFunc())
-
-			// Message formatting is now handled by the frontend (TUI)
-			h.notifyEvent("fame", "", &FameEventData{
-				Gained:  int64(fameGainedVal),
-				Total:   int64(totalFameVal),
-				AllTime: h.stats.fameNow(),
-				Daily:   h.stats.dailyValueNow(h.nowFunc(), "fame"),
-			})
-		}
-	} else {
-		// Simple format: we only have total fame
-		// Calculate gained by comparing with previous total
-		if h.totalFame.Load() > 0 {
-			gained := totalFame - h.totalFame.Load()
-			if gained > 0 {
-				gainedVal := math.Floor(float64(gained) / 10000.0)
-				h.stats.addFame(int64(gainedVal), h.nowFunc())
-				// Message formatting is now handled by the frontend (TUI)
-				h.notifyEvent("fame", "", &FameEventData{
-					Gained:  int64(gainedVal),
-					Total:   int64(totalFameVal),
-					AllTime: h.stats.fameNow(),
-					Daily:   h.stats.dailyValueNow(h.nowFunc(), "fame"),
-				})
-			}
-		}
-		h.totalFame.Store(totalFame)
-		// The gain is unknown here, so it counts as part of the total before.
-		h.fameHistory.record(h.GetLocalPlayer(), int64(totalFameVal), int64(totalFameVal), h.nowFunc())
-	}
+	h.stats.addFame(gained, now)
+	h.notifyEvent("fame", "", &FameEventData{
+		Gained:  gained,
+		Total:   total / 10000,
+		AllTime: h.stats.fameNow(),
+		Daily:   h.stats.dailyValueNow(now, "fame"),
+	})
 }
 
 // toInt64 converts an interface{} to int64

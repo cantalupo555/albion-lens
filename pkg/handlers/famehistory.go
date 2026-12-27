@@ -72,6 +72,10 @@ type fameHistory struct {
 	// following is the character whose last total was recorded by this run,
 	// with no other character in between. Empty after a load.
 	following string
+	// lastNew and lastAway tell how the last record booked the fame from before
+	// its gain: as the start of a new character, or as earned while away.
+	lastNew  bool
+	lastAway int64
 }
 
 // record stores a total reported by the game. before is the total without the
@@ -103,6 +107,7 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 			Days:       map[string]FameDay{day: {Total: total, Gained: total - start}},
 		}
 		f.following = name
+		f.lastNew, f.lastAway = true, 0
 		return true
 	}
 	// Total fame never falls, so a lower value is not this character's.
@@ -123,7 +128,33 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 	c.UpdatedAt = now
 	f.characters[name] = c
 	f.following = name
+	f.lastNew, f.lastAway = false, away
 	return true
+}
+
+// extendFirst raises the gain of the last record by n: the game reported more
+// gains with the same total. The total stays, so n leaves the start of a new
+// character or the fame booked as away.
+func (f *fameHistory) extendFirst(name string, n int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, known := f.characters[name]
+	if !known || f.following != name {
+		return
+	}
+	day := c.UpdatedAt.Format("2006-01-02")
+	d := c.Days[day]
+	if f.lastNew {
+		n = min(n, c.StartTotal)
+		c.StartTotal -= n
+	} else {
+		n = min(n, f.lastAway)
+		f.lastAway -= n
+		d.Away -= n
+	}
+	d.Gained += n
+	c.Days[day] = d
+	f.characters[name] = c
 }
 
 // recordProfile stores a profile as the last one of its day. Its total counts

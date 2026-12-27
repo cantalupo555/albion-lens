@@ -164,6 +164,7 @@ func TestFameHistorySeparatesCharacters(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
 	sendFame(h, 5_000_000, 1000)
 	joinAs(h, "Hero") // every map change repeats the character
+	h.nowFunc = func() time.Time { return fameDay1.Add(time.Second) }
 	sendFame(h, 5_000_000, 1000)
 	if got := h.GetTotalFame(); got != 1000 {
 		t.Errorf("fame gained = %d, want 1000: a repeated event counted after a map change", got)

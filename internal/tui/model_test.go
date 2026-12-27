@@ -655,7 +655,7 @@ func TestUpdateKeyReset(t *testing.T) {
 		t.Errorf("session after reset = %q, want zero fame", got)
 	}
 
-	gainFame(h, 3_000_100, 30)
+	gainFame(h, 3_000_030, 30)
 	m = updateModel(m, TickMsg(time.Now()))
 	if got := statsSection(t, m, "This Session"); !strings.Contains(got, "Fame +30 ") {
 		t.Errorf("session = %q, want only the fame gained after the reset", got)
