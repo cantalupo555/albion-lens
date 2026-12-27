@@ -1,7 +1,7 @@
 import { createMemo, For, Show } from "solid-js";
 import type { StatValues } from "../api";
+import EventLine from "../components/EventLine";
 import StatCard from "../components/StatCard";
-import { typeClass } from "../components/typeClass";
 import { formatClock, formatInt, formatUptime } from "../format";
 import { events, snapshot } from "../store";
 
@@ -135,15 +135,7 @@ export default function Dashboard() {
               fallback={<p class="mt-2 text-sm text-mist">Waiting for Albion Online traffic...</p>}
             >
               <ul class="mt-2 space-y-1">
-                <For each={recentEvents()}>
-                  {(ev) => (
-                    <li class="flex items-baseline gap-3 rounded-lg border border-white/5 bg-panel px-3 py-2 text-sm">
-                      <span class="shrink-0 text-mist">{formatClock(ev.timestamp)}</span>
-                      <span class={`text-xs uppercase ${typeClass(ev.type)}`}>{ev.type}</span>
-                      <span class="min-w-0 flex-1 break-words">{ev.message}</span>
-                    </li>
-                  )}
-                </For>
+                <For each={recentEvents()}>{(ev) => <EventLine event={ev} />}</For>
               </ul>
             </Show>
           </section>
