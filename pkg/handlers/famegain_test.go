@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,14 @@ type fameEvent struct {
 	total, gained int64
 }
 
+func feedFame(h *AlbionHandler, e fameEvent) {
+	h.OnEvent(byte(events.EventUpdateFame), photon.MapParams{
+		1:                     e.total,
+		2:                     e.gained,
+		events.ParamEventCode: int16(events.EventUpdateFame),
+	})
+}
+
 // playFame feeds the events and returns the fame counted and the fame shown
 // in the notifications.
 func playFame(h *AlbionHandler, evs []fameEvent) (counted, shown int64) {
@@ -25,11 +34,7 @@ func playFame(h *AlbionHandler, evs []fameEvent) (counted, shown int64) {
 	before := h.GetTotalFame()
 	for _, e := range evs {
 		h.nowFunc = func() time.Time { return fameDay1.Add(e.at) }
-		h.OnEvent(byte(events.EventUpdateFame), photon.MapParams{
-			1:                     e.total,
-			2:                     e.gained,
-			events.ParamEventCode: int16(events.EventUpdateFame),
-		})
+		feedFame(h, e)
 	}
 	return h.GetTotalFame() - before, shown
 }
@@ -101,6 +106,57 @@ func TestFameGainFollowsTheTotal(t *testing.T) {
 	}
 }
 
+func TestFameGainFirstTotal(t *testing.T) {
+	const ms = time.Millisecond
+	for name, tc := range map[string]struct {
+		events []fameEvent
+		want   int64
+		notify int
+	}{
+		"another gain inside the window":  {[]fameEvent{{0, 50010000000, 10000000}, {99 * ms, 50010000000, 5000000}}, 1500, 2},
+		"repeat at the end of the window": {[]fameEvent{{0, 50010000000, 10000000}, {100 * ms, 50010000000, 10000000}}, 1000, 1},
+		"total only, then its gain":       {[]fameEvent{{0, 50010000000, 0}, {0, 50010000000, 10000000}}, 0, 0},
+		"gain above the total":            {[]fameEvent{{0, 50000000, 90000000}}, 5000, 1},
+		"less than one fame":              {[]fameEvent{{0, 50010005000, 4000}, {200 * ms, 50010009000, 4000}}, 0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := fameHandler("Hero", fameDay1)
+			notified := 0
+			h.SetEventCallback(func(kind, _ string, _ interface{}) {
+				if kind == "fame" {
+					notified++
+				}
+			})
+			for _, e := range tc.events {
+				h.nowFunc = func() time.Time { return fameDay1.Add(e.at) }
+				feedFame(h, e)
+			}
+			if got := h.GetTotalFame(); got != tc.want || notified != tc.notify {
+				t.Errorf("counted %d in %d notifications, want %d in %d", got, notified, tc.want, tc.notify)
+			}
+		})
+	}
+}
+
+// Each capture device handles its packets in its own goroutine.
+func TestFameGainFromSeveralDevices(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	const start, gains = 50000000000, 200
+	feedFame(h, fameEvent{total: start})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for i := int64(1); i <= gains; i++ {
+				feedFame(h, fameEvent{total: start + i*10000, gained: 10000})
+			}
+		})
+	}
+	wg.Wait()
+	if got := h.GetTotalFame(); got != gains {
+		t.Errorf("counted %d, want %d", got, gains)
+	}
+}
+
 func TestFameHistoryTakesAllGainsOfTheFirstTotal(t *testing.T) {
 	const start, total = 3_236_659, 3_237_139
 	h := fameHandler("Hero", fameDay1)
@@ -141,4 +197,38 @@ func TestFameGainSecondTotalAtOnce(t *testing.T) {
 	if counted != 2000 {
 		t.Errorf("counted %d, want 2000", counted)
 	}
+}
+
+// The history must follow the session when the first gains have fractions,
+// when little was earned while away, and when a profile comes in between.
+func TestFameHistoryMatchesTheFirstGains(t *testing.T) {
+	fractions := []fameEvent{
+		{0, 32358881518, 3000000},
+		{0, 32358881518, 1095000},
+	}
+	h := fameHandler("Hero", fameDay1)
+	counted, _ := playFame(h, fractions)
+	if counted != 410 {
+		t.Errorf("counted %d, want 410", counted)
+	}
+	checkFame(t, h, "Hero", 3_235_478, 3_235_888, map[string]FameDay{
+		"2026-12-27": {Total: 3_235_888, Gained: 410},
+	})
+
+	const start, total = 3_236_659, 3_237_043 // the first batch of bows
+	h = fameHandler("Hero", fameDay1)
+	sendFame(h, start+100, 0)
+	h = restart(t, h, "Hero", fameDay1)
+	playFame(h, bows[:3])
+	checkFame(t, h, "Hero", start+100, total, map[string]FameDay{
+		"2026-12-27": {Total: total, Gained: 284},
+	})
+
+	h = fameHandler("Hero", fameDay1)
+	playFame(h, bows[:1])
+	h.fameHistory.recordProfile("Hero", FameProfile{ReadAt: fameDay1, TotalFame: total})
+	playFame(h, bows[1:3])
+	checkFame(t, h, "Hero", start, total, map[string]FameDay{
+		"2026-12-27": {Total: total, Gained: 384},
+	})
 }

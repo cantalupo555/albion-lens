@@ -119,6 +119,10 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 	if f.following != name {
 		away = min(max(0, before-c.Total), total-c.Total)
 	}
+	if total > c.Total || f.following != name {
+		// A profile with the same total leaves the last record as it was.
+		f.lastNew, f.lastAway = false, away
+	}
 	d := c.Days[day]
 	d.Away += away
 	d.Gained += total - c.Total - away
@@ -128,7 +132,6 @@ func (f *fameHistory) recordLocked(name string, before, total int64, now time.Ti
 	c.UpdatedAt = now
 	f.characters[name] = c
 	f.following = name
-	f.lastNew, f.lastAway = false, away
 	return true
 }
 

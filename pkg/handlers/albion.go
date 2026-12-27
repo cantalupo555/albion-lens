@@ -370,8 +370,10 @@ type AlbionHandler struct {
 
 	// Fame tracking
 	totalFame atomic.Int64
-	// Only used by handleUpdateFame.
 	firstFame firstFame
+	// Each capture device has its own goroutine, so fameMu keeps totalFame and
+	// firstFame together while an event is compared with them.
+	fameMu sync.Mutex
 
 	// Total fame of each character over time, persisted to disk.
 	fameHistory fameHistory
@@ -503,7 +505,7 @@ func (h *AlbionHandler) SetLocalPlayer(name string) {
 	h.localPlayer = name
 	h.localPlayerMu.Unlock()
 	if changed {
-		h.totalFame.Store(0)
+		h.resetFameBaseline()
 	}
 }
 
@@ -1171,7 +1173,14 @@ func (h *AlbionHandler) ResetPersistedState() {
 
 	// Reset the fame-dedup baseline so the new region's events are not
 	// rejected by the "totalFame must not decrease" guard.
+	h.resetFameBaseline()
+}
+
+func (h *AlbionHandler) resetFameBaseline() {
+	h.fameMu.Lock()
 	h.totalFame.Store(0)
+	h.firstFame = firstFame{}
+	h.fameMu.Unlock()
 }
 
 // GetTotalFame returns the cumulative fame gained across all launches.
@@ -1356,29 +1365,41 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	}
 
 	now := h.nowFunc()
+	from, to := h.followFame(total, reported, now)
+	h.addFameGain(from, to, total, now)
+}
+
+// followFame moves the baseline to total and records it in the history. It
+// returns the fame values between which the character gained, equal when the
+// event brings nothing new.
+func (h *AlbionHandler) followFame(total, reported int64, now time.Time) (from, to int64) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
 	prev := h.totalFame.Load()
+	before := max(0, total-reported)
 	switch {
 	case prev == 0:
-		before := max(0, total-reported)
 		h.totalFame.Store(total)
 		h.firstFame = firstFame{before: before}
 		if reported > 0 {
 			h.firstFame.at = now
 		}
 		h.fameHistory.record(h.GetLocalPlayer(), before/10000, total/10000, now)
-		h.addFameGain(before, total, total, now)
+		return before, total
 	case total > prev: // a lower total is not this character's
 		h.totalFame.Store(total)
 		h.firstFame = firstFame{}
-		h.fameHistory.record(h.GetLocalPlayer(), max(0, total-reported)/10000, total/10000, now)
-		h.addFameGain(prev, total, total, now)
-	case total == prev && reported > 0 && !h.firstFame.at.IsZero() && now.Sub(h.firstFame.at) < firstFameWindow:
+		h.fameHistory.record(h.GetLocalPlayer(), before/10000, total/10000, now)
+		return prev, total
+	case total == prev && !h.firstFame.at.IsZero() && now.Sub(h.firstFame.at) < firstFameWindow:
 		// Another gain of the first total.
-		end := h.firstFame.before
-		h.firstFame.before = max(0, end-reported)
-		h.fameHistory.extendFirst(h.GetLocalPlayer(), end/10000-h.firstFame.before/10000)
-		h.addFameGain(h.firstFame.before, end, total, now)
+		to = h.firstFame.before
+		from = max(0, to-reported)
+		h.firstFame.before = from
+		h.fameHistory.extendFirst(h.GetLocalPlayer(), to/10000-from/10000)
+		return from, to
 	}
+	return total, total
 }
 
 // addFameGain counts the fame between two values. Both are cut to whole fame
