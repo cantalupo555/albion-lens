@@ -820,6 +820,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			h.debugNotify("local player detected from OpJoin", name)
 			h.SetLocalPlayer(name)
 			h.handleJoinReSpec(name, parameters)
+			h.handleJoinPoints(name, parameters)
 		} else {
 			h.debugNotify("OpJoin response had no player name", nil)
 		}
@@ -915,6 +916,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventUpdateReSpecPoints:
 		h.handleUpdateReSpecPoints(parameters)
+
+	case events.EventMightAndFavorReceivedEvent:
+		h.handleMightAndFavor(parameters)
 		handled = true
 
 	case events.EventNewShrine:
