@@ -315,13 +315,17 @@ func TestFameHistoryLoadEndsFollowing(t *testing.T) {
 	})
 }
 
-func TestFameHistorySnapshotIsACopy(t *testing.T) {
+func TestFameHistoryIsACopy(t *testing.T) {
 	h := fameHandler("Hero", fameDay1)
-	sendFame(h, 5_000_000, 0)
-	h.fameHistory.snapshot()["Hero"].Days["2026-12-27"] = FameDay{Total: 1}
-	checkFame(t, h, "Hero", 5_000_000, 5_000_000, map[string]FameDay{
-		"2026-12-27": {Total: 5_000_000},
-	})
+	openProfile(h, profileParams("Hero"))
+	want := h.FameHistory()
+	got := h.FameHistory()
+	got["Hero"].Days["2026-12-27"] = FameDay{Total: 1}
+	got["Hero"].Profiles["2026-12-27"] = FameProfile{}
+	delete(got, "Hero")
+	if now := h.FameHistory(); len(now) != 1 || !reflect.DeepEqual(now, want) {
+		t.Errorf("history = %+v, want %+v", now, want)
+	}
 }
 
 // Saving runs beside the capture. The race detector fails this test when they
@@ -337,6 +341,9 @@ func TestFameHistorySaveDuringCapture(t *testing.T) {
 		}
 	}()
 	for range 20 {
+		for _, c := range h.FameHistory() {
+			_ = len(c.Days)
+		}
 		if err := h.SaveFameHistory(path); err != nil {
 			t.Error(err)
 		}

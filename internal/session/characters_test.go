@@ -171,3 +171,54 @@ func TestManagerCharacters(t *testing.T) {
 		t.Errorf("characters = %q, want the stored one", got)
 	}
 }
+
+func TestCharactersWithoutADataDirectory(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	paths := newPersistPaths("", nil)
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_DATA_HOME", file) // no directory can be created in it
+	_, err := paths.characters(handlers.NewAlbionHandler())
+	for _, server := range []string{"Europe", "Americas", "Asia"} {
+		if err == nil || !strings.Contains(err.Error(), server) {
+			t.Errorf("error = %v, want one that names %s", err, server)
+		}
+	}
+}
+
+// A switch in the middle would show the characters of one server in another.
+func TestCharactersDuringServerSwitch(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	writeFameHistory(t, root, "UserData-EUROPE", `{"characters": {"Euro": {"total": 1}}}`)
+	writeFameHistory(t, root, "UserData-ASIA", `{"characters": {"Asian": {"total": 1}}}`)
+	h := handlers.NewAlbionHandler()
+	paths := newPersistPaths("UserData-EUROPE", nil)
+	if err := paths.Load(h); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 40 {
+			if err := paths.SwitchRegion([]string{"UserData-ASIA", "UserData-EUROPE"}[i%2], h); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	want := []string{"Asian Asia", "Euro Europe"}
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		all, err := paths.characters(h)
+		if got := describe(all); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("characters = %q, %v; want %q", got, err, want)
+		}
+	}
+}

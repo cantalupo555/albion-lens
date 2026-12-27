@@ -3,7 +3,9 @@ package gui
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,4 +86,28 @@ func TestGetProgressDuringStart(t *testing.T) {
 	}
 	<-done
 	svc.Stop()
+}
+
+func TestProgressIsOldestFirst(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{
+		Days: map[string]handlers.FameDay{}, Profiles: map[string]handlers.FameProfile{},
+	}}
+	var want []string
+	for day := 10; day < 30; day++ { // enough for a random order to show
+		date := fmt.Sprintf("2026-12-%d", day)
+		want = append(want, date)
+		c.Days[date] = handlers.FameDay{}
+		c.Profiles[date] = handlers.FameProfile{}
+	}
+	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
+	var days, profiles []string
+	for _, d := range got.Days {
+		days = append(days, d.Date)
+	}
+	for _, p := range got.Profiles {
+		profiles = append(profiles, p.Date)
+	}
+	if !slices.Equal(days, want) || !slices.Equal(profiles, want) {
+		t.Errorf("days = %v, profiles = %v; want both %v", days, profiles, want)
+	}
 }
