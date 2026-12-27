@@ -309,6 +309,7 @@ describe("Dungeons view", () => {
     expect(html.slice(0, runsHeadingIdx)).toContain("No active dungeon run.");
     expect(html.slice(0, runsHeadingIdx)).not.toContain("No dungeon runs yet.");
     expect(html.slice(runsHeadingIdx)).toContain("No dungeon runs yet.");
+    expect(html.slice(runsHeadingIdx)).toContain("Enter a dungeon while Albion Lens is open");
     expect(html.slice(runsHeadingIdx)).not.toContain("No active dungeon run.");
   });
 

@@ -61,6 +61,7 @@ describe("Sessions view", () => {
   it("shows an empty state with the manual start", () => {
     const html = render();
     expect(html).toContain("No sessions yet.");
+    expect(html).toContain("One starts by itself when you play");
     expect(html).toContain("Start new session");
   });
 

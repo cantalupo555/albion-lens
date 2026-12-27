@@ -96,6 +96,9 @@ describe("EventLog view", () => {
     const html = renderToString(() => createComponent(EventLog, {}));
     expect(html).toContain("No events yet.");
     expect(html).toContain("No messages yet.");
+    expect(html).toContain("Play Albion Online with Albion Lens open");
+    expect(html).toContain("Notices and problems of Albion Lens itself");
+    expect(html.match(/border-dashed/g)).toHaveLength(2);
     expect(html).toMatch(/<h3[^>]*id="eventlog-logs-heading"[^>]*>\s*App messages\s*<\/h3>/);
   });
 });

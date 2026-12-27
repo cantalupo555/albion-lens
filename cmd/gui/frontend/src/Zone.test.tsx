@@ -52,6 +52,7 @@ describe("Zone view", () => {
     expect(html).toContain("Elms");
     expect(html).toContain("—");
     expect(html).toContain("No maps visited yet.");
+    expect(html).toContain("Change maps in the game while Albion Lens is open");
     expect(html).toContain("Clear history");
   });
 
