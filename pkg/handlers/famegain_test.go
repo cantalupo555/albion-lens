@@ -326,10 +326,19 @@ func TestFameHistoryExtendFirst(t *testing.T) {
 		c.Days[next.Format("2006-01-02")] != (FameDay{Total: 1200, Gained: 110, Away: 90}) {
 		t.Errorf("on the next day: %+v", c)
 	}
+
+	// A profile read after midnight leaves the gain on the day it was booked.
+	after := next.AddDate(0, 0, 1)
+	f.recordProfile("Hero", FameProfile{ReadAt: after, TotalFame: 1200})
+	f.extendFirst("Hero", 10)
+	if c := f.snapshot()["Hero"]; c.Days[after.Format("2006-01-02")] != (FameDay{Total: 1200}) ||
+		c.Days[next.Format("2006-01-02")] != (FameDay{Total: 1200, Gained: 120, Away: 80}) {
+		t.Errorf("after midnight: %+v", c)
+	}
 }
 
 // While an event is being compared with the last total, neither the character
-// nor the server may change.
+// nor the server may change, and no profile may be recorded.
 func TestFameBaselineChangesWithItsOwner(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change  func(*AlbionHandler)
@@ -343,16 +352,26 @@ func TestFameBaselineChangesWithItsOwner(t *testing.T) {
 			(*AlbionHandler).ResetPersistedState,
 			func(h *AlbionHandler) bool { return len(h.FameHistory()) == 0 || h.GetTotalFame() == 0 },
 		},
+		"profile": {
+			func(h *AlbionHandler) {
+				p := profileParams("Hero")
+				p[7] = int64(5_000_000 * 10000)
+				openProfile(h, p)
+			},
+			func(h *AlbionHandler) bool { return len(h.FameHistory()["Hero"].Profiles) != 0 },
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := fameHandler("Hero", fameDay1)
 			sendFame(h, 5_000_000, 1000)
-			done := make(chan struct{})
+			started, done := make(chan struct{}), make(chan struct{})
 			h.fameMu.Lock()
 			go func() {
+				close(started)
 				tc.change(h)
 				close(done)
 			}()
+			<-started
 			time.Sleep(20 * time.Millisecond)
 			early := tc.changed(h)
 			h.fameMu.Unlock()
@@ -360,8 +379,11 @@ func TestFameBaselineChangesWithItsOwner(t *testing.T) {
 			if early {
 				t.Error("changed in the middle of a fame event")
 			}
-			if !tc.changed(h) || h.totalFame.Load() != 0 {
-				t.Error("the change did not reset the last total")
+			if !tc.changed(h) {
+				t.Error("not changed afterwards")
+			}
+			if reset := h.totalFame.Load() == 0; reset != (name != "profile") {
+				t.Errorf("last total reset = %v", reset)
 			}
 		})
 	}

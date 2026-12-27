@@ -1183,8 +1183,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 
 // resetFameBaselineLocked forgets the last total. Caller must hold h.fameMu.
 func (h *AlbionHandler) resetFameBaselineLocked() {
-	h.totalFame.Store(0)
-	h.firstFame = firstFame{}
+	h.totalFame.Store(0) // the next event starts a new firstFame
 }
 
 // GetTotalFame returns the cumulative fame gained across all launches.
