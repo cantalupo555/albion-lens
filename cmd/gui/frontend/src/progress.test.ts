@@ -161,6 +161,18 @@ describe("series", () => {
       ["29", 2, 45331.7895],
       ["30", 0, 45331.7895],
     ]);
+    // Some of it was spent, then all of it.
+    const spent = [
+      { date: "2026-12-28", total: 300, gained: 0 },
+      { date: "2026-12-29", total: 0, gained: 0 },
+      { ...later, date: "2026-12-30" },
+    ];
+    const poor = { ...hero, points: { favor: favor && { ...favor, days: spent } } };
+    expect(values(poor, "favor", "2026-12-30").slice(-3)).toEqual([
+      ["28", 0, 300],
+      ["29", 0, 0],
+      ["30", 2, 0],
+    ]);
     for (const metric of ["might", "favor"] as const) {
       expect(values(alt, metric, "2026-12-28")).toEqual([["28", null, null]]);
       expect(gainToday(alt, metric, "2026-12-28")).toBe(0);

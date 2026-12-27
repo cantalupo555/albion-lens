@@ -176,3 +176,17 @@ func TestProgressTypesFromAnOlderHistory(t *testing.T) {
 		t.Errorf("types = %+v, untyped %d; want 870 PvE and 100", got.Types, got.Untyped)
 	}
 }
+
+// All the Favor may be spent, which is not the same as an unknown total.
+func TestProgressTellsZeroPointsFromUnknown(t *testing.T) {
+	c := session.Character{CharacterFame: handlers.CharacterFame{Points: map[handlers.PointKind]handlers.PointsHistory{
+		handlers.PointsFavor: {Total: new(int64), Days: map[string]handlers.PointsDay{"2026-12-26": {}, "2026-12-27": {Total: new(int64)}}},
+	}}}
+	favor := toProgressDTO([]session.Character{c}, nil).Characters[0].Points[handlers.PointsFavor]
+	if favor.Total == nil || *favor.Total != 0 {
+		t.Errorf("total = %v, want 0", favor.Total)
+	}
+	if days := favor.Days; days[0].Total != nil || days[1].Total == nil || *days[1].Total != 0 {
+		t.Errorf("days = %+v, want an unknown total and then 0", days)
+	}
+}

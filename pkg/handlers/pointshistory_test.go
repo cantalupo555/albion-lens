@@ -224,8 +224,10 @@ func TestPointsInAnyIntegerWidth(t *testing.T) {
 		if got := points[PointsFavor].Total; got == nil || *got != 200 {
 			t.Errorf("Favor from %T = %v, want 200", total, got)
 		}
-		if got := points[PointsMight].Days["2026-12-27"].Gained; got != 200 {
-			t.Errorf("Might gained from %T = %d, want 200", total, got)
+		for _, kind := range []PointKind{PointsMight, PointsFavor} {
+			if got := points[kind].Days["2026-12-27"].Gained; got != 200 {
+				t.Errorf("%s gained from %T = %d, want 200", kind, total, got)
+			}
 		}
 	}
 }
