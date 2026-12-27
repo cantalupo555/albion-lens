@@ -26,6 +26,23 @@ type CharacterDTO struct {
 	Untyped int64 `json:"untyped"`
 	// TypesSince is when the app began to type gains; null before that.
 	TypesSince *time.Time `json:"types_since"`
+	// ReSpec is null until the game reported it.
+	ReSpec *ReSpecDTO `json:"respec"`
+}
+
+// ReSpecDTO is what a character has in ReSpec and how it changed.
+type ReSpecDTO struct {
+	Since time.Time      `json:"since"`
+	Total int64          `json:"total"`
+	Days  []ReSpecDayDTO `json:"days"` // oldest first
+}
+
+// ReSpecDayDTO is one day. Total can fall, since ReSpec is there to be spent.
+type ReSpecDayDTO struct {
+	Date   string `json:"date"`
+	Total  int64  `json:"total"`
+	Gained int64  `json:"gained"`
+	Silver int64  `json:"silver"`
 }
 
 // FameTypesDTO is the total fame of each type the game's profile shows.
@@ -105,6 +122,13 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 		}
 		if !c.TypesSince.IsZero() {
 			dto.TypesSince = &c.TypesSince
+		}
+		if r := c.ReSpec; r != nil {
+			dto.ReSpec = &ReSpecDTO{Since: r.Since, Total: r.Total, Days: make([]ReSpecDayDTO, 0, len(r.Days))}
+			for _, date := range slices.Sorted(maps.Keys(r.Days)) {
+				d := r.Days[date]
+				dto.ReSpec.Days = append(dto.ReSpec.Days, ReSpecDayDTO{Date: date, Total: d.Total, Gained: d.Gained, Silver: d.Silver})
+			}
 		}
 		for _, date := range slices.Sorted(maps.Keys(c.Days)) {
 			d := c.Days[date]

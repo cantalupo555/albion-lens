@@ -113,6 +113,30 @@ describe("series", () => {
     ]);
   });
 
+  it("shows the ReSpec left and the silver paid so far", () => {
+    expect(values(hero, "respec", "2026-12-28")).toEqual([
+      ["25", 100, 900],
+      ["26", 0, 900],
+      ["27", 50, 700], // some was spent
+      ["28", 0, 700],
+    ]);
+    expect(values(hero, "respec_silver", "2026-12-28")).toEqual([
+      ["25", 10, 10],
+      ["26", 0, 10],
+      ["27", 20, 30],
+      ["28", 0, 30],
+    ]);
+    const later = {
+      ...hero,
+      respec: { since: "", total: 5, days: hero.respec?.days.slice(1) ?? [] },
+    };
+    expect(series(later, "respec", 3, "2026-12-27").map((p) => p.gain)).toEqual([null, null, 50]);
+    for (const metric of ["respec", "respec_silver"] as const) {
+      expect(values(alt, metric, "2026-12-28")).toEqual([["28", null, null]]);
+      expect(gainToday(alt, metric, "2026-12-28")).toBe(0);
+    }
+  });
+
   it("counts fishing from the day it was first followed", () => {
     const c = { ...hero, days: [...hero.days, day("2026-12-29", { fishing: 5 })] };
     expect(values(c, "fishing", "2026-12-30")).toEqual([
@@ -285,7 +309,7 @@ it("uses the local calendar day", () => {
 });
 
 it("keeps only the choices it knows", () => {
-  const all = ["total", "pvp", "pve", "gathering", "crafting", "fishing"];
+  const all = ["total", "pvp", "pve", "gathering", "crafting", "fishing", "respec"];
   for (const saved of [null, undefined, 5, "x", {}, { days: 8, mode: "x", shown: "total" }]) {
     expect(parseChoice(saved)).toEqual({ days: 30, mode: "gain", shown: all });
   }

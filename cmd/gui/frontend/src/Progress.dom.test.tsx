@@ -46,6 +46,7 @@ function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
     types: { pvp: 10, pve: 2700, gathering: 30, crafting: 40 },
     untyped: 0,
     types_since: null,
+    respec: null,
     ...more,
   };
 }
@@ -225,6 +226,7 @@ it("draws the chosen numbers and remembers the choice", async () => {
     "Gathering",
     "Crafting",
     "Fishing",
+    "ReSpec",
   ]);
   expect(charts()).toEqual([
     "Total fame: +1,900 in 30 days",
@@ -240,6 +242,7 @@ it("draws the chosen numbers and remembers the choice", async () => {
     "Gathering",
     "Crafting",
     "Fishing",
+    "ReSpec",
     "All",
     "Total",
     "Players killed",
@@ -393,6 +396,39 @@ it("lists the values by day, newest first", async () => {
   ]);
 });
 
+it("shows the ReSpec the character has and what it cost", async () => {
+  const days = [
+    { date: "2026-12-25", total: 900, gained: 100, silver: 70 },
+    { date: "2026-12-27", total: 700, gained: 50, silver: 20 },
+  ];
+  await open({ characters: [hero({ respec: { since: "", total: 700, days } })] });
+  expect(text()).toContain("ReSpec700+50 today20 silver spent on it today");
+  expect(charts()).toContain("ReSpec: +150 in 30 days");
+  click("Silver spent on ReSpec");
+  expect(charts()).toContain("Silver spent on ReSpec: +90 in 30 days");
+  const rows = [...document.querySelectorAll("table")]
+    .slice(-2)
+    .map((table) =>
+      [...table.querySelectorAll("tbody tr")].map((r) =>
+        [...r.children].map((cell) => cell.textContent),
+      ),
+    );
+  expect(rows).toEqual([
+    [
+      ["Dec 27", "+50", "700"],
+      ["Dec 26", "+0", "900"],
+      ["Dec 25", "+100", "900"],
+    ],
+    [
+      ["Dec 27", "+20", "90"],
+      ["Dec 26", "+0", "70"],
+      ["Dec 25", "+70", "70"],
+    ],
+  ]);
+  await open({ characters: [hero()] });
+  expect(text()).toContain("ReSpec–Change maps in the game to see it.");
+});
+
 it("explains what is missing", async () => {
   await open({ characters: [] });
   expect(text()).toContain("No progress yet.");
@@ -402,7 +438,7 @@ it("explains what is missing", async () => {
   await open({ characters: [hero({ days, profiles: [profile("2026-12-27", 5)] })] });
   expect(text()).not.toContain("No fame by type yet.");
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
-  expect(text().match(/Not enough days yet\./g)).toHaveLength(5);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(6);
 });
 
 it("asks for a map change until the character is known", async () => {
@@ -424,7 +460,7 @@ it("needs two days to draw a total", async () => {
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
   click("Total");
   expect(charts()).toEqual([]);
-  expect(text().match(/Not enough days yet\./g)).toHaveLength(6);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(7);
 });
 
 it("shows another character on request", async () => {

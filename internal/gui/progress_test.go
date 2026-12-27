@@ -26,7 +26,11 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 			CharacterFame: handlers.CharacterFame{
 				StartedAt: at, StartTotal: 1000, UpdatedAt: at, Total: 1900,
 				TypesSince: at.AddDate(0, 0, 2),
-				Types:      &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
+				ReSpec: &handlers.ReSpecHistory{Since: at, Total: 700, Days: map[string]handlers.ReSpecDay{
+					"2026-12-27": {Total: 700, Gained: 50, Silver: 20},
+					"2026-12-25": {Total: 900, Gained: 100, Silver: 10},
+				}},
+				Types: &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
 				Days: map[string]handlers.FameDay{
 					"2026-12-27": {
 						Total: 1900, Gained: 200, Away: 400, PvE: 60, Gathering: 10, Crafting: 5, Fishing: 30, FishEaten: 15,
@@ -96,6 +100,7 @@ func TestGetProgressDuringStart(t *testing.T) {
 func TestProgressIsOldestFirst(t *testing.T) {
 	c := session.Character{CharacterFame: handlers.CharacterFame{
 		Days: map[string]handlers.FameDay{}, Profiles: map[string]handlers.FameProfile{},
+		ReSpec: &handlers.ReSpecHistory{Days: map[string]handlers.ReSpecDay{}},
 	}}
 	var want []string
 	for day := 10; day < 30; day++ { // enough for a random order to show
@@ -103,17 +108,21 @@ func TestProgressIsOldestFirst(t *testing.T) {
 		want = append(want, date)
 		c.Days[date] = handlers.FameDay{}
 		c.Profiles[date] = handlers.FameProfile{}
+		c.ReSpec.Days[date] = handlers.ReSpecDay{}
 	}
 	got := toProgressDTO([]session.Character{c}, nil).Characters[0]
-	var days, profiles []string
+	var days, profiles, reSpec []string
 	for _, d := range got.Days {
 		days = append(days, d.Date)
 	}
 	for _, p := range got.Profiles {
 		profiles = append(profiles, p.Date)
 	}
-	if !slices.Equal(days, want) || !slices.Equal(profiles, want) {
-		t.Errorf("days = %v, profiles = %v; want both %v", days, profiles, want)
+	for _, d := range got.ReSpec.Days {
+		reSpec = append(reSpec, d.Date)
+	}
+	if !slices.Equal(days, want) || !slices.Equal(profiles, want) || !slices.Equal(reSpec, want) {
+		t.Errorf("days = %v, profiles = %v, ReSpec = %v; want all %v", days, profiles, reSpec, want)
 	}
 }
 

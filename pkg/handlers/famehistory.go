@@ -59,6 +59,8 @@ type CharacterFame struct {
 	TypesSince time.Time `json:"types_since,omitzero"`
 	// TypedAt is saved because the profile may still be late after a restart.
 	TypedAt TypedAt `json:"typed_at,omitzero"`
+	// ReSpec is nil until the game reports it.
+	ReSpec *ReSpecHistory `json:"respec,omitempty"`
 }
 
 // TypedAt is when each type last gained.
@@ -355,6 +357,7 @@ func (f *fameHistory) snapshot() map[string]CharacterFame {
 	out := make(map[string]CharacterFame, len(f.characters))
 	for name, c := range f.characters {
 		c.Types = c.Types.clone()
+		c.ReSpec = c.ReSpec.clone()
 		c.Days = maps.Clone(c.Days)
 		for day, d := range c.Days {
 			d.Types = d.Types.clone()

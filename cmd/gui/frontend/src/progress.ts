@@ -2,7 +2,8 @@ import type { CharacterDTO, FameDayDTO, FameProfileDTO, FameTypesDTO } from "./a
 
 export type FameType = keyof FameTypesDTO;
 
-export type MetricId = "total" | FameType | "fishing" | "players_killed";
+export type MetricId =
+  "total" | FameType | "fishing" | "respec" | "respec_silver" | "players_killed";
 
 export const METRICS: { id: MetricId; label: string }[] = [
   { id: "total", label: "Total fame" },
@@ -11,6 +12,8 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "gathering", label: "Gathering" },
   { id: "crafting", label: "Crafting" },
   { id: "fishing", label: "Fishing" },
+  { id: "respec", label: "ReSpec" },
+  { id: "respec_silver", label: "Silver spent on ReSpec" },
   { id: "players_killed", label: "Players killed" },
 ];
 
@@ -31,7 +34,7 @@ export interface Choice {
 /** Turns what was saved into a choice this version can show. */
 export function parseChoice(saved: unknown): Choice {
   const s = (saved ?? {}) as Partial<Record<keyof Choice, unknown>>;
-  const shown = Array.isArray(s.shown) ? s.shown : ["total", ...FAME_TYPES, "fishing"];
+  const shown = Array.isArray(s.shown) ? s.shown : ["total", ...FAME_TYPES, "fishing", "respec"];
   return {
     days: PERIODS.find((days) => days === s.days) ?? 30,
     mode: s.mode === "total" ? "total" : "gain",
@@ -124,6 +127,19 @@ function fishingByDay(character: CharacterDTO): Map<string, Known> {
   return known;
 }
 
+/** The total of ReSpec is what the character has, and that of silver is all it paid. */
+function reSpecByDay(character: CharacterDTO, metric: "respec" | "respec_silver") {
+  let paid = 0;
+  return new Map<string, Known>(
+    character.respec?.days.map((d) => {
+      paid += d.silver;
+      const known =
+        metric === "respec" ? { gain: d.gained, total: d.total } : { gain: d.silver, total: paid };
+      return [d.date, { ...known, away: 0 }];
+    }),
+  );
+}
+
 /** The local day Albion Lens began to tell the types. */
 export function sinceDay(character: CharacterDTO): string | undefined {
   return character.types_since ? localDate(new Date(character.types_since)) : undefined;
@@ -137,6 +153,9 @@ function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
       return killsByDay(character);
     case "fishing":
       return fishingByDay(character);
+    case "respec":
+    case "respec_silver":
+      return reSpecByDay(character, metric);
     default:
       return typeByDay(character, metric);
   }
@@ -150,6 +169,9 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
     case "players_killed":
     case "pvp":
       return undefined; // only a profile tells
+    case "respec":
+    case "respec_silver":
+      return character.respec?.days[0]?.date;
     default:
       return sinceDay(character);
   }
