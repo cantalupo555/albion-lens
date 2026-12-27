@@ -20,6 +20,9 @@ $desktop = "$env:PUBLIC\Desktop\Albion Lens.lnk"
 $system = [Environment]::SystemDirectory
 $environment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 
+# The name of the GUI up to 0.9.0.
+$oldGui = 'albion-lens-gui.exe'
+
 $log = Join-Path $env:TEMP 'albion-lens-setup.log'
 function Assert($condition, $message) { if (-not $condition) { throw "FAIL: $message" } }
 function Get-RawPath {
@@ -41,18 +44,19 @@ function Invoke-Program($file, $options) {
   [pscustomobject]@{ Output = $output.Trim(); Status = $LASTEXITCODE }
 }
 function Assert-Installed($step, $expectedTui, $expectedGui, [switch]$WithoutOptions) {
-  foreach ($pair in @(@($expectedTui, 'albion-lens.exe'), @($expectedGui, 'albion-lens-gui.exe'))) {
+  foreach ($pair in @(@($expectedTui, 'albion-lens.exe'), @($expectedGui, 'Albion Lens.exe'))) {
     $installed = Join-Path $app $pair[1]
     Assert (Test-Path $installed) "${step}: $installed is missing"
     Assert ((Get-FileHash $installed).Hash -eq (Get-FileHash $pair[0]).Hash) "${step}: $installed is not $($pair[0])"
   }
+  Assert (-not (Test-Path "$app\$oldGui")) "${step}: $oldGui is still there"
   $shell = New-Object -ComObject WScript.Shell
-  $links = @(@("$menu\Albion Lens.lnk", 'albion-lens-gui.exe'), @("$menu\Albion Lens (terminal).lnk", 'albion-lens.exe'))
+  $links = @(@("$menu\Albion Lens.lnk", 'Albion Lens.exe'), @("$menu\Albion Lens (terminal).lnk", 'albion-lens.exe'))
   $path = $original
   if ($WithoutOptions) {
     Assert (-not (Test-Path $desktop)) "${step}: the desktop shortcut is still there"
   } else {
-    $links += , @($desktop, 'albion-lens-gui.exe')
+    $links += , @($desktop, 'Albion Lens.exe')
     $path = "$original;$app"
   }
   Assert ((Get-RawPath) -eq $path) "${step}: PATH is $(Get-RawPath)"
@@ -85,6 +89,14 @@ Invoke-Silently $Setup @()
 Assert-Installed 'install' $Tui $Gui
 'ok (install)'
 
+# Makes the installation look like 0.9.0, which the next one must clean up.
+Move-Item "$app\Albion Lens.exe" "$app\$oldGui"
+foreach ($file in "$menu\Albion Lens.lnk", $desktop) {
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut($file)
+  $link.TargetPath = "$app\$oldGui"
+  $link.Save()
+}
+
 Invoke-Silently $NewerSetup @()
 Assert-Installed 'upgrade' $NewerTui $NewerGui
 Assert ((Get-Entry)[0].DisplayVersion -eq $NewerVersion) "upgrade: version is $((Get-Entry)[0].DisplayVersion)"
@@ -104,7 +116,7 @@ Assert-Installed 'options again' $NewerTui $NewerGui
 'ok (options again)'
 
 # Compares what the GUI says when started directly and through the TUI.
-$direct = Invoke-Program "$app\albion-lens-gui.exe" @('-list')
+$direct = Invoke-Program "$app\Albion Lens.exe" @('-list')
 $through = Invoke-Program "$app\albion-lens.exe" @('-gui', '-list')
 Assert ($direct.Output -ne '') 'the installed GUI printed nothing'
 Assert ($direct.Output -eq $through.Output) "albion-lens -gui did not run the GUI: $($through.Output)"

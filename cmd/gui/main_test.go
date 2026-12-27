@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -249,6 +250,15 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 // TestLinuxPackageMatchesAppID verifies the package installs the launcher and
 // icon under the id the window reports. Desktops pair a window with its
 // launcher by that id, so a mismatch shows a generic taskbar icon.
+func TestWindowsKeepsThePreferencesFolder(t *testing.T) {
+	folder := t.TempDir()
+	t.Setenv("AppData", folder)
+	got := appOptions(gui.NewService(gui.ServiceOptions{})).Windows.WebviewUserDataPath
+	if want := filepath.Join(folder, "albion-lens-gui.exe"); got != want {
+		t.Errorf("preferences are in %q, want %q, where 0.9.0 has them", got, want)
+	}
+}
+
 func TestLinuxPackageMatchesAppID(t *testing.T) {
 	if got := appOptions(gui.NewService(gui.ServiceOptions{})).Linux.ApplicationID; got != linuxAppID {
 		t.Errorf("window id = %q, want %q", got, linuxAppID)

@@ -129,7 +129,7 @@ $manifestPath = Join-Path $env:TEMP "albion-lens-gui.manifest"
 $manifest | Set-Content $manifestPath
 goversioninfo -manifest=$manifestPath -o cmd/gui/resource.syso $jsonPath
 New-Item -ItemType Directory -Force bin | Out-Null
-go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" -o bin/albion-lens-gui.exe ./cmd/gui
+go build -tags "production,gui" -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" -o "bin/Albion Lens.exe" ./cmd/gui
 ```
 
 `packaging/windows/package.sh <tui-exe> <gui-exe> <output-zip>` puts both programs in the release zip. Run it from Git Bash with 7-Zip on the PATH.

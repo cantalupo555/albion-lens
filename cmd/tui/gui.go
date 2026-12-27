@@ -33,7 +33,8 @@ func guiPaths(self, goos string) []string {
 	dir := filepath.Dir(self)
 	switch goos {
 	case "windows":
-		return []string{filepath.Join(dir, name+".exe")}
+		// The permission prompt shows the file name, so it is the name of the app.
+		return []string{filepath.Join(dir, "Albion Lens.exe")}
 	case "darwin":
 		app := filepath.Join("AlbionLens.app", "Contents", "MacOS", name)
 		return []string{

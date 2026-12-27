@@ -13,9 +13,9 @@ trap 'rm -rf "$stage"' EXIT
 
 # albion-lens -gui looks for the GUI next to itself under this exact name.
 cp "$1" "$stage/albion-lens.exe"
-cp "$2" "$stage/albion-lens-gui.exe"
+cp "$2" "$stage/Albion Lens.exe"
 
 # Finished before it replaces the output, so a failure keeps the previous zip.
-(cd "$stage" && 7z a -tzip -bso0 new.zip albion-lens.exe albion-lens-gui.exe)
+(cd "$stage" && 7z a -tzip -bso0 new.zip albion-lens.exe "Albion Lens.exe")
 mv -f "$stage/new.zip" "$3"
 echo "Created $3"

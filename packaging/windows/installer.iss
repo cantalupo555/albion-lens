@@ -24,7 +24,7 @@ MinVersion=10.0
 ChangesEnvironment=yes
 WizardStyle=modern
 SetupIconFile=icon.ico
-UninstallDisplayIcon={app}\albion-lens-gui.exe
+UninstallDisplayIcon={app}\Albion Lens.exe
 Compression=lzma2
 SolidCompression=yes
 OutputDir={#OutputDir}
@@ -49,18 +49,20 @@ Name: "addtopath"; Description: "{cm:AddToPath}"
 [Files]
 ; albion-lens -gui looks for the GUI next to itself under this exact name.
 Source: "{#SourceDir}\albion-lens.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\albion-lens-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\Albion Lens.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
+; The name of the GUI up to 0.9.0.
+Type: files; Name: "{app}\albion-lens-gui.exe"
 ; Inno Setup keeps the shortcut of an earlier installation by itself.
 Type: files; Name: "{autodesktop}\Albion Lens.lnk"; Tasks: not desktopicon
 
 [Icons]
 ; Windows expands %USERPROFILE% for whoever opens the shortcut. Program Files is
 ; no place for the files that -discover writes to the current folder.
-Name: "{autoprograms}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; WorkingDir: "%USERPROFILE%"
+Name: "{autoprograms}\Albion Lens"; Filename: "{app}\Albion Lens.exe"; WorkingDir: "%USERPROFILE%"
 Name: "{autoprograms}\{cm:TerminalShortcut}"; Filename: "{app}\albion-lens.exe"; WorkingDir: "%USERPROFILE%"
-Name: "{autodesktop}\Albion Lens"; Filename: "{app}\albion-lens-gui.exe"; WorkingDir: "%USERPROFILE%"; Tasks: desktopicon
+Name: "{autodesktop}\Albion Lens"; Filename: "{app}\Albion Lens.exe"; WorkingDir: "%USERPROFILE%"; Tasks: desktopicon
 
 [Run]
 ; runasoriginaluser opens the shortcut as the person at the screen, so it starts

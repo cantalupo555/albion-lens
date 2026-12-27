@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -81,6 +82,13 @@ func shouldExport(discover bool) bool {
 	return discover
 }
 
+// windowsWebviewFolder returns where Windows keeps the preferences of the page.
+// The default follows the name of the program, which was albion-lens-gui.exe up
+// to 0.9.0, so another folder would lose them.
+func windowsWebviewFolder() string {
+	return filepath.Join(os.Getenv("AppData"), "albion-lens-gui.exe")
+}
+
 // appOptions configures the desktop application around svc.
 func appOptions(svc *gui.Service) application.Options {
 	return application.Options{
@@ -89,6 +97,7 @@ func appOptions(svc *gui.Service) application.Options {
 		// program without saving. runApp handles them all.
 		DisableDefaultSignalHandler: true,
 		Linux:                       application.LinuxOptions{ApplicationID: linuxAppID},
+		Windows:                     application.WindowsOptions{WebviewUserDataPath: windowsWebviewFolder()},
 		Services: []application.Service{
 			application.NewService(svc),
 		},
