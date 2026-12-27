@@ -200,3 +200,31 @@ func TestPointsWaitForAServerSwitch(t *testing.T) {
 		}
 	}
 }
+
+// The protocol picks the width of each number by its size.
+func TestPointsInAnyIntegerWidth(t *testing.T) {
+	for _, balances := range []any{
+		map[any]any{byte(7): int16(20000)},
+		map[any]any{int16(7): int32(20000)},
+		map[any]any{int32(7): int64(20000)},
+	} {
+		h := fameHandler("Hero", fameDay1)
+		sendFame(h, 1000, 100)
+		joinWithBalances(h, balances)
+		if got := h.FameHistory()["Hero"].Points[PointsFavor].Total; got == nil || *got != 20000 {
+			t.Errorf("Favor from %#v = %v, want 20000", balances, got)
+		}
+	}
+	for _, total := range []any{int16(20000), int32(20000), int64(20000)} {
+		h := fameHandler("Hero", fameDay1)
+		sendFame(h, 1000, 100)
+		sendPoints(h, int16(300), int16(100), total)
+		points := h.FameHistory()["Hero"].Points
+		if got := points[PointsFavor].Total; got == nil || *got != 20000 {
+			t.Errorf("Favor from %T = %v, want 20000", total, got)
+		}
+		if got := points[PointsMight].Days["2026-12-27"].Gained; got != 300 {
+			t.Errorf("Might gained = %d, want 300", got)
+		}
+	}
+}
