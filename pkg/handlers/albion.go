@@ -1363,10 +1363,7 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	if total < 1000000 {
 		return
 	}
-	var reported int64
-	if val, ok := params.GetAny(2); ok {
-		reported = max(0, toInt64(val))
-	}
+	reported := reportedFame(params)
 
 	now := h.nowFunc()
 	h.fameMu.Lock()
@@ -1388,6 +1385,20 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	}
 	h.fameMu.Unlock()
 	h.notifyEvent("fame", "", data)
+}
+
+// reportedFame returns the gain a fame event reports, in FixPoint. The value in
+// [2] is without two bonuses: premium adds half of it when [5] is set, and [10]
+// is the fame from an insight satchel. StatisticsAnalysis reads them this way;
+// we have no recording of a premium character yet.
+func reportedFame(params photon.Params) int64 {
+	gain, _ := params.GetAny(2)
+	reported := max(0, toInt64(gain))
+	if getBool(params, 5) {
+		reported += reported / 2
+	}
+	satchel, _ := params.GetAny(10)
+	return reported + max(0, toInt64(satchel))
 }
 
 // followFameLocked moves the baseline to total and records it in the history. It

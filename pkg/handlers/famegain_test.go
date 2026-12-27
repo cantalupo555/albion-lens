@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"maps"
 	"reflect"
 	"sync"
 	"testing"
@@ -405,6 +406,47 @@ func TestFameBaselineChangesWithItsOwner(t *testing.T) {
 			}
 			if reset := h.totalFame.Load() == 0; reset != (name != "profile") {
 				t.Errorf("last total reset = %v", reset)
+			}
+		})
+	}
+}
+
+// The bonuses matter only while there is no earlier total to compare with.
+func TestFameGainBonuses(t *testing.T) {
+	const before = 50000000000
+	for name, tc := range map[string]struct {
+		bonus  photon.MapParams
+		growth int64 // of the total, in whole fame
+	}{
+		"none":                {photon.MapParams{}, 1000},
+		"premium":             {photon.MapParams{5: true}, 1500},
+		"premium off":         {photon.MapParams{5: false}, 1000},
+		"satchel":             {photon.MapParams{10: int64(2000000)}, 1200},
+		"premium and satchel": {photon.MapParams{5: true, 10: int64(2000000)}, 1700},
+		"negative satchel":    {photon.MapParams{10: int64(-2000000)}, 1000},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := photon.MapParams{
+				1:                     before + tc.growth*10000,
+				2:                     int64(10000000),
+				events.ParamEventCode: int16(events.EventUpdateFame),
+			}
+			maps.Copy(p, tc.bonus)
+
+			h := fameHandler("Hero", fameDay1)
+			h.OnEvent(byte(events.EventUpdateFame), p)
+			if got := h.GetTotalFame(); got != tc.growth {
+				t.Errorf("first event counted %d, want %d", got, tc.growth)
+			}
+			checkFame(t, h, "Hero", before/10000, before/10000+tc.growth, map[string]FameDay{
+				"2026-12-27": {Total: before/10000 + tc.growth, Gained: tc.growth},
+			})
+
+			h = fameHandler("Hero", fameDay1)
+			feedFame(h, fameEvent{total: before})
+			h.OnEvent(byte(events.EventUpdateFame), p)
+			if got := h.GetTotalFame(); got != tc.growth {
+				t.Errorf("later event counted %d, want %d", got, tc.growth)
 			}
 		})
 	}
