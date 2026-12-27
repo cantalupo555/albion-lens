@@ -197,6 +197,17 @@ it("sums up a period with less play, or none", async () => {
   ]);
 });
 
+it("shows no sign when the period equals the one before", async () => {
+  const days = [
+    day("2026-12-14", 1100, 100, 0),
+    day("2026-12-20", 1300, 200, 0),
+    day("2026-12-27", 1600, 300, 0),
+  ];
+  await open({ characters: [hero({ days })] });
+  click("7 days");
+  expect(summary()[2]).toEqual(["Compared with the 7 days before", "0%", "300 now, 300 before"]);
+});
+
 it("tells what the average leaves out", async () => {
   await open({ characters: [hero()] });
   expect(summary()[1]).toEqual(["Best day", "600", "Dec 27"]);

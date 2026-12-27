@@ -229,7 +229,16 @@ describe("summarize", () => {
       played: 2,
       average: 35,
       best: { date: "2026-12-26", gain: 50 },
+      before: null,
     });
+  });
+
+  it("reads exactly the asked days, however long the history is", () => {
+    for (const first of ["2026-10-01", "2026-12-13", "2026-12-14", "2026-12-26"]) {
+      const points = series(player(on(first, 10)), "total", 14, "2026-12-27");
+      expect(points).toHaveLength(14);
+      expect([points[0]?.date, points[6]?.date]).toEqual(["2026-12-14", "2026-12-20"]);
+    }
   });
 
   it("takes the first of two equal days", () => {
