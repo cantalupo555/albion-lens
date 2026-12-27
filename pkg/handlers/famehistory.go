@@ -32,6 +32,9 @@ type FameDay struct {
 	Gathering int64 `json:"gathering,omitempty"`
 	Crafting  int64 `json:"crafting,omitempty"`
 	Fishing   int64 `json:"fishing,omitempty"`
+	// FishEaten is fishing fame from eating fish. The game does not add it to
+	// the total, so it is not part of Gained.
+	FishEaten int64 `json:"fish_eaten,omitempty"`
 }
 
 // CharacterFame is the total fame of one character over time. StartTotal plus
@@ -194,6 +197,22 @@ func (f *fameHistory) addType(name, day string, kind fameType, n int64) {
 	}
 	c.Days[day] = d
 	f.characters[name] = c
+}
+
+// addFishEaten books n fame from an eaten fish on a day.
+func (f *fameHistory) addFishEaten(name, day string, n int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, known := f.characters[name]
+	if !known || n <= 0 {
+		return
+	}
+	d, ok := c.Days[day]
+	if !ok {
+		d.Total = c.Total // nothing else happened that day yet
+	}
+	d.FishEaten += n
+	c.Days[day] = d
 }
 
 // total returns the last total of the character, or 0 when there is none.

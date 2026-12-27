@@ -375,6 +375,8 @@ type AlbionHandler struct {
 	// object of the character. Each waits for its other half.
 	openGain    openGain
 	fameSignals map[int64]fameSignal
+	lastGrowth  time.Time // when the total last grew
+	fishEating  fishEating
 	// Each capture device has its own goroutine. fameMu keeps an event from
 	// being compared with the total of one character or server and counted for
 	// another. It is taken before the other locks.
@@ -869,6 +871,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	}
 
 	h.handleFameSignal(actualEventCode, parameters)
+	h.handleFishStack(actualEventCode, parameters)
 
 	handled := false
 
@@ -1192,6 +1195,8 @@ func (h *AlbionHandler) resetFameBaselineLocked() {
 	h.totalFame.Store(0) // the next event starts a new firstFame
 	h.openGain = openGain{}
 	clear(h.fameSignals)
+	// The stacks stay: the bag may be sent before the character is named.
+	h.fishEating.meal, h.fishEating.rest = fishMeal{}, 0
 }
 
 // GetTotalFame returns the cumulative fame gained across all launches.
@@ -1379,6 +1384,11 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
 	gained := to/10000 - from/10000
+	if to > from {
+		h.lastGrowth = now
+	} else {
+		h.mealFameLocked(total, reported, now)
+	}
 	if gained <= 0 {
 		h.fameMu.Unlock()
 		return
