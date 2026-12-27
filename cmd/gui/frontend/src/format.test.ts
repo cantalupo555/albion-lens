@@ -12,16 +12,9 @@ import {
 
 describe("formatAmount", () => {
   it("leaves fractions out, except in a small amount", () => {
-    expect([45331.7895, 1234567, 25.99, 10, 9.999, 0.8798, 0.2318, 0].map(formatAmount)).toEqual([
-      "45,331",
-      "1,234,567",
-      "25",
-      "10",
-      "9.99",
-      "0.87",
-      "0.23",
-      "0",
-    ]);
+    expect(
+      [45331.7895, 1234567, 25.99, 10.5, 10, 9.999, 0.8798, 0.23999, 0].map(formatAmount),
+    ).toEqual(["45,331", "1,234,567", "25", "10", "10", "9.99", "0.87", "0.23", "0"]);
   });
 
   it("is not misled by the sum of fractions", () => {

@@ -454,10 +454,29 @@ it("shows the points gained and the Favor the character has", async () => {
   click("Favor");
   expect(charts()).toContain("Might: +19 in 30 days");
   expect(charts()).toContain("Favor: +12 in 30 days");
+  const rows = (label: string) =>
+    [...document.querySelectorAll(`section[aria-label="${label} by day"] tbody tr`)].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+  expect(rows("Might")).toEqual([
+    ["Dec 27", "+0.87", "19"],
+    ["Dec 26", "+0", "18"],
+    ["Dec 25", "+18", "18"],
+  ]);
+  expect(rows("Favor")).toEqual([["Dec 27", "+12", "45,331"]]);
 
   await open({ characters: [hero()] });
   expect(text()).toContain("Might–Defeat a mob to see it.");
   expect(text()).toContain("Favor–Change maps in the game to see it.");
+  // Only fights so far, and a file that lost its days.
+  const fights = [{ date: "2026-12-27", total: null, gained: 3 }];
+  const partial = {
+    might: { since: "", total: null, days: [] },
+    favor: { since: "", total: null, days: fights },
+  };
+  await open({ characters: [hero({ points: partial })] });
+  expect(text()).toContain("Might–Defeat a mob to see it.");
+  expect(text()).toContain("Favor–+3 todayChange maps in the game to see it.");
   // Nothing left is not the same as not known.
   await open({ characters: [hero({ points: { favor: { since: "", total: 0, days: [] } } })] });
   expect(text()).toContain("Favor0What you have now");

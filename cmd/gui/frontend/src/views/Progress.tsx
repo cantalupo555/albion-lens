@@ -182,7 +182,8 @@ function TypeCards(props: { character: CharacterDTO }) {
 
 function PointCards(props: { character: CharacterDTO }) {
   const today = (kind: PointKind) => gainToday(props.character, kind, localDate(new Date()));
-  const might = () => props.character.points.might;
+  const might = () => props.character.points.might?.days ?? [];
+  const since = () => might()[0]?.date;
   const favor = () => props.character.points.favor;
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
@@ -193,13 +194,9 @@ function PointCards(props: { character: CharacterDTO }) {
       <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
         <TypeCard
           label="Might"
-          value={amount(might()?.days.reduce((sum, d) => sum + d.gained, 0))}
+          value={amount(since() ? might().reduce((sum, d) => sum + d.gained, 0) : null)}
           today={today("might")}
-          note={
-            might()
-              ? `Gained since ${formatDay(might()?.days[0]?.date ?? "")}`
-              : "Defeat a mob to see it."
-          }
+          note={since() ? `Gained since ${formatDay(since() ?? "")}` : "Defeat a mob to see it."}
         />
         <TypeCard
           label="Favor"

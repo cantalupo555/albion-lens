@@ -150,13 +150,18 @@ function reSpecByDay(character: CharacterDTO, metric: "respec" | "respec_silver"
   );
 }
 
-/** Might has no total in the game, so its total is all that was seen being gained. */
+/**
+ * Might has no total in the game, so its total is all that was seen being
+ * gained. A day when the game told no Favor keeps the last one known.
+ */
 function pointsByDay(character: CharacterDTO, kind: PointKind): Map<string, Known> {
   let gained = 0;
+  let total: number | null = null;
   return new Map(
     character.points[kind]?.days.map((d) => {
       gained += d.gained;
-      return [d.date, { gain: d.gained, total: kind === "might" ? gained : d.total, away: 0 }];
+      total = kind === "might" ? gained : (d.total ?? total);
+      return [d.date, { gain: d.gained, total, away: 0 }];
     }),
   );
 }
