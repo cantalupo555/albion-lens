@@ -1,8 +1,8 @@
-import type { CharacterDTO, FameProfileDTO } from "./api";
+import type { CharacterDTO, FameDayDTO, FameProfileDTO, FameTypesDTO } from "./api";
 
-type ProfileNumber = "pvp" | "pve" | "gathering" | "crafting" | "players_killed";
+export type FameType = keyof FameTypesDTO;
 
-export type MetricId = "total" | ProfileNumber;
+export type MetricId = "total" | FameType | "fishing" | "players_killed";
 
 export const METRICS: { id: MetricId; label: string }[] = [
   { id: "total", label: "Total fame" },
@@ -10,10 +10,12 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "pve", label: "PvE" },
   { id: "gathering", label: "Gathering" },
   { id: "crafting", label: "Crafting" },
+  { id: "fishing", label: "Fishing" },
   { id: "players_killed", label: "Players killed" },
 ];
 
-export const FAME_TYPES: MetricId[] = ["pvp", "pve", "gathering", "crafting"];
+/** The types the game's profile shows. It has none for fishing. */
+export const FAME_TYPES: FameType[] = ["pvp", "pve", "gathering", "crafting"];
 
 /** 0 stands for all days since the first one. */
 export const PERIODS = [7, 30, 90, 0];
@@ -29,7 +31,7 @@ export interface Choice {
 /** Turns what was saved into a choice this version can show. */
 export function parseChoice(saved: unknown): Choice {
   const s = (saved ?? {}) as Partial<Record<keyof Choice, unknown>>;
-  const shown = Array.isArray(s.shown) ? s.shown : ["total", ...FAME_TYPES];
+  const shown = Array.isArray(s.shown) ? s.shown : ["total", ...FAME_TYPES, "fishing"];
   return {
     days: PERIODS.find((days) => days === s.days) ?? 30,
     mode: s.mode === "total" ? "total" : "gain",
@@ -66,11 +68,98 @@ export function formatDay(date: string): string {
   });
 }
 
+type Known = Omit<Point, "date">;
+
+function totalByDay(character: CharacterDTO): Map<string, Known> {
+  return new Map(
+    character.days.map((d) => [d.date, { gain: d.gained + d.away, total: d.total, away: d.away }]),
+  );
+}
+
+function killsByDay(character: CharacterDTO): Map<string, Known> {
+  const known = new Map<string, Known>();
+  let before: number | undefined;
+  for (const p of character.profiles) {
+    const total = p.players_killed;
+    known.set(p.date, { gain: before === undefined ? null : total - before, total, away: 0 });
+    before = total;
+  }
+  return known;
+}
+
+/** PvP is only known from the profile. */
+function seen(day: FameDayDTO, type: FameType): number {
+  return type === "pvp" ? 0 : day[type];
+}
+
+function typeByDay(character: CharacterDTO, type: FameType): Map<string, Known> {
+  const known = new Map<string, Known>();
+  let before: number | undefined;
+  for (const d of character.days) {
+    const total = d.types?.[type];
+    if (total !== undefined) {
+      const gain = before === undefined ? seen(d, type) || null : Math.max(0, total - before);
+      known.set(d.date, { gain, total, away: 0 });
+      before = total;
+    } else if (before === undefined && seen(d, type) > 0) {
+      known.set(d.date, { gain: seen(d, type), total: null, away: 0 });
+    }
+  }
+  return known;
+}
+
+function fishingByDay(character: CharacterDTO): Map<string, Known> {
+  const since = sinceDay(character);
+  const known = new Map<string, Known>();
+  let total = 0;
+  if (since) {
+    known.set(since, { gain: 0, total, away: 0 });
+  }
+  for (const d of character.days) {
+    if (d.fishing > 0) {
+      total += d.fishing;
+      known.set(d.date, { gain: d.fishing, total, away: 0 });
+    }
+  }
+  return known;
+}
+
+/** The local day Albion Lens began to tell the types. */
+export function sinceDay(character: CharacterDTO): string | undefined {
+  return character.types_since ? localDate(new Date(character.types_since)) : undefined;
+}
+
+function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
+  switch (metric) {
+    case "total":
+      return totalByDay(character);
+    case "players_killed":
+      return killsByDay(character);
+    case "fishing":
+      return fishingByDay(character);
+    default:
+      return typeByDay(character, metric);
+  }
+}
+
+/** The first day after which a day without a record is a day without gain. */
+function followedFrom(character: CharacterDTO, metric: MetricId): string | undefined {
+  switch (metric) {
+    case "total":
+      return character.days[0]?.date;
+    case "players_killed":
+    case "pvp":
+      return undefined; // only a profile tells
+    default:
+      return sinceDay(character);
+  }
+}
+
 /**
- * The points of one metric for the last days up to today. A total is known on
- * every day after the first, since it only changes with play. The others are
- * known only on days with a profile, and what was gained in between belongs to
- * the next one.
+ * The points of one metric for the last days up to today. Days without play
+ * keep the total once Albion Lens follows the metric. Before that, and for what
+ * only the profile shows, they have no data, and what was gained in between
+ * belongs to the next day that has.
  */
 export function series(
   character: CharacterDTO,
@@ -78,19 +167,8 @@ export function series(
   days: number,
   today: string,
 ): Point[] {
-  const known = new Map<string, Omit<Point, "date">>();
-  if (metric === "total") {
-    for (const d of character.days) {
-      known.set(d.date, { gain: d.gained + d.away, total: d.total, away: d.away });
-    }
-  } else {
-    let before: number | undefined;
-    for (const p of character.profiles) {
-      const total = p[metric];
-      known.set(p.date, { gain: before === undefined ? null : total - before, total, away: 0 });
-      before = total;
-    }
-  }
+  const known = byDay(character, metric);
+  const followed = followedFrom(character, metric);
   const dates = [...known.keys()];
   const first = dates[0] ?? today;
   const last = Math.max(toDay(today), toDay(dates.at(-1) ?? today)); // the clock may have gone back
@@ -107,7 +185,7 @@ export function series(
     }
     if (value) {
       points.push({ date, ...value });
-    } else if (metric === "total" && total !== null) {
+    } else if (followed && date > followed && total !== null) {
       points.push({ date, gain: 0, total, away: 0 });
     } else {
       points.push({ date, gain: null, total: null, away: 0 });
@@ -120,10 +198,19 @@ export function gainOf(points: Point[]): number {
   return points.reduce((sum, p) => sum + (p.gain ?? 0), 0);
 }
 
-/** The last two profiles, for the gain between them. */
-export function lastProfiles(character: CharacterDTO): {
-  last?: FameProfileDTO;
-  before?: FameProfileDTO;
-} {
-  return { last: character.profiles.at(-1), before: character.profiles.at(-2) };
+/** What was gained today, 0 when nothing is known. */
+export function gainToday(character: CharacterDTO, metric: MetricId, today: string): number {
+  return gainOf(series(character, metric, 1, today).filter((p) => p.date === today));
+}
+
+/** What was seen being gained in a type since Albion Lens began to tell them. */
+export function gainSeen(character: CharacterDTO, metric: FameType | "fishing"): number {
+  return character.days.reduce(
+    (sum, d) => sum + (metric === "fishing" ? d.fishing : seen(d, metric)),
+    0,
+  );
+}
+
+export function lastProfile(character: CharacterDTO): FameProfileDTO | undefined {
+  return character.profiles.at(-1);
 }

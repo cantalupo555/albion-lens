@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { CharacterDTO, FameProfileDTO, ProgressDTO } from "./api";
+import type { CharacterDTO, FameDayDTO, ProgressDTO } from "./api";
 import {
   formatDay,
   gainOf,
-  lastProfiles,
+  gainSeen,
+  gainToday,
+  lastProfile,
   localDate,
   PERIODS,
   parseChoice,
@@ -49,17 +51,83 @@ describe("series", () => {
     ]);
   });
 
-  it("shows the other numbers only on days with a profile", () => {
+  const day = (date: string, more: Partial<FameDayDTO>): FameDayDTO => ({
+    date,
+    total: 0,
+    gained: 0,
+    away: 0,
+    pve: 0,
+    gathering: 0,
+    crafting: 0,
+    fishing: 0,
+    types: null,
+    ...more,
+  });
+  const values = (c: CharacterDTO, metric: Parameters<typeof series>[1], today: string) =>
+    series(c, metric, 0, today).map((p) => [p.date.slice(8), p.gain, p.total]);
+
+  it("fills days without play once the types are followed, but not for PvP", () => {
+    // Followed since Dec 27.
+    expect(values(hero, "crafting", "2026-12-29")).toEqual([
+      ["25", null, 4],
+      ["26", null, null],
+      ["27", 10, 14],
+      ["28", 0, 14],
+      ["29", 0, 14],
+    ]);
+    expect(values(hero, "pvp", "2026-12-28").at(-1)).toEqual(["28", null, null]);
+    expect(values(hero, "players_killed", "2026-12-28").at(-1)).toEqual(["28", null, null]);
+  });
+
+  it("counts fishing from the day it was first followed", () => {
+    const c = { ...hero, days: [...hero.days, day("2026-12-29", { fishing: 5 })] };
+    expect(values(c, "fishing", "2026-12-30")).toEqual([
+      ["27", 45, 45],
+      ["28", 0, 45],
+      ["29", 5, 50],
+      ["30", 0, 50],
+    ]);
+    const none = { ...hero, days: [] };
+    expect(values(none, "fishing", "2026-12-28")).toEqual([
+      ["27", 0, 0],
+      ["28", 0, 0],
+    ]);
+    expect(values(alt, "fishing", "2026-12-28")).toEqual([["28", null, null]]);
+  });
+
+  it("shows what was seen before the first profile, and only that on its day", () => {
+    const types = { pvp: 9, pve: 5000, gathering: 0, crafting: 0 };
+    const c = {
+      ...hero,
+      types_since: "2026-12-25T10:00:00Z",
+      days: [
+        day("2026-12-25", { pve: 70 }),
+        day("2026-12-26", { pve: 30, types }),
+        day("2026-12-27", { types: { ...types, pve: 4900 } }), // corrected by a profile
+      ],
+    };
+    expect(values(c, "pve", "2026-12-27")).toEqual([
+      ["25", 70, null],
+      ["26", 30, 5000],
+      ["27", 0, 4900],
+    ]);
+    expect(values(c, "pvp", "2026-12-27")).toEqual([
+      ["26", null, 9],
+      ["27", 0, 9],
+    ]);
+  });
+
+  it("shows types on days with a profile before they were followed", () => {
     expect(series(hero, "pve", 0, "2026-12-28")).toEqual([
       { date: "2026-12-25", gain: null, total: 1200, away: 0 },
       { date: "2026-12-26", gain: null, total: null, away: 0 },
-      { date: "2026-12-27", gain: 300, total: 1500, away: 0 },
-      { date: "2026-12-28", gain: null, total: null, away: 0 },
+      { date: "2026-12-27", gain: 360, total: 1560, away: 0 },
+      { date: "2026-12-28", gain: 0, total: 1560, away: 0 },
     ]);
     const last = (metric: Parameters<typeof series>[1]) =>
       series(hero, metric, 1, "2026-12-27").map((p) => [p.gain, p.total]);
     expect(last("pvp")).toEqual([[2, 12]]);
-    expect(last("gathering")).toEqual([[0, 13]]);
+    expect(last("gathering")).toEqual([[10, 23]]);
     expect(last("crafting")).toEqual([[10, 14]]);
     expect(last("players_killed")).toEqual([[1, 2]]);
   });
@@ -81,18 +149,23 @@ describe("series", () => {
 
 it("adds up the gains", () => {
   expect(gainOf(series(hero, "total", 0, "2026-12-28"))).toBe(900);
-  expect(gainOf(series(hero, "pve", 0, "2026-12-28"))).toBe(300);
+  expect(gainOf(series(hero, "pve", 0, "2026-12-28"))).toBe(360);
 });
 
-it("finds the last two profiles", () => {
-  expect(lastProfiles(hero)).toEqual({ last: hero.profiles[1], before: hero.profiles[0] });
-  expect(lastProfiles(alt)).toEqual({ last: undefined, before: undefined });
-  const [first, second] = hero.profiles as [FameProfileDTO, FameProfileDTO];
-  const third = { ...second, date: "2026-12-28" };
-  expect(lastProfiles({ ...hero, profiles: [first, second, third] })).toEqual({
-    last: third,
-    before: second,
-  });
+it("tells what was gained today and since the start", () => {
+  expect(gainToday(hero, "pve", "2026-12-27")).toBe(360);
+  expect(gainToday(hero, "fishing", "2026-12-27")).toBe(45);
+  expect(gainToday(hero, "pve", "2026-12-28")).toBe(0);
+  expect(gainToday(hero, "pve", "2026-12-01")).toBe(0); // the clock went back
+  expect(gainToday(alt, "pve", "2026-12-27")).toBe(0);
+  expect(gainSeen(hero, "pve")).toBe(60);
+  expect(gainSeen(hero, "fishing")).toBe(45);
+  expect(gainSeen(hero, "pvp")).toBe(0);
+});
+
+it("finds the last profile", () => {
+  expect(lastProfile(hero)).toBe(hero.profiles[1]);
+  expect(lastProfile(alt)).toBeUndefined();
 });
 
 it("uses the local calendar day", () => {
@@ -102,7 +175,7 @@ it("uses the local calendar day", () => {
 });
 
 it("keeps only the choices it knows", () => {
-  const all = ["total", "pvp", "pve", "gathering", "crafting"];
+  const all = ["total", "pvp", "pve", "gathering", "crafting", "fishing"];
   for (const saved of [null, undefined, 5, "x", {}, { days: 8, mode: "x", shown: "total" }]) {
     expect(parseChoice(saved)).toEqual({ days: 30, mode: "gain", shown: all });
   }

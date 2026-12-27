@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
 // CharacterDTO is the fame history of one character.
@@ -19,6 +20,20 @@ type CharacterDTO struct {
 	Total      int64            `json:"total"`
 	Days       []FameDayDTO     `json:"days"`     // oldest first
 	Profiles   []FameProfileDTO `json:"profiles"` // oldest first
+	// Types is null until a profile was read.
+	Types *FameTypesDTO `json:"types"`
+	// Untyped is fame earned since the profile that has no type yet.
+	Untyped int64 `json:"untyped"`
+	// TypesSince is when the app began to type gains; null before that.
+	TypesSince *time.Time `json:"types_since"`
+}
+
+// FameTypesDTO is the total fame of each type the game's profile shows.
+type FameTypesDTO struct {
+	PvP       int64 `json:"pvp"`
+	PvE       int64 `json:"pve"`
+	Gathering int64 `json:"gathering"`
+	Crafting  int64 `json:"crafting"`
 }
 
 // FameDayDTO is the total fame of one day, a local date like "2026-12-27".
@@ -27,6 +42,14 @@ type FameDayDTO struct {
 	Total  int64  `json:"total"`
 	Gained int64  `json:"gained"`
 	Away   int64  `json:"away"`
+	// What the app saw being gained in each type. Fishing includes the fish
+	// eaten, which the game leaves out of the total.
+	PvE       int64 `json:"pve"`
+	Gathering int64 `json:"gathering"`
+	Crafting  int64 `json:"crafting"`
+	Fishing   int64 `json:"fishing"`
+	// Types is the total of each type at the end of the day, null when unknown.
+	Types *FameTypesDTO `json:"types"`
 }
 
 // FameProfileDTO is the last profile read on one day.
@@ -76,9 +99,24 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 			Days:       make([]FameDayDTO, 0, len(c.Days)),
 			Profiles:   make([]FameProfileDTO, 0, len(c.Profiles)),
 		}
+		if types := c.CurrentTypes(); types != nil {
+			dto.Types = toTypesDTO(types)
+			dto.Untyped = max(0, c.Total-types.Accounted)
+		}
+		if !c.TypesSince.IsZero() {
+			dto.TypesSince = &c.TypesSince
+		}
 		for _, date := range slices.Sorted(maps.Keys(c.Days)) {
 			d := c.Days[date]
-			dto.Days = append(dto.Days, FameDayDTO{Date: date, Total: d.Total, Gained: d.Gained, Away: d.Away})
+			day := FameDayDTO{
+				Date: date, Total: d.Total, Gained: d.Gained, Away: d.Away,
+				PvE: d.PvE, Gathering: d.Gathering, Crafting: d.Crafting, Fishing: d.Fishing + d.FishEaten,
+				Types: toTypesDTO(d.Types),
+			}
+			if p, ok := c.Profiles[date]; ok && d.Types == nil { // older history
+				day.Types = toTypesDTO(p.Types())
+			}
+			dto.Days = append(dto.Days, day)
 		}
 		for _, date := range slices.Sorted(maps.Keys(c.Profiles)) {
 			p := c.Profiles[date]
@@ -95,4 +133,11 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 		out.Characters = append(out.Characters, dto)
 	}
 	return out
+}
+
+func toTypesDTO(t *handlers.FameTypes) *FameTypesDTO {
+	if t == nil {
+		return nil
+	}
+	return &FameTypesDTO{PvP: t.PvP, PvE: t.PvE, Gathering: t.Gathering, Crafting: t.Crafting}
 }

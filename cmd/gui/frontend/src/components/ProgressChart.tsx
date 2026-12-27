@@ -8,14 +8,11 @@ const HEIGHT = 150;
 const BASE = HEIGHT - 4;
 
 function describe(point: Point, mode: Mode): string {
-  if (point.total === null) {
-    return "no data";
-  }
   if (mode === "total") {
-    return formatInt(point.total);
+    return point.total === null ? "no data" : formatInt(point.total);
   }
   if (point.gain === null) {
-    return "first reading";
+    return point.total === null ? "no data" : "first reading";
   }
   const away = point.away > 0 ? ` (${formatInt(point.away)} while not tracked)` : "";
   return `+${formatInt(point.gain)}${away}`;
@@ -141,7 +138,10 @@ export default function ProgressChart(props: { label: string; points: Point[]; m
                 </tr>
               </thead>
               <tbody>
-                <For each={props.points.filter((p) => p.total !== null).reverse()} keyed={false}>
+                <For
+                  each={props.points.filter((p) => p.total !== null || p.gain !== null).reverse()}
+                  keyed={false}
+                >
                   {(p) => (
                     <tr>
                       <td>{formatDay(p().date)}</td>

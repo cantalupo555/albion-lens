@@ -21,6 +21,18 @@ const profile = (date: string, pve: number) => ({
   players_killed: 1,
 });
 
+const day = (date: string, total: number, gained: number, away: number, pve?: number) => ({
+  date,
+  total,
+  gained,
+  away,
+  pve: 0,
+  gathering: 0,
+  crafting: 0,
+  fishing: 0,
+  types: pve === undefined ? null : { pvp: 10, pve, gathering: 30, crafting: 40 },
+});
+
 function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
   return {
     name: "Hero",
@@ -29,11 +41,11 @@ function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
     started_at: "2026-12-25T09:00:00",
     start_total: 1000,
     total: 2900,
-    days: [
-      { date: "2026-12-25", total: 1300, gained: 300, away: 0 },
-      { date: "2026-12-27", total: 2900, gained: 600, away: 1000 },
-    ],
+    days: [day("2026-12-25", 1300, 300, 0, 1200), day("2026-12-27", 2900, 600, 1000, 2700)],
     profiles: [profile("2026-12-25", 1200), profile("2026-12-27", 2700)],
+    types: { pvp: 10, pve: 2700, gathering: 30, crafting: 40 },
+    untyped: 0,
+    types_since: null,
     ...more,
   };
 }
@@ -97,10 +109,36 @@ it("shows the total, its start, and the fame by type", async () => {
   await open({ characters: [hero()] });
   expect(text()).toContain("2,900+1,900 since the start");
   expect(text()).toContain("Started at 1,000 on 2026-12-25 09:00");
-  expect(text()).toContain("Read on 2026-12-27 12:00");
-  expect(text()).toContain("PvE2,700+1,500 since 2026-12-25");
-  expect(text()).toContain("Gathering30Crafting40"); // no gain, no line
+  expect(text()).toContain("Profile last read on 2026-12-27 12:00.");
+  expect(text()).toContain("PvE2,700+1,500 today");
+  expect(text()).toContain("Gathering30Crafting40Fishing0Not counted yet"); // no gain, no line
+  expect(text()).not.toContain("has no type yet");
   expect(document.querySelector("select")).toBeNull();
+});
+
+it("follows the types and fishing during play", async () => {
+  const today = { ...day("2026-12-27", 2900, 600, 0, 2700), pve: 100, fishing: 45 };
+  await open({
+    characters: [hero({ days: [today], types_since: "2026-12-26T08:00:00", untyped: 1234 })],
+  });
+  expect(text()).toContain("PvE2,700+100 today");
+  expect(text()).toContain("Fishing45+45 todaySince Dec 26");
+  expect(text()).toContain("1,234 fame has no type yet.");
+});
+
+it("shows what was seen when no profile was read", async () => {
+  const today = { ...day("2026-12-27", 2900, 600, 0), pve: 100, gathering: 9 };
+  await open({
+    characters: [
+      hero({ days: [today], profiles: [], types: null, types_since: "2026-12-27T08:00:00" }),
+    ],
+  });
+  expect(text()).toContain("Only what was gained with Albion Lens open.");
+  expect(text()).toContain("PvP–PvE100+100 todayGathering9+9 todayCrafting0Fishing0Since Dec 27");
+  const table = [...document.querySelectorAll("section")].find(
+    (s) => s.getAttribute("aria-label") === "PvE by day",
+  );
+  expect(table?.querySelector("tbody")?.textContent).toBe("Dec 27+100no data");
 });
 
 it("draws the chosen numbers and remembers the choice", async () => {
@@ -113,6 +151,7 @@ it("draws the chosen numbers and remembers the choice", async () => {
     "PvE",
     "Gathering",
     "Crafting",
+    "Fishing",
   ]);
   expect(charts()).toEqual([
     "Total fame: +1,900 in 30 days",
@@ -123,7 +162,15 @@ it("draws the chosen numbers and remembers the choice", async () => {
   ]);
   expect(document.querySelector("svg")?.querySelectorAll("rect")).toHaveLength(30);
 
-  for (const label of ["PvP", "Gathering", "Crafting", "All", "Total", "Players killed"]) {
+  for (const label of [
+    "PvP",
+    "Gathering",
+    "Crafting",
+    "Fishing",
+    "All",
+    "Total",
+    "Players killed",
+  ]) {
     click(label);
   }
   for (let i = 0; i < 2; i++) {
@@ -166,7 +213,6 @@ it("scales the bars and marks days without data", async () => {
 });
 
 it("draws totals from the lowest to the highest, over the missing days", async () => {
-  const flat = [profile("2026-12-25", 1200), profile("2026-12-27", 1200)];
   const shape = (chart: number) => {
     const path = document.querySelectorAll("svg")[chart]?.querySelector("path")?.getAttribute("d");
     return path
@@ -187,7 +233,8 @@ it("draws totals from the lowest to the highest, over the missing days", async (
     [643, 146],
     [929, 12],
   ]);
-  await open({ characters: [hero({ profiles: flat })] });
+  const days = [day("2026-12-25", 1300, 300, 0, 1200), day("2026-12-27", 2900, 600, 0, 1200)];
+  await open({ characters: [hero({ days })] });
   expect(shape(2)).toEqual([
     [643, 146],
     [929, 146],
@@ -276,12 +323,13 @@ it("lists the values by day, newest first", async () => {
 it("explains what is missing", async () => {
   await open({ characters: [] });
   expect(text()).toContain("No progress yet.");
-  await open({ characters: [hero({ profiles: [] })] });
-  expect(text()).toContain("No profile read yet.");
-  await open({ characters: [hero({ profiles: [profile("2026-12-27", 5)] })] });
-  expect(text()).not.toContain("No profile read yet.");
+  await open({ characters: [hero({ profiles: [], types: null })] });
+  expect(text()).toContain("No fame by type yet.");
+  const days = [day("2026-12-25", 1300, 300, 0), day("2026-12-27", 2900, 600, 1000, 5)];
+  await open({ characters: [hero({ days, profiles: [profile("2026-12-27", 5)] })] });
+  expect(text()).not.toContain("No fame by type yet.");
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
-  expect(text().match(/Not enough days yet\./g)).toHaveLength(4);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(5);
 });
 
 it("asks for a map change until the character is known", async () => {
@@ -298,12 +346,12 @@ it("asks for a map change until the character is known", async () => {
 });
 
 it("needs two days to draw a total", async () => {
-  const days = [{ date: "2026-12-27", total: 2900, gained: 1900, away: 0 }];
-  await open({ characters: [hero({ days, profiles: [] })] });
+  const days = [day("2026-12-27", 2900, 1900, 0)];
+  await open({ characters: [hero({ days, profiles: [], types: null })] });
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
   click("Total");
   expect(charts()).toEqual([]);
-  expect(text().match(/Not enough days yet\./g)).toHaveLength(5);
+  expect(text().match(/Not enough days yet\./g)).toHaveLength(6);
 });
 
 it("shows another character on request", async () => {

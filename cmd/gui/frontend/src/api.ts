@@ -222,6 +222,21 @@ export interface FameDayDTO {
   gained: number;
   /** Earned while Albion Lens was not following the character. */
   away: number;
+  /** What was seen being gained in each type. */
+  pve: number;
+  gathering: number;
+  crafting: number;
+  /** Fish caught and eaten. The game leaves the eaten ones out of the total. */
+  fishing: number;
+  /** The total of each type at the end of the day, when known. */
+  types: FameTypesDTO | null;
+}
+
+export interface FameTypesDTO {
+  pvp: number;
+  pve: number;
+  gathering: number;
+  crafting: number;
 }
 
 /** The last profile read on one day. */
@@ -244,6 +259,12 @@ export interface CharacterDTO {
   total: number;
   days: FameDayDTO[];
   profiles: FameProfileDTO[];
+  /** The last profile plus the gains seen since. null until one was read. */
+  types: FameTypesDTO | null;
+  /** Earned since the last profile, without a known type. */
+  untyped: number;
+  /** When Albion Lens began to tell the type of each gain. */
+  types_since: string | null;
 }
 
 /** error tells which histories could not be read; the others are still there. */

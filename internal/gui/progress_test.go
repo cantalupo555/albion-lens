@@ -25,8 +25,13 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 			Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true,
 			CharacterFame: handlers.CharacterFame{
 				StartedAt: at, StartTotal: 1000, UpdatedAt: at, Total: 1900,
+				TypesSince: at.AddDate(0, 0, 2),
+				Types:      &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
 				Days: map[string]handlers.FameDay{
-					"2026-12-27": {Total: 1900, Gained: 200, Away: 400},
+					"2026-12-27": {
+						Total: 1900, Gained: 200, Away: 400, PvE: 60, Gathering: 10, Crafting: 5, Fishing: 30, FishEaten: 15,
+						Types: &handlers.FameTypes{PvP: 12, PvE: 1560, Gathering: 23, Crafting: 14, Accounted: 1850},
+					},
 					"2026-12-25": {Total: 1300, Gained: 300},
 				},
 				Profiles: map[string]handlers.FameProfile{
