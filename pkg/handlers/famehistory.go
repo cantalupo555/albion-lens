@@ -61,6 +61,8 @@ type CharacterFame struct {
 	TypedAt TypedAt `json:"typed_at,omitzero"`
 	// ReSpec is nil until the game reports it.
 	ReSpec *ReSpecHistory `json:"respec,omitempty"`
+	// Points has the kinds that were seen.
+	Points map[PointKind]PointsHistory `json:"points,omitempty"`
 }
 
 // TypedAt is when each type last gained.
@@ -358,6 +360,7 @@ func (f *fameHistory) snapshot() map[string]CharacterFame {
 	for name, c := range f.characters {
 		c.Types = c.Types.clone()
 		c.ReSpec = c.ReSpec.clone()
+		c.Points = clonePoints(c.Points)
 		c.Days = maps.Clone(c.Days)
 		for day, d := range c.Days {
 			d.Types = d.Types.clone()
