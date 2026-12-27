@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
-import { typeClass } from "../components/typeClass";
+import EventLine from "../components/EventLine";
 import { formatClock } from "../format";
 import { clearEvents, clearLogs, events, logs, MAX_EVENTS, MAX_LOGS } from "../store";
 
@@ -45,17 +45,7 @@ export default function EventLog() {
         >
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
           <ul tabindex="0" aria-labelledby="eventlog-events-heading" class="scroll-list">
-            <For each={newestEvents()}>
-              {(event) => (
-                <li class="flex items-baseline gap-3 rounded-lg border border-white/5 bg-panel px-3 py-2 text-sm">
-                  <span class="shrink-0 text-mist">{formatClock(event.timestamp)}</span>
-                  <span class={`shrink-0 text-xs uppercase ${typeClass(event.type)}`}>
-                    {event.type}
-                  </span>
-                  <span class="min-w-0 flex-1 break-words">{event.message}</span>
-                </li>
-              )}
-            </For>
+            <For each={newestEvents()}>{(event) => <EventLine event={event} />}</For>
           </ul>
         </Show>
       </section>
