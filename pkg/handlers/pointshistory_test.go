@@ -26,7 +26,16 @@ func joinWithBalances(h *AlbionHandler, balances any) {
 
 func checkPoints(t *testing.T, h *AlbionHandler, want map[PointKind]PointsHistory) {
 	t.Helper()
-	if got := h.FameHistory()["Hero"].Points; !reflect.DeepEqual(got, want) {
+	got := h.FameHistory()["Hero"].Points
+	for kind, p := range got {
+		// Where the clock is in UTC, a date read from a file is the same time
+		// but not deeply equal.
+		if p.Since.Equal(want[kind].Since) {
+			p.Since = want[kind].Since
+			got[kind] = p
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("points = %+v, want %+v", got, want)
 	}
 }
