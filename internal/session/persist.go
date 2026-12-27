@@ -15,13 +15,14 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
-// Names of the three persisted JSON state files plus the server-hint override
+// Names of the persisted JSON state files plus the server-hint override
 // file. Kept in one place so the resolver, the legacy migration, and any
 // diagnostics reference the same constants.
 const (
 	dungeonRunsFile  = "dungeon-runs.json"
 	sessionStatsFile = "session-stats.json"
 	killDeathLogFile = "kill-death-log.json"
+	fameHistoryFile  = "fame-history.json"
 	serverHintFile   = "server-hint.txt"
 )
 
@@ -47,6 +48,7 @@ type persistPaths struct {
 	dungeon string
 	stats   string
 	kdlog   string
+	fame    string
 	initErr error
 	warn    warnFn
 }
@@ -100,7 +102,7 @@ func (p *persistPaths) Region() string {
 	return p.region
 }
 
-// reassignLocked re-resolves all three paths for the given region. The caller
+// reassignLocked re-resolves all paths for the given region. The caller
 // MUST hold p.mu. An error leaves the previous paths untouched.
 func (p *persistPaths) reassignLocked(region string) error {
 	dungeon, err := storage.DataFileFor(region, dungeonRunsFile)
@@ -115,14 +117,19 @@ func (p *persistPaths) reassignLocked(region string) error {
 	if err != nil {
 		return err
 	}
+	fame, err := storage.DataFileFor(region, fameHistoryFile)
+	if err != nil {
+		return err
+	}
 	p.region = region
 	p.dungeon = dungeon
 	p.stats = stats
 	p.kdlog = kdlog
+	p.fame = fame
 	return nil
 }
 
-// Load reads all three files into the handler under the current region's paths.
+// Load reads all files into the handler under the current region's paths.
 // A missing file is the first-run case and loads empty state (storage.Load
 // contract); a corrupt file surfaces as an error and leaves state unchanged.
 // A no-op when persistence is disabled.
@@ -136,7 +143,7 @@ func (p *persistPaths) Load(h *handlers.AlbionHandler) error {
 }
 
 func (p *persistPaths) loadLocked(h *handlers.AlbionHandler) error {
-	// Best-effort: attempt all three files independently. Each failure is
+	// Best-effort: attempt all files independently. Each failure is
 	// logged so the user knows exactly which file is corrupt, not just the
 	// first one. The first error is returned so callers can report a summary.
 	// Because SwitchRegion has already reset the in-memory state to empty, a
@@ -161,10 +168,16 @@ func (p *persistPaths) loadLocked(h *handlers.AlbionHandler) error {
 			firstErr = err
 		}
 	}
+	if err := h.LoadFameHistory(p.fame); err != nil {
+		p.warnf("Warning: could not load %s: %v\n", fameHistoryFile, err)
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
 	return firstErr
 }
 
-// Save writes all three files from the handler under the current region's
+// Save writes all files from the handler under the current region's
 // paths. Each Save is atomic (tmp+rename); a failure mid-way leaves previously
 // written files intact and aborts the remainder. A no-op when persistence is
 // disabled.
@@ -184,7 +197,10 @@ func (p *persistPaths) saveLocked(h *handlers.AlbionHandler) error {
 	if err := h.SaveTotalStats(p.stats); err != nil {
 		return err
 	}
-	return h.SaveKillDeathLog(p.kdlog)
+	if err := h.SaveKillDeathLog(p.kdlog); err != nil {
+		return err
+	}
+	return h.SaveFameHistory(p.fame)
 }
 
 // SwitchRegion transitions persistence to a new region as a single atomic

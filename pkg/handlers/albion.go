@@ -371,6 +371,9 @@ type AlbionHandler struct {
 	// Fame tracking
 	totalFame atomic.Int64
 
+	// Total fame of each character over time, persisted to disk.
+	fameHistory fameHistory
+
 	// Cumulative session counters (fame, silver, respec, respecSilver, kills,
 	// deaths, loot). Grouped under one RWMutex so snapshots are consistent.
 	stats totalCounters
@@ -486,14 +489,20 @@ func (h *AlbionHandler) SetClusterChangeCallback(fn func()) {
 }
 
 // SetLocalPlayer records the local player's name, auto-detected from the OpJoin
-// response. An empty argument is ignored.
+// response. An empty argument is ignored. Another character has its own total
+// fame, so a change also resets the fame-dedup baseline: a lower total would
+// be rejected by the monotonic guard in handleUpdateFame.
 func (h *AlbionHandler) SetLocalPlayer(name string) {
 	if name == "" {
 		return
 	}
 	h.localPlayerMu.Lock()
+	changed := h.localPlayer != name
 	h.localPlayer = name
 	h.localPlayerMu.Unlock()
+	if changed {
+		h.totalFame.Store(0)
+	}
 }
 
 // GetLocalPlayer returns the local player's name, or "" if the OpJoin response
@@ -1124,8 +1133,8 @@ func (h *AlbionHandler) LoadKillDeathLog(path string) error {
 }
 
 // ResetPersistedState clears all in-memory state that is persisted to disk:
-// dungeon runs, the kill/death log, and the cumulative stats counters (with
-// their daily/hourly buckets). The active dungeon run is dropped too, since it
+// dungeon runs, the kill/death log, the fame history, and the cumulative stats
+// counters (with their daily/hourly buckets). The active dungeon run is dropped too, since it
 // is runtime-only and belongs to the region being left.
 //
 // The fame-dedup baseline (totalFame) is also reset: it tracks the last
@@ -1146,6 +1155,8 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.kdLogMu.Lock()
 	h.kdLog = nil
 	h.kdLogMu.Unlock()
+
+	h.fameHistory.replace(nil)
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},
@@ -1361,6 +1372,7 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 		if fameGainedVal > 0 {
 			h.stats.addFame(int64(fameGainedVal), h.nowFunc())
 			h.totalFame.Store(totalFame) // Update tracked total
+			h.fameHistory.record(h.GetLocalPlayer(), (totalFame-fameGained)/10000, int64(totalFameVal), h.nowFunc())
 
 			// Message formatting is now handled by the frontend (TUI)
 			h.notifyEvent("fame", "", &FameEventData{
@@ -1388,6 +1400,8 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 			}
 		}
 		h.totalFame.Store(totalFame)
+		// The gain is unknown here, so it counts as part of the total before.
+		h.fameHistory.record(h.GetLocalPlayer(), int64(totalFameVal), int64(totalFameVal), h.nowFunc())
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
@@ -100,7 +101,7 @@ func TestPersistPathsSwitchToSameRegionIsNoOp(t *testing.T) {
 	}
 }
 
-// TestPersistPathsLoadRoundTrip verifies the three files survive save+load and
+// TestPersistPathsLoadRoundTrip verifies the files survive save+load and
 // that a fresh handler hydrates from them.
 func TestPersistPathsLoadRoundTrip(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
@@ -566,7 +567,7 @@ func TestPersistPathsSwitchRegionMigrationFailureIsNonFatal(t *testing.T) {
 	}
 
 	// Add an unreadable .json file in the legacy root so migration's copyFile
-	// fails on it. Using a separate file (not one of the three persisted files)
+	// fails on it. Using a separate file (not one of the persisted files)
 	// ensures saveLocked's atomic rename doesn't reset its permissions.
 	badFile := filepath.Join(root, "albion-lens", "zzz-corrupt.json")
 	if err := os.WriteFile(badFile, []byte("{}"), 0o644); err != nil {
@@ -593,7 +594,7 @@ func TestPersistPathsSwitchRegionMigrationFailureIsNonFatal(t *testing.T) {
 }
 
 // TestPersistPathsLoadBestEffortMultipleCorrupt verifies that loadLocked
-// attempts all three files independently: when multiple are corrupt, the load
+// attempts all files independently: when multiple are corrupt, the load
 // still returns an error but does not panic or abort before trying each file.
 func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 	root := t.TempDir()
@@ -602,24 +603,45 @@ func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	seedFame(t, h, 999)
 
-	paths := newPersistPaths("", nil)
+	var warnings []string
+	paths := newPersistPaths("", func(_, format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	})
 	if err := paths.Save(h); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 
-	// Corrupt two of the three files.
-	dataDir := filepath.Join(root, "albion-lens")
-	if err := os.WriteFile(filepath.Join(dataDir, sessionStatsFile), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, killDeathLogFile), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
+	corrupt := []string{sessionStatsFile, killDeathLogFile, fameHistoryFile}
+	for _, name := range corrupt {
+		if err := os.WriteFile(filepath.Join(root, "albion-lens", name), []byte("{bad"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// Load must return an error (at least one file corrupt) but must not panic.
 	err := paths.Load(h)
 	if err == nil {
 		t.Error("expected error from load with corrupt files, got nil")
+	}
+	if len(warnings) != len(corrupt) {
+		t.Fatalf("warnings = %q, want one per corrupt file", warnings)
+	}
+	for i, name := range corrupt {
+		if !strings.Contains(warnings[i], "could not load "+name) {
+			t.Errorf("warning %d = %q, want it to name %s", i, warnings[i], name)
+		}
+	}
+
+	// A corrupt fame history alone is enough for an error.
+	fresh := newPersistPaths("", func(string, string, ...any) {})
+	if err := fresh.Save(handlers.NewAlbionHandler()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "albion-lens", fameHistoryFile), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := fresh.Load(h); err == nil {
+		t.Error("expected error from load with a corrupt fame history, got nil")
 	}
 }
 
@@ -676,5 +698,71 @@ func seedFame(t *testing.T, h *handlers.AlbionHandler, n int64) {
 	})
 	if got := h.GetTotalFame(); got != n {
 		t.Fatalf("seedFame: total fame = %d, want %d (seed failed)", got, n)
+	}
+}
+
+// TestPersistPathsFameHistoryPerRegion checks that each server keeps its own
+// total fame for a character of the same name.
+func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	h := handlers.NewAlbionHandler()
+	h.SetLocalPlayer("Hero")
+	paths := newPersistPaths("UserData-AMERICA", nil)
+
+	send := func(total int64) {
+		h.OnEvent(byte(events.EventUpdateFame), photon.MapParams{
+			1:                     total * 10000,
+			2:                     int64(1000 * 10000),
+			events.ParamEventCode: int16(events.EventUpdateFame),
+		})
+	}
+	hero := func(region string) handlers.CharacterFame {
+		t.Helper()
+		f, err := storage.Load[struct {
+			Characters map[string]handlers.CharacterFame `json:"characters"`
+		}](filepath.Join(root, "albion-lens", region, fameHistoryFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.Characters["Hero"]
+	}
+
+	send(5_000_000)
+	if err := paths.SwitchRegion("UserData-EUROPE", h); err != nil {
+		t.Fatal(err)
+	}
+	send(200_000)
+	if err := paths.SwitchRegion("UserData-AMERICA", h); err != nil {
+		t.Fatal(err)
+	}
+	send(5_001_000)
+	if err := paths.Save(h); err != nil {
+		t.Fatal(err)
+	}
+	// The start shows that America was loaded back, not started again.
+	if a := hero("UserData-AMERICA"); a.StartTotal != 5_000_000 || a.Total != 5_001_000 {
+		t.Errorf("America: start %d, total %d; want 5000000 and 5001000", a.StartTotal, a.Total)
+	}
+	if e := hero("UserData-EUROPE"); e.StartTotal != 200_000 || e.Total != 200_000 {
+		t.Errorf("Europe: start %d, total %d; want 200000 for both", e.StartTotal, e.Total)
+	}
+}
+
+// TestPersistPathsSaveReportsFameHistoryFailure checks that a failure of the
+// last file alone is not reported as a successful save.
+func TestPersistPathsSaveReportsFameHistoryFailure(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	paths := newPersistPaths("", nil)
+	// A directory in the file's place cannot be replaced by the save.
+	if err := os.MkdirAll(filepath.Join(root, "albion-lens", fameHistoryFile, "x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := paths.Save(handlers.NewAlbionHandler()); err == nil {
+		t.Error("save succeeded although the fame history could not be written")
+	}
+	if _, err := os.Stat(filepath.Join(root, "albion-lens", killDeathLogFile)); err != nil {
+		t.Errorf("the other files were not saved: %v", err)
 	}
 }
