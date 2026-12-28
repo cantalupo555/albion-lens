@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"reflect"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
@@ -108,6 +109,12 @@ func (f *fameHistory) setFaction(name string, faction Faction) {
 	}
 }
 
+func (f *fameHistory) faction(name string) Faction {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.characters[name].Faction
+}
+
 // reported returns the total in a parameter, or nil when the game left it out.
 func reported(params photon.Params, key byte) *int64 {
 	if v, ok := params.GetAny(key); ok && v != nil {
@@ -125,7 +132,54 @@ func (h *AlbionHandler) handleUpdateCurrency(params photon.Params) {
 	}
 	h.fameMu.Lock() // a server switch must not happen halfway
 	defer h.fameMu.Unlock()
-	h.fameHistory.recordPoints(h.GetLocalPlayer(), faction.Points(), number(params, 3), reported(params, 9), h.nowFunc())
+	name, now := h.GetLocalPlayer(), h.nowFunc()
+	gained := number(params, 3)
+	h.fameHistory.recordPoints(name, faction.Points(), gained, reported(params, 9), now)
+	if gained <= 0 {
+		return
+	}
+	h.fameHistory.updatePoints(name, faction.Points(), now, func(p *PointsHistory, _ *PointsDay) {
+		daily := DailyPoints{Day: now.UTC().Format(time.DateOnly)}
+		if p.Daily != nil && p.Daily.Day == daily.Day {
+			daily = *p.Daily
+		}
+		daily.Points += gained
+		p.Daily = &daily
+	})
+}
+
+// handleFactionCampaign keeps the points of the day, which the game tells when
+// the faction window opens. They come with those of the week, and which one is
+// first is not known. The day is never more than the week that has it.
+func (h *AlbionHandler) handleFactionCampaign(returnCode int16, params photon.Params) {
+	if returnCode != 0 || params == nil {
+		return
+	}
+	v, _ := params.GetAny(1)
+	points := reflect.ValueOf(v) // bytes when both are small
+	if points.Kind() != reflect.Slice || points.Len() != 2 {
+		return
+	}
+	day := min(toInt64(points.Index(0).Interface()), toInt64(points.Index(1).Interface()))
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
+	name, now := h.GetLocalPlayer(), h.nowFunc()
+	faction := h.fameHistory.faction(name)
+	if faction == "" {
+		return
+	}
+	h.fameHistory.updatePoints(name, faction.Points(), now, func(p *PointsHistory, _ *PointsDay) {
+		p.Daily = &DailyPoints{Day: now.UTC().Format(time.DateOnly), Points: day, Checked: true}
+	})
+}
+
+// FactionDaily returns the points of one day that give a reward each, from the
+// lowest, or nothing when the installed game did not tell them.
+func (h *AlbionHandler) FactionDaily() []int64 {
+	if goals := h.factionDaily.Load(); goals != nil {
+		return *goals
+	}
+	return nil
 }
 
 // handleUpdateFactionStanding keeps the standing of a gain.

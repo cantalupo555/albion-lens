@@ -294,8 +294,11 @@ export interface PointsDTO {
   /** What the character has, null when the game did not tell. */
   total: number | null;
   days: PointsDayDTO[];
-  /** Progress of the daily bonus, for the challenge only. day is in UTC. */
-  daily: { day: string; points: number } | null;
+  /**
+   * Progress of the daily bonus, for the challenge and the faction points. day is
+   * in UTC. checked is false when points of the faction may be missing.
+   */
+  daily: { day: string; points: number; checked: boolean } | null;
 }
 
 /** total can fall, since some points can be spent. */
@@ -331,6 +334,8 @@ export interface ProgressDTO {
   error: string;
   /** Goals of the challenge of the month, null when the game did not tell. */
   challenge: ChallengeDTO | null;
+  /** Faction points of one day that give a reward each, from the lowest. Can be empty. */
+  faction_daily: number[];
 }
 
 export const METHOD_GET_PROGRESS =

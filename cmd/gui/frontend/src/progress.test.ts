@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CharacterDTO, FameDayDTO, ProgressDTO } from "./api";
 import {
   challengeNow,
+  factionToday,
   formatDay,
   GROUPS,
   gainOf,
@@ -218,7 +219,7 @@ describe("series", () => {
           since: "",
           total: null,
           days: days.map(([date, total]) => ({ date, total, gained: 5 })),
-          daily: { day: daily, points: 5 },
+          daily: { day: daily, points: 5, checked: false },
         },
       },
     });
@@ -285,13 +286,23 @@ describe("series", () => {
     expect(at(alt, "2026-12-27T12:00:00Z")).toBeUndefined();
     const known = hero.points.challenge;
     // The first of the month, when the game tells that there is nothing yet.
-    const empty = { total: 0, daily: { day: "2027-01-01", points: 0 } };
+    const empty = { total: 0, daily: { day: "2027-01-01", points: 0, checked: false } };
     const fresh = { ...hero, points: { challenge: known && { ...known, ...empty } } };
     expect(at(fresh, "2027-01-01T12:00:00Z")).toEqual({ total: 0, daily: 0 });
     for (const missing of [{ total: null }, { daily: null }]) {
       const c = { ...hero, points: { challenge: known && { ...known, ...missing } } };
       expect(at(c, "2026-12-27T12:00:00Z")).toBeUndefined();
     }
+  });
+
+  it("knows the faction points of today in the time of the game", () => {
+    const at = (now: string) => factionToday(hero, new Date(now));
+    expect(at("2026-12-27T23:59:59Z")).toMatchObject({ points: 16.4202, checked: true });
+    expect(at("2026-12-28T00:00:00Z")).toEqual({ points: 0, checked: false });
+    expect(factionToday(alt, new Date("2026-12-27T12:00:00Z"))).toEqual({
+      points: 0,
+      checked: false,
+    });
   });
 
   it("counts fishing from the day it was first followed", () => {

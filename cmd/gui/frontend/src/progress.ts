@@ -185,6 +185,18 @@ export function challengeNow(
 }
 
 /**
+ * The faction points of the current day of the game, which begins at midnight
+ * UTC. They are checked once the game told them.
+ */
+export function factionToday(
+  character: CharacterDTO,
+  now: Date,
+): { points: number; checked: boolean } {
+  const daily = character.points.faction_points?.daily;
+  return daily?.day === now.toISOString().slice(0, 10) ? daily : { points: 0, checked: false };
+}
+
+/**
  * Tells the month of the game that the challenge total of a local day belongs
  * to. The game counts in UTC, and tells the exact day of the last total only.
  */

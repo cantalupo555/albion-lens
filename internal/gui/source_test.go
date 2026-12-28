@@ -3,6 +3,7 @@ package gui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,6 +185,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	if _, ok := handle.FactionRank(handlers.FactionFortSterling, 0); ok {
 		t.Error("a rank before the start")
 	}
+	if got := handle.FactionDaily(); got != nil {
+		t.Errorf("daily rewards before the start = %v", got)
+	}
 	_ = handle.Start() // the capture fails, after the handler is ready
 	if err := handle.ChooseGameFolder(t.TempDir()); err == nil {
 		t.Error("a folder without the game gave no error")
@@ -200,6 +204,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	}
 	if got, ok := handle.FactionRank(handlers.FactionFortSterling, 14007247388); !ok || got.Title != "Paladin" || got.Next != "Paragon" {
 		t.Errorf("rank = %+v", got)
+	}
+	if got := handle.FactionDaily(); !slices.Equal(got, []int64{1250, 2500, 5000}) {
+		t.Errorf("daily rewards = %v", got)
 	}
 	if got := handle.Source().Snapshot().GameData; got.Folder != game || got.Items == 0 {
 		t.Errorf("got %+v", got)

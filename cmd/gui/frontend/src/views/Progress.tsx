@@ -15,6 +15,7 @@ import {
   challengeNow,
   FAME_TYPES,
   type FameType,
+  factionToday,
   formatDay,
   GROUPS,
   gainSeen,
@@ -201,7 +202,11 @@ function TypeCards(props: { character: CharacterDTO }) {
   );
 }
 
-function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null }) {
+function PointCards(props: {
+  character: CharacterDTO;
+  goals: ChallengeDTO | null;
+  factionDaily: number[];
+}) {
   const today = (kind: PointKind) => gainToday(props.character, kind, localDate(new Date()));
   const might = () => props.character.points.might?.days ?? [];
   const since = () => might()[0]?.date;
@@ -219,6 +224,18 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
     return now ? dailyBonus(now.daily) : "Change maps in the game to see it.";
   };
   const faction = () => props.character.faction || "Join a faction and change maps to see it.";
+  const factionNote = () => {
+    if (!props.character.faction || !props.factionDaily.length) {
+      return faction();
+    }
+    const { points, checked } = factionToday(props.character, new Date());
+    const goal = props.factionDaily.find((g) => points < g);
+    const reward = goal
+      ? `Daily reward: ${formatAmount(points)} / ${formatInt(goal)}`
+      : "Daily rewards: done";
+    const hint = goal && !checked ? "\nOpen the faction window in the game to check it." : "";
+    return `${faction()}\n${reward}${hint}`;
+  };
   const rank = () => {
     const now = props.character.rank;
     if (!now) {
@@ -257,7 +274,7 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
           label="Faction Points"
           value={amount(props.character.points.faction_points?.total)}
           today={today("faction_points")}
-          note={faction()}
+          note={factionNote()}
         />
         <TypeCard
           label="Faction Standing"
@@ -443,7 +460,11 @@ export default function Progress() {
               <ReSpecCard character={c()} />
             </div>
             <TypeCards character={c()} />
-            <PointCards character={c()} goals={progress()?.challenge ?? null} />
+            <PointCards
+              character={c()}
+              goals={progress()?.challenge ?? null}
+              factionDaily={progress()?.faction_daily ?? []}
+            />
             <section aria-labelledby="progress-by-day" class="mt-6">
               <h3 id="progress-by-day" class="section-title">
                 By day

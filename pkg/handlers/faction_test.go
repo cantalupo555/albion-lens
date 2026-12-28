@@ -48,7 +48,7 @@ func TestFactionByDay(t *testing.T) {
 		"faction_points_fort_sterling": {Since: fameDay1, Total: new(int64(1628516601)), Days: map[string]PointsDay{
 			"2026-12-27": {Total: new(int64(1628352399))},
 			"2026-12-28": {Total: new(int64(1628516601)), Gained: 164202},
-		}},
+		}, Daily: &DailyPoints{Day: "2026-12-28", Points: 164202}},
 		"faction_standing_fort_sterling": {Since: fameDay1, Total: new(int64(14007247388)), Days: map[string]PointsDay{
 			"2026-12-27": {Total: new(int64(14007200099))},
 			"2026-12-28": {Total: new(int64(14007247388)), Gained: 47289},
@@ -153,7 +153,7 @@ func TestFactionWithoutValues(t *testing.T) {
 	sendFactionPoints(h, byte(3), int32(10), nil)
 	sendStanding(h, byte(4), int32(5), nil)
 	checkPoints(t, h, map[PointKind]PointsHistory{
-		FactionFortSterling.Points():   {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 10}}},
+		FactionFortSterling.Points():   {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 10}}, Daily: &DailyPoints{Day: "2026-12-27", Points: 10}},
 		FactionFortSterling.Standing(): {Since: fameDay1, Total: new(int64(7)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(7)), Gained: 5}}},
 	})
 }
@@ -218,4 +218,65 @@ func TestFactionRank(t *testing.T) {
 	if got, ok := h.FactionRank(FactionThetford, 50000); !ok || got.Title != "Only of Thetford" {
 		t.Errorf("rank after an update of the game = %+v, %v", got, ok)
 	}
+}
+
+// The window showed 16 / 1,250 for the day and 16 / 25,000 for the week.
+func TestFactionPointsOfTheDay(t *testing.T) {
+	now := time.Date(2026, 12, 28, 23, 0, 0, 0, time.UTC)
+	h := fameHandler("Hero", now)
+	h.nowFunc = func() time.Time { return now }
+	check := func(when string, want *DailyPoints) {
+		t.Helper()
+		got := h.FameHistory()["Hero"].Points[FactionFortSterling.Points()].Daily
+		if (got == nil) != (want == nil) || got != nil && *got != *want {
+			t.Errorf("%s: %+v, want %+v", when, got, want)
+		}
+	}
+	window := func(points any) {
+		h.OnResponse(180, 0, "", photon.MapParams{0: make([]byte, 8), 1: points, 253: int16(events.OperationFactionCampaign)})
+	}
+	sendFame(h, 1000, 100)
+	window([]int32{5, 5})
+	checkPoints(t, h, nil) // without a faction
+	joinWithFaction(h, byte(4), []int64{0, 0, 0, 7, 0, 0}, map[any]any{byte(3): int64(100)})
+	check("after the map", nil)
+	sendFactionPoints(h, byte(3), nil, int64(90)) // some were spent
+	check("without a gain", nil)
+	sendFactionPoints(h, byte(3), int32(164202), int64(164292))
+	check("a gain", &DailyPoints{Day: "2026-12-28", Points: 164202})
+	window([]int32{300000, 900000})
+	check("the window", &DailyPoints{Day: "2026-12-28", Points: 300000, Checked: true})
+	window([]int32{900000, 310000})
+	check("the other order", &DailyPoints{Day: "2026-12-28", Points: 310000, Checked: true})
+	sendFactionPoints(h, byte(3), int32(10), int64(164302))
+	check("a gain after the window", &DailyPoints{Day: "2026-12-28", Points: 310010, Checked: true})
+	for _, points := range []any{nil, "text", []int32{}, []int32{1}, []int32{1, 2, 3}} {
+		window(points)
+	}
+	h.handleFactionCampaign(0, nil)
+	h.handleFactionCampaign(1, photon.MapParams{1: []int32{1, 1}})
+	check("answers without points", &DailyPoints{Day: "2026-12-28", Points: 310010, Checked: true})
+
+	now = now.Add(time.Hour) // midnight of the game
+	sendFactionPoints(h, byte(3), int32(20), int64(164322))
+	check("the next day", &DailyPoints{Day: "2026-12-29", Points: 20})
+	window([]byte{0, 0})
+	check("nothing yet", &DailyPoints{Day: "2026-12-29", Checked: true})
+
+	// The time of the game, not of the computer.
+	now = time.Date(2026, 12, 30, 0, 30, 0, 0, time.FixedZone("", 3600))
+	window([]int32{40, 40})
+	check("before midnight of the game", &DailyPoints{Day: "2026-12-29", Points: 40, Checked: true})
+	sendFactionPoints(h, byte(3), int32(2), int64(164324))
+	check("a gain then", &DailyPoints{Day: "2026-12-29", Points: 42, Checked: true})
+
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	if err := h.SaveFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	h = fameHandler("Hero", now)
+	if err := h.LoadFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	check("from the file", &DailyPoints{Day: "2026-12-29", Points: 42, Checked: true})
 }
