@@ -2463,3 +2463,40 @@ func TestServiceGameFolder(t *testing.T) {
 		t.Errorf("the page lost the diagnostics: %+v", logs)
 	}
 }
+
+// The icons ask for the folder at any moment. The race detector does the checking.
+func TestServiceGameFolderDuringStartAndStop(t *testing.T) {
+	for range 50 {
+		var order []string
+		sess := newFakeSession(&order)
+		sess.folder = "/game"
+		svc, _, _ := newTestService(t, sess)
+		running, stopped := make(chan struct{}), make(chan struct{})
+		var group sync.WaitGroup
+		group.Go(func() {
+			for i := 0; ; i++ {
+				if i == 1 {
+					close(running)
+				}
+				if got := svc.GameFolder(); got != "" && got != "/game" {
+					t.Errorf("folder = %q", got)
+				}
+				select {
+				case <-stopped:
+					if i > 0 {
+						return
+					}
+				default:
+				}
+			}
+		})
+		<-running
+		err := svc.Start()
+		svc.Stop()
+		close(stopped)
+		group.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -95,9 +95,16 @@ func TestPicturesFollowTheGame(t *testing.T) {
 	if _, err := pictures.PNG(first, "COIN"); err != nil {
 		t.Fatal(err)
 	}
-	// An update of the game moves the pictures.
 	moved := [4]int32{3, 1, 2, 2}
 	gametest.WritePictures(t, first, gametest.Sheet{Pictures: places{"COIN": moved}})
+	// Files that look the same are not read again: it takes long, for every icon.
+	setTimes(first, 0, 0)
+	same, err := pictures.PNG(first, "COIN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPicture(t, same, 0, [4]int32{0, 0, 2, 2})
+	// An update of the game moves the pictures.
 	setTimes(first, 1, 0)
 	data, err := pictures.PNG(first, "COIN")
 	if err != nil {
@@ -152,6 +159,7 @@ func TestPicturesLeaveOutWhatTheyCannotRead(t *testing.T) {
 	for name, bad := range map[string]gametest.Sheet{
 		"compressed": {Pictures: places{"BAD": {0, 0, 2, 2}}, Format: 12},
 		"cut":        {Pictures: places{"BAD": {0, 0, 2, 2}}, Cut: 4},
+		"no head":    {Pictures: places{"BAD": {0, 0, 2, 2}}, Cut: 81}, // 55 bytes left of 136
 		"too wide":   {Pictures: places{"BAD": {7, 0, 2, 2}}},
 		"too high":   {Pictures: places{"BAD": {0, 5, 2, 2}}},
 		"negative":   {Pictures: places{"BAD": {-1, 0, 2, 2}}},
