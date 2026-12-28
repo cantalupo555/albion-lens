@@ -1,6 +1,7 @@
 // Package icons gives the interface the pictures of the game's items. Each one is
 // downloaded from the game's official image service the first time it is needed,
-// and read from the disk afterwards.
+// and read from the disk afterwards. The ones that the service does not have are read
+// from the installed game each time.
 package icons
 
 import (
@@ -27,13 +28,13 @@ const Path = "/icons/"
 const (
 	service      = "https://render.albiononline.com/v1/item/"
 	size         = "64"
-	maxDownloads = 4
+	maxDownloads = 4       // and icons read from the game
 	maxBytes     = 1 << 20 // an icon has about 8 KB
 	timeout      = 10 * time.Second
 	retryAfter   = time.Minute // so that being offline does not mean endless requests
 )
 
-// ErrUnknown means that the service has no icon with this name.
+// ErrUnknown means that there is no icon with this name.
 var ErrUnknown = errors.New("unknown item")
 
 // itemName matches every item of the game, and nothing that could leave the
@@ -54,6 +55,7 @@ type Store struct {
 	folder  string // empty when icons cannot be stored
 	service string
 	client  *http.Client
+	game    func(name string) ([]byte, error) // for what the service does not have
 	now     func() time.Time
 	slots   chan struct{}
 	flights singleflight.Group
@@ -63,13 +65,16 @@ type Store struct {
 }
 
 // New returns a Store that keeps the icons in the user's cache folder. Without
-// one, the icons are downloaded again at each start.
-func New() *Store {
+// one, the icons are downloaded again at each start. Game returns the picture of an
+// item as a PNG from the installed game.
+func New(game func(name string) ([]byte, error)) *Store {
 	folder := ""
 	if cache, err := os.UserCacheDir(); err == nil {
 		folder = filepath.Join(cache, "albion-lens", "icons")
 	}
-	return newStore(folder, service)
+	store := newStore(folder, service)
+	store.game = game
+	return store
 }
 
 func newStore(folder, service string) *Store {
@@ -90,28 +95,54 @@ func newStore(folder, service string) *Store {
 // Get returns the icon of an item as a PNG. Several calls for the same icon share
 // one download, which goes on when ctx ends: the icon will be needed again.
 func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
+	found, err := s.get(ctx, name)
+	return found.png, err
+}
+
+// icon is a PNG. One that is fresh comes from the installed game, and may be another
+// the next time.
+type icon struct {
+	png   []byte
+	fresh bool
+}
+
+func (s *Store) get(ctx context.Context, name string) (icon, error) {
 	if !itemName.MatchString(name) {
-		return nil, ErrUnknown
+		return icon{}, ErrUnknown
 	}
 	result := s.flights.DoChan(name, func() (any, error) { return s.load(name) })
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return icon{}, ctx.Err()
 	case got := <-result:
-		if got.Err != nil {
-			return nil, got.Err
-		}
-		return got.Val.([]byte), nil
+		return got.Val.(icon), got.Err
 	}
 }
 
-func (s *Store) load(name string) ([]byte, error) {
+func (s *Store) load(name string) (icon, error) {
 	if s.folder != "" {
 		// A damaged file is simply downloaded again.
-		if icon, err := os.ReadFile(s.file(name)); err == nil && bytes.HasPrefix(icon, pngHeader) {
-			return icon, nil
+		if stored, err := os.ReadFile(s.file(name)); err == nil && bytes.HasPrefix(stored, pngHeader) {
+			return icon{png: stored}, nil
 		}
 	}
+	downloaded, err := s.fromService(name)
+	if errors.Is(err, ErrUnknown) && s.game != nil {
+		// Neither the answer nor the picture is kept: the game may be found later,
+		// updated or replaced by another one.
+		if picture, gameErr := s.fromGame(name); gameErr == nil {
+			return icon{png: picture, fresh: true}, nil
+		}
+	}
+	if err != nil {
+		return icon{}, err
+	}
+	// Without a stored copy the next start only downloads it again.
+	_ = s.save(name, downloaded)
+	return icon{png: downloaded}, nil
+}
+
+func (s *Store) fromService(name string) ([]byte, error) {
 	if err := s.failed(name); err != nil {
 		return nil, err
 	}
@@ -120,11 +151,14 @@ func (s *Store) load(name string) ([]byte, error) {
 	icon, err := s.download(name)
 	if err != nil {
 		s.remember(name, err)
-		return nil, err
 	}
-	// Without a stored copy the next start only downloads it again.
-	_ = s.save(name, icon)
-	return icon, nil
+	return icon, err
+}
+
+func (s *Store) fromGame(name string) ([]byte, error) {
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
+	return s.game(name)
 }
 
 func (s *Store) failed(name string) error {
@@ -210,7 +244,7 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		icon, err := s.Get(r.Context(), name)
+		found, err := s.get(r.Context(), name)
 		if err != nil {
 			// Not stored by the interface, which may ask again later.
 			w.Header().Set("Cache-Control", "no-store")
@@ -222,7 +256,11 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
-		w.Header().Set("Cache-Control", "max-age=86400")
-		_, _ = w.Write(icon)
+		keep := "max-age=86400"
+		if found.fresh {
+			keep = "no-store"
+		}
+		w.Header().Set("Cache-Control", keep)
+		_, _ = w.Write(found.png)
 	})
 }

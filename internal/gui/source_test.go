@@ -191,12 +191,18 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	if got := handle.FactionDaily(); got != nil {
 		t.Errorf("daily rewards before the start = %v", got)
 	}
+	if got := handle.GameFolder(); got != "" {
+		t.Errorf("folder before the start = %q", got)
+	}
 	_ = handle.Start() // the capture fails, after the handler is ready
 	if err := handle.ChooseGameFolder(t.TempDir()); err == nil {
 		t.Error("a folder without the game gave no error")
 	}
 	if err := handle.ChooseGameFolder(game); err != nil {
 		t.Fatal(err)
+	}
+	if got := handle.GameFolder(); got != game {
+		t.Errorf("folder = %q, want %q", got, game)
 	}
 	january := time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
 	if got, ok := handle.Challenge(january); !ok || got.Daily != 1200 || got.Total != 600000 {

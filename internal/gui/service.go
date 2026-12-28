@@ -243,6 +243,19 @@ func (s *Service) closeDone() {
 	s.stopOnce.Do(func() { close(s.done) })
 }
 
+// GameFolder returns the folder with the data of the game in use, or nothing
+// without one. It is cheap, and unlike GetSnapshot leaves the buffered diagnostics
+// alone.
+func (s *Service) GameFolder() string {
+	s.mu.Lock()
+	sess := s.session
+	s.mu.Unlock()
+	if sess == nil {
+		return ""
+	}
+	return sess.GameFolder()
+}
+
 // GetSnapshot returns the current snapshot. The first call after Start
 // also carries the diagnostics buffered before the frontend was ready
 // (flushed exactly once); later calls add no buffered logs. A call before

@@ -168,6 +168,8 @@ func (f *fakeSession) ChooseGameFolder(folder string) error {
 	return f.folderErr
 }
 
+func (f *fakeSession) GameFolder() string { return f.folder }
+
 func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
 
 func (f *fakeSession) ExportDiscoveredEvents(dir string) (string, error) {
@@ -1163,6 +1165,7 @@ func (nilSourceSession) Start() error                                     { retu
 func (nilSourceSession) Stop()                                            {}
 func (nilSourceSession) Source() Source                                   { return nil }
 func (nilSourceSession) StartPlaySession() error                          { return nil }
+func (nilSourceSession) GameFolder() string                               { return "" }
 func (nilSourceSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (nilSourceSession) ItemName(string) string                           { return "" }
 func (nilSourceSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
@@ -1653,6 +1656,7 @@ func (s *closingSession) Stop() {
 }
 func (s *closingSession) Source() Source          { return s.src }
 func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) GameFolder() string      { return "" }
 func (s *closingSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
 	return handlers.Rank{}, false
 }
@@ -1733,6 +1737,7 @@ func (s *stopEnqueueSession) Stop() {
 }
 func (s *stopEnqueueSession) Source() Source          { return s.src }
 func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) GameFolder() string      { return "" }
 func (s *stopEnqueueSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
 	return handlers.Rank{}, false
 }
@@ -2435,5 +2440,63 @@ func TestChooseGameFolderWithoutADialog(t *testing.T) {
 	defer svc.Stop()
 	if err := svc.ChooseGameFolder(); err == nil {
 		t.Error("no error")
+	}
+}
+
+func TestServiceGameFolder(t *testing.T) {
+	order := []string{}
+	sess := newFakeSession(&order)
+	svc, _, notify := newTestService(t, sess)
+	if got := svc.GameFolder(); got != "" {
+		t.Errorf("before the start = %q", got)
+	}
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Stop)
+	sess.folder = "/game"
+	notify()("warning", "kept")
+	if got := svc.GameFolder(); got != "/game" {
+		t.Errorf("folder = %q", got)
+	}
+	if logs := svc.GetSnapshot().Logs; len(logs) != 1 || logs[0].Message != "kept" {
+		t.Errorf("the page lost the diagnostics: %+v", logs)
+	}
+}
+
+// The icons ask for the folder at any moment. The race detector does the checking.
+func TestServiceGameFolderDuringStartAndStop(t *testing.T) {
+	for range 50 {
+		var order []string
+		sess := newFakeSession(&order)
+		sess.folder = "/game"
+		svc, _, _ := newTestService(t, sess)
+		running, stopped := make(chan struct{}), make(chan struct{})
+		var group sync.WaitGroup
+		group.Go(func() {
+			for i := 0; ; i++ {
+				if i == 1 {
+					close(running)
+				}
+				if got := svc.GameFolder(); got != "" && got != "/game" {
+					t.Errorf("folder = %q", got)
+				}
+				select {
+				case <-stopped:
+					if i > 0 {
+						return
+					}
+				default:
+				}
+			}
+		})
+		<-running
+		err := svc.Start()
+		svc.Stop()
+		close(stopped)
+		group.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

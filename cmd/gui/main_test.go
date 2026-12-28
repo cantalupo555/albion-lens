@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -26,6 +27,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/internal/icons"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -608,4 +610,68 @@ func TestServiceOptions(t *testing.T) {
 	if !strings.Contains(strings.Join(warnings, "\n"), "could not load persisted state") {
 		t.Errorf("warnings = %q", warnings)
 	}
+}
+
+type gameSource struct{ gui.Source }
+
+func (gameSource) Events() <-chan backend.GameEvent { return nil }
+func (gameSource) Stats() <-chan *photon.Stats      { return nil }
+func (gameSource) OnlineStatus() <-chan bool        { return nil }
+
+type gameSession struct {
+	gui.SessionHandle
+	folder *string
+}
+
+func (s gameSession) Start() error       { return nil }
+func (s gameSession) Stop()              {}
+func (s gameSession) Source() gui.Source { return gameSource{} }
+func (s gameSession) GameFolder() string { return *s.folder }
+
+type unknownItems struct{}
+
+func (unknownItems) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+}
+
+// TestAppOptionsUseTheGamePictures asks the application for icons that the image
+// service does not have.
+func TestAppOptionsUseTheGamePictures(t *testing.T) {
+	gametest.Isolate(t)
+	network := http.DefaultTransport
+	http.DefaultTransport = unknownItems{}
+	t.Cleanup(func() { http.DefaultTransport = network })
+	game := func(picture string) string {
+		folder := filepath.Join(t.TempDir(), "StreamingAssets", "GameData")
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		gametest.WritePictures(t, folder, gametest.Sheet{Pictures: map[string][4]int32{picture: {0, 0, 2, 2}}})
+		return folder
+	}
+	folder := ""
+	svc := gui.NewService(gui.ServiceOptions{
+		NewSession: func(func(string, string)) gui.SessionHandle { return gameSession{folder: &folder} },
+		Emitter:    &appEmitter{},
+	})
+	assets := appOptions(svc).Assets
+	ask := func(name string, want int) {
+		t.Helper()
+		icon := httptest.NewRecorder()
+		assets.Middleware(assets.Handler).ServeHTTP(icon, httptest.NewRequest("GET", icons.Path+name+".png", nil))
+		if icon.Code != want || (want == 200) != strings.HasPrefix(icon.Body.String(), "\x89PNG") {
+			t.Errorf("%s: status %d with %d bytes, want %d", name, icon.Code, icon.Body.Len(), want)
+		}
+	}
+	ask("COIN", 404) // before the start
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Stop)
+	ask("COIN", 404) // no game yet
+	folder = game("COIN")
+	ask("COIN", 200)
+	ask("BONE", 404)
+	folder = game("BONE") // the user chose another one
+	ask("BONE", 200)
 }
