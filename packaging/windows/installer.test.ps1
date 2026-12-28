@@ -49,7 +49,10 @@ function Assert-Installed($step, $expectedTui, $expectedGui, [switch]$WithoutOpt
     Assert (Test-Path $installed) "${step}: $installed is missing"
     Assert ((Get-FileHash $installed).Hash -eq (Get-FileHash $pair[0]).Hash) "${step}: $installed is not $($pair[0])"
   }
-  Assert (-not (Test-Path "$app\$oldGui")) "${step}: $oldGui is still there"
+  if (Test-Path "$app\$oldGui") {
+    Select-String -Path $log -Pattern $oldGui, 'Old GUI' -SimpleMatch | ForEach-Object { $_.Line }
+    throw "FAIL: ${step}: $oldGui is still there"
+  }
   $shell = New-Object -ComObject WScript.Shell
   $links = @(@("$menu\Albion Lens.lnk", 'Albion Lens.exe'), @("$menu\Albion Lens (terminal).lnk", 'albion-lens.exe'))
   $path = $original
@@ -106,6 +109,32 @@ foreach ($file in $Setup, $NewerSetup) {
   Assert ($version -eq "$NewerVersion.0") "${file}: file version is $version"
 }
 'ok (upgrade)'
+
+# Another program, such as an antivirus, reads the old GUI when Setup deletes it. It
+# lets go only after Setup said that the file is in use.
+Copy-Item $Gui "$app\$oldGui"
+Remove-Item $log
+$reader = Start-Job -ArgumentList "$app\$oldGui", $log {
+  param($file, $log)
+  $open = [IO.File]::Open($file, 'Open', 'Read', 'Read')
+  'reading'
+  for ($i = 0; $i -lt 240; $i++) {
+    if (Select-String -Path $log -Pattern 'Old GUI: in use' -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { 'asked'; break }
+    Start-Sleep -Milliseconds 250
+  }
+  $open.Close()
+}
+try {
+  for ($i = 0; $i -lt 120 -and (Receive-Job $reader -Keep) -notcontains 'reading'; $i++) { Start-Sleep -Milliseconds 250 }
+  Assert ((Receive-Job $reader -Keep) -contains 'reading') 'old GUI in use: it could not be opened'
+  # Otherwise Setup would close the reader.
+  Invoke-Silently $NewerSetup @('/NOCLOSEAPPLICATIONS')
+  Assert ((Receive-Job $reader -Keep) -contains 'asked') 'old GUI in use: Setup did not notice'
+} finally {
+  Remove-Job $reader -Force
+}
+Assert-Installed 'old GUI in use' $NewerTui $NewerGui
+'ok (old GUI in use)'
 
 # Installing again without the options must undo them.
 Invoke-Silently $NewerSetup @('/TASKS=""')

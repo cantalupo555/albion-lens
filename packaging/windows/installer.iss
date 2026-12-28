@@ -52,7 +52,8 @@ Source: "{#SourceDir}\albion-lens.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\Albion Lens.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
-; The name of the GUI up to 0.9.0.
+; The name of the GUI up to 0.9.0. This tries only once, so RemoveOldGui goes on.
+; It stays here because it also makes Setup close the program when it is open.
 Type: files; Name: "{app}\albion-lens-gui.exe"
 ; Inno Setup keeps the shortcut of an earlier installation by itself.
 Type: files; Name: "{autodesktop}\Albion Lens.lnk"; Tasks: not desktopicon
@@ -126,10 +127,32 @@ begin
     WritePath(Paths + ';' + Dir);
 end;
 
+{ An antivirus may still be reading the old GUI when Setup deletes it. Waits a few
+  seconds for it, and otherwise leaves the file for the next installation. }
+procedure RemoveOldGui;
+var
+  OldGui: String;
+  Tries: Integer;
+begin
+  OldGui := ExpandConstant('{app}\albion-lens-gui.exe');
+  for Tries := 1 to 20 do
+  begin
+    if not FileExists(OldGui) then
+      exit;
+    if not DeleteFile(OldGui) then
+      Log('Old GUI: in use, try ' + IntToStr(Tries));
+    if FileExists(OldGui) then
+      Sleep(500);
+  end;
+  if FileExists(OldGui) then
+    Log('Old GUI: could not be deleted');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep <> ssPostInstall then
     exit;
+  RemoveOldGui;
   if WizardIsTaskSelected('addtopath') then
     AddToPath(ExpandConstant('{app}'))
   else
