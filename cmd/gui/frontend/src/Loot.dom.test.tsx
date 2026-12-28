@@ -379,15 +379,41 @@ it("moves between the tabs with the arrow keys", async () => {
   await open(read());
   const key = (name: string) => {
     const list = document.querySelector('[role="tablist"]');
-    list?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    list?.dispatchEvent(event);
     flush();
     const on = document.querySelector('[role="tab"][aria-selected="true"]');
-    return [on?.textContent, on?.getAttribute("tabindex"), document.activeElement === on];
+    const off = document.querySelector('[role="tab"][aria-selected="false"]');
+    return {
+      on: on?.textContent,
+      order: [on?.getAttribute("tabindex"), off?.getAttribute("tabindex")],
+      focused: document.activeElement === on,
+      prevented: event.defaultPrevented,
+    };
   };
-  expect(key("ArrowRight")).toEqual(["Others' loot", "0", true]);
-  expect(key("a")).toEqual(["Others' loot", "0", true]);
-  expect(key("ArrowRight")).toEqual(["My loot", "0", true]);
-  expect(key("ArrowLeft")).toEqual(["Others' loot", "0", true]);
+  const mine = { on: "My loot", order: ["0", "-1"], focused: true, prevented: true };
+  const others = { ...mine, on: "Others' loot" };
+  expect(key("ArrowRight")).toEqual(others);
+  // The other keys keep what they do, such as Enter.
+  expect(key("Enter")).toEqual({ ...others, prevented: false });
+  expect(key("ArrowRight")).toEqual(mine);
+  expect(key("ArrowLeft")).toEqual(others);
+  const panel = document.querySelector('[role="tabpanel"]');
+  for (const t of document.querySelectorAll('[role="tab"]')) {
+    expect(t.getAttribute("aria-controls")).toBe(panel?.id);
+  }
+});
+
+it("tells since when the loot of others is kept", async () => {
+  const data = read();
+  const [hero, alt] = data.characters;
+  if (hero && alt) {
+    hero.others.periods.today = alt.periods.today; // without records
+  }
+  await open(data);
+  tab("Others' loot");
+  expect(text()).toContain("No loot in this period.");
+  expect(text()).toContain("The loot of others seen by Hero is kept since 2026-12-27");
 });
 
 it("tells apart no loot of the player and none of others", async () => {

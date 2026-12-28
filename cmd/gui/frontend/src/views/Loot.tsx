@@ -289,7 +289,7 @@ function LootPanel(props: {
         >
           <EmptyState
             title="No loot in this period."
-            hint={`${props.name} has a history since ${formatDateTime(props.list.since)}.`}
+            hint={`${props.others ? `The loot of others seen by ${props.name} is kept` : `${props.name} has a history`} since ${formatDateTime(props.list.since)}.`}
           />
         </Show>
       }
