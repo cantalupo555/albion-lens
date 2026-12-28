@@ -553,11 +553,15 @@ it("shows the points and the standing of the faction", async () => {
   };
   await ranked("Paladin", "Paragon", 2000000);
   expect(text()).toContain("162,851+16 todayFort Sterling");
-  expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayPaladin, next: Paragon");
+  expect(text()).toContain(
+    "1,400,724 / 2,000,000+4.72 todayFort Sterling · Paladin, next: Paragon",
+  );
   await ranked("Archon on the Mountain", "", 0);
-  expect(text()).toContain("1,400,724+4.72 todayArchon on the Mountain, the highest rank");
+  expect(text()).toContain(
+    "1,400,724+4.72 todayFort Sterling · Archon on the Mountain, the highest rank",
+  );
   await ranked("Paladin", "", 2000000); // the game has no title for the next one
-  expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayPaladinBy day");
+  expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayFort Sterling · PaladinBy day");
 
   // A new faction, before its first points.
   await open({ characters: [hero({ faction: "Martlock" })] });

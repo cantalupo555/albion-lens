@@ -222,7 +222,7 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
       return faction();
     }
     const next = now.next && `, next: ${now.next}`;
-    return `${now.title}${now.next_at ? next : ", the highest rank"}`;
+    return `${faction()} · ${now.title}${now.next_at ? next : ", the highest rank"}`;
   };
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
