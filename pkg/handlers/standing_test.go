@@ -64,6 +64,10 @@ func TestStandingRank(t *testing.T) {
 		if got, ok := h.StandingRank(kind, 242428675); !ok || got != want {
 			t.Errorf("%s = %+v, %v; want %+v", kind, got, ok, want)
 		}
+		want = Rank{Title: "Second of " + name}
+		if got, ok := h.StandingRank(kind, 500000000); !ok || got != want {
+			t.Errorf("%s from 50,000 = %+v, %v; want %+v", kind, got, ok, want)
+		}
 	}
 	if got, ok := h.StandingRank(PointsMight, 0); ok {
 		t.Errorf("rank of Might = %+v", got)

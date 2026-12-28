@@ -216,6 +216,27 @@ describe("series", () => {
     }
   });
 
+  it("follows every standing from its own first day", () => {
+    for (const metric of STANDINGS) {
+      const points = {
+        since: "",
+        total: 50,
+        days: [
+          { date: "2026-12-27", total: 30, gained: 0 },
+          { date: "2026-12-29", total: 50, gained: 20 },
+        ],
+        daily: null,
+      };
+      const one = { ...hero, types_since: null, points: { [metric]: points } };
+      expect(values(one, metric, "2026-12-30")).toEqual([
+        ["27", 0, 30],
+        ["28", 0, 30],
+        ["29", 20, 50],
+        ["30", 0, 50],
+      ]);
+    }
+  });
+
   it("starts the challenge again with the month of the game", () => {
     const challenge = (days: [string, number | null][], daily: string) => ({
       ...hero,

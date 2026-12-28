@@ -211,6 +211,12 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	if got, ok := handle.StandingRank(handlers.StandingBrecilien, 0); !ok || got.Title != "Neutral" || got.Next != "Accepted" {
 		t.Errorf("rank of Brecilien = %+v", got)
 	}
+	if got, ok := handle.StandingRank(handlers.StandingBrecilien, 500000000); !ok || got.Title != "Accepted" {
+		t.Errorf("next rank of Brecilien = %+v", got)
+	}
+	if got, ok := handle.StandingRank(handlers.StandingDragons, 499999999); !ok || got.Title != "Novice" {
+		t.Errorf("rank of the dragons = %+v", got)
+	}
 	if got := handle.FactionDaily(); !slices.Equal(got, []int64{1250, 2500, 5000}) {
 		t.Errorf("daily rewards = %v", got)
 	}
