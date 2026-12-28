@@ -249,23 +249,23 @@ func (c *totalCounters) addRespecSilver(n int64, t time.Time) {
 	c.mu.Unlock()
 }
 
-// bucketCount attributes a +1 count to a discrete field (kills/deaths/loot) in
+// bucketCount adds n to a discrete field (kills/deaths/loot) in
 // the session and both buckets. Caller must hold c.mu (write).
-func (c *totalCounters) bucketCount(t time.Time, field string) {
+func (c *totalCounters) bucketCount(t time.Time, field string, n int64) {
 	c.begin(t)
 	c.maybePruneLocked(t)
 	dk := t.Format("2006-01-02")
 	d := c.daily[dk]
 	switch field {
 	case "kills":
-		d.Kills++
-		c.session.Kills++
+		d.Kills += n
+		c.session.Kills += n
 	case "deaths":
-		d.Deaths++
-		c.session.Deaths++
+		d.Deaths += n
+		c.session.Deaths += n
 	case "loot":
-		d.Loot++
-		c.session.Loot++
+		d.Loot += n
+		c.session.Loot += n
 	}
 	c.daily[dk] = d
 
@@ -273,11 +273,11 @@ func (c *totalCounters) bucketCount(t time.Time, field string) {
 	h := c.hourly[hk]
 	switch field {
 	case "kills":
-		h.Kills++
+		h.Kills += n
 	case "deaths":
-		h.Deaths++
+		h.Deaths += n
 	case "loot":
-		h.Loot++
+		h.Loot += n
 	}
 	c.hourly[hk] = h
 }
@@ -285,21 +285,21 @@ func (c *totalCounters) bucketCount(t time.Time, field string) {
 func (c *totalCounters) addKill(t time.Time) {
 	c.mu.Lock()
 	c.kills++
-	c.bucketCount(t, "kills")
+	c.bucketCount(t, "kills", 1)
 	c.mu.Unlock()
 }
 
 func (c *totalCounters) addDeath(t time.Time) {
 	c.mu.Lock()
 	c.deaths++
-	c.bucketCount(t, "deaths")
+	c.bucketCount(t, "deaths", 1)
 	c.mu.Unlock()
 }
 
-func (c *totalCounters) addLoot(t time.Time) {
+func (c *totalCounters) addLoot(amount int64, t time.Time) {
 	c.mu.Lock()
-	c.loot++
-	c.bucketCount(t, "loot")
+	c.loot += amount
+	c.bucketCount(t, "loot", amount)
 	c.mu.Unlock()
 }
 
@@ -1707,12 +1707,8 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 			}
 		}
 
-		// Item loot counts every event the client sees (not just the local
-		// player's loot), because the total volume of nearby loot is useful
-		// context. Silver is different — only the local player's silver
-		// contributes to the session total (see the silver branch above).
-		h.stats.addLoot(h.nowFunc())
-
+		// This is what others take. The items of the player do not come here, and
+		// takeLocked counts them.
 		// Message formatting is now handled by the frontend (TUI)
 		h.notifyEvent("loot", "", &LootEventData{
 			LootedBy:   lootedBy,

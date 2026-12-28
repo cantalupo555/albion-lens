@@ -90,20 +90,25 @@ func seedSnapshotHandler(t *testing.T) *handlers.AlbionHandler {
 			events.ParamEventCode: int16(events.EventDied),
 		})
 	}
-	for i := 0; i < 4; i++ {
-		h.OnEvent(0, photon.MapParams{
-			1:                     "Mob",
-			2:                     "Tester",
-			3:                     false,
-			4:                     int32(123),
-			5:                     int32(1),
-			events.ParamEventCode: int16(events.EventOtherGrabbedLoot),
-		})
-	}
+	takeLoot(h, 4)
 	h.ExitDungeon(entered.Add(10 * time.Minute))
 	h.EnterDungeon(time.Now())
 	h.UpdateActiveRunTier(9)
 	return h
+}
+
+// takeLoot takes everything from a bag, as the player "Tester".
+func takeLoot(h *handlers.AlbionHandler, amount int32) {
+	send := func(event events.EventCode, params photon.MapParams) {
+		params[events.ParamEventCode] = int16(event)
+		h.OnEvent(0, params)
+	}
+	bag := []byte("bag")
+	send(events.EventNewLoot, photon.MapParams{0: int32(1), 3: "@MOB"})
+	send(events.EventNewSimpleItem, photon.MapParams{0: int32(2), 1: int16(123), 2: amount})
+	send(events.EventAttachItemContainer, photon.MapParams{0: int32(1), 1: bag, 3: []int32{2}})
+	h.OnRequest(1, photon.MapParams{0: bag, 4: []int32{2}, 5: []int32{amount}, 253: int16(events.OperationInventoryMoveItems)})
+	send(events.EventInventoryState, photon.MapParams{0: []int32{0}, 2: bag})
 }
 
 // TestBuildSnapshotFromHandler verifies BuildSnapshot maps handler totals,

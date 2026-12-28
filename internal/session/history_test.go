@@ -392,8 +392,8 @@ func TestManagerRecordsPlaySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := stored.Recent(10)
-	if len(got) != 1 || got[0].StatValues != (handlers.StatValues{Fame: 7}) {
-		t.Errorf("stored = %+v, want one session with 7 fame", got)
+	if len(got) != 1 || got[0].StatValues != (handlers.StatValues{Fame: 7, Loot: 2}) {
+		t.Errorf("stored = %+v, want one session with 7 fame and the loot", got)
 	}
 	if err := m.StartPlaySession(); err == nil {
 		t.Error("StartPlaySession after Stop = nil, want an error")

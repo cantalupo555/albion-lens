@@ -70,6 +70,20 @@ func checkLoot(t *testing.T, h *AlbionHandler, want ...Loot) {
 	}
 }
 
+// checkCountedLoot also expects the counter to have the same items. It is not for
+// histories read from a file, which the counter does not come from.
+func checkCountedLoot(t *testing.T, h *AlbionHandler, want ...Loot) {
+	t.Helper()
+	checkLoot(t, h, want...)
+	var amount int64
+	for _, l := range want {
+		amount += l.Amount
+	}
+	if counted := int64(h.GetTotalLoot()); counted != amount {
+		t.Errorf("counted %d items, want %d", counted, amount)
+	}
+}
+
 func TestLootTakeAll(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)
@@ -79,17 +93,27 @@ func TestLootTakeAll(t *testing.T) {
 	describeStack(h, 114226, 255, 13, nil) // without a value
 	openContainer(h, 114221, 114222, 114223, 114226)
 	takeAll(h, []byte{2, 1, 13}, 114222, 114223, 114226)
-	checkLoot(t, h) // not until the server agrees
+	checkCountedLoot(t, h) // not until the server agrees
 	containerState(h, bagID, []byte{0, 0, 0})
 	describeStack(h, 114222, 190, 2, int32(8847709))
 	containerState(h, ownID, []int32{114079, 114222, 114223, 114226, 0})
 	sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+	snap := h.TotalSnapshot()
+	for period, got := range map[string]int64{
+		"session": h.CurrentStats(now).Session.Loot,
+		"day":     snap.Daily[now.Format("2006-01-02")].Loot,
+		"hour":    snap.Hourly[now.Format("2006-01-02T15")].Loot,
+	} {
+		if got != 16 {
+			t.Errorf("counted %d items in the %s, want 16", got, period)
+		}
+	}
 	want := []Loot{
 		{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 2, Value: 2 * 8847709},
 		{Item: "#202", From: mobName, Map: "3205", First: now, Last: now, Amount: 1, Value: 8928592},
 		{Item: "#255", From: mobName, Map: "3205", First: now, Last: now, Amount: 13},
 	}
-	checkLoot(t, h, want...)
+	checkCountedLoot(t, h, want...)
 
 	// The second bag has empty slots, and one stack joins another in the bag.
 	now = now.Add(3 * time.Minute)
@@ -103,7 +127,7 @@ func TestLootTakeAll(t *testing.T) {
 	sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(111920), 1: byte(3)})
 	want[1].Last, want[1].Amount, want[1].Value = now, 2, 2*8928592
 	want = append(want, Loot{Item: "#205", From: mobName, Map: "3205", First: now, Last: now, Amount: 1, Value: 5217010})
-	checkLoot(t, h, want...)
+	checkCountedLoot(t, h, want...)
 }
 
 func TestSourceName(t *testing.T) {
@@ -140,7 +164,7 @@ func TestLootOneByOne(t *testing.T) {
 		{Item: "#3045", Quality: 4, From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1, Value: 5114768188},
 		{Item: "#3272", From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1},
 	}
-	checkLoot(t, h, want...)
+	checkCountedLoot(t, h, want...)
 
 	moveOne(h, byte(2), bagID, bagID) // to another slot of the chest
 	putStack(h, 3, ownID)
@@ -153,11 +177,11 @@ func TestLootOneByOne(t *testing.T) {
 	moveOne(h, byte(2), bagID, ownID)
 	putStack(h, 3, bagID) // it stayed
 	putStack(h, 9, ownID) // another stack
-	checkLoot(t, h, want...)
+	checkCountedLoot(t, h, want...)
 	putStack(h, 3, ownID)
 	moveOne(h, byte(2), bagID, ownID)
 	putStack(h, 3, ownID) // only once
-	checkLoot(t, h, append(want, Loot{
+	checkCountedLoot(t, h, append(want, Loot{
 		Item: "#12248", From: "CHEST", Map: "3205", First: now, Last: now, Amount: 12, Value: 12 * 55976575,
 	})...)
 }
@@ -251,7 +275,7 @@ func TestLootOfNobody(t *testing.T) {
 			describeStack(h, 12, 202, 1, nil)
 			openContainer(h, 10, 11, 12)
 			act(h)
-			checkLoot(t, h)
+			checkCountedLoot(t, h)
 		})
 	}
 }
@@ -267,6 +291,20 @@ func TestLootWithoutACharacter(t *testing.T) {
 	if got := h.LootHistory(); len(got) != 0 {
 		t.Errorf("loot = %+v, want none", got)
 	}
+	if got := h.GetTotalLoot(); got != 0 {
+		t.Errorf("counted %d items, want none", got)
+	}
+}
+
+func TestLootPartOfAStack(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 10, mobName)
+	describeStack(h, 11, 190, 9, int32(100))
+	openContainer(h, 10, 11)
+	takeAll(h, []byte{4}, 11)
+	containerState(h, bagID, []byte{0})
+	checkCountedLoot(t, h, Loot{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 4, Value: 400})
 }
 
 func TestLootFromTwoOpenBags(t *testing.T) {
