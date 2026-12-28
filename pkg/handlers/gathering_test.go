@@ -259,6 +259,21 @@ func TestGatheringNeedsTheCurrentMap(t *testing.T) {
 	checkGathering(t, h)
 }
 
+// The ChangeCluster response comes seconds before the Join response, and sometimes
+// again after it.
+func TestGatheringWhileTheMapLoads(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	change := func() { h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "9999"}) }
+	change()
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // late, from the map before
+	checkGathering(t, h)
+	enterMap(h, int32(77), "9999")
+	change()
+	harvest(h, int32(77), int16(979), byte(1), nil, nil)
+	checkGathering(t, h, Gathering{Item: "T5_ROCK", Map: "9999", First: now, Last: now, Harvests: 1, Amount: 1})
+}
+
 // Each capture device has its own goroutine. Needs the race detector.
 func TestGatheringDuringMapChanges(t *testing.T) {
 	now := fameDay1
