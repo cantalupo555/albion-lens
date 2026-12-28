@@ -48,7 +48,7 @@ func TestFactionByDay(t *testing.T) {
 		"faction_points_fort_sterling": {Since: fameDay1, Total: new(int64(1628516601)), Days: map[string]PointsDay{
 			"2026-12-27": {Total: new(int64(1628352399))},
 			"2026-12-28": {Total: new(int64(1628516601)), Gained: 164202},
-		}, Daily: &DailyPoints{Day: "2026-12-28", Points: 164202}},
+		}, Daily: &DailyPoints{Day: later.UTC().Format(time.DateOnly), Points: 164202}},
 		"faction_standing_fort_sterling": {Since: fameDay1, Total: new(int64(14007247388)), Days: map[string]PointsDay{
 			"2026-12-27": {Total: new(int64(14007200099))},
 			"2026-12-28": {Total: new(int64(14007247388)), Gained: 47289},
@@ -153,7 +153,7 @@ func TestFactionWithoutValues(t *testing.T) {
 	sendFactionPoints(h, byte(3), int32(10), nil)
 	sendStanding(h, byte(4), int32(5), nil)
 	checkPoints(t, h, map[PointKind]PointsHistory{
-		FactionFortSterling.Points():   {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 10}}, Daily: &DailyPoints{Day: "2026-12-27", Points: 10}},
+		FactionFortSterling.Points():   {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 10}}, Daily: &DailyPoints{Day: fameDay1.UTC().Format(time.DateOnly), Points: 10}},
 		FactionFortSterling.Standing(): {Since: fameDay1, Total: new(int64(7)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(7)), Gained: 5}}},
 	})
 }
@@ -233,7 +233,7 @@ func TestFactionPointsOfTheDay(t *testing.T) {
 		}
 	}
 	window := func(points any) {
-		h.OnResponse(180, 0, "", photon.MapParams{0: make([]byte, 8), 1: points, 253: int16(events.OperationFactionCampaign)})
+		h.OnResponse(180, 0, "", photon.MapParams{0: make([]byte, 8), 1: points, 253: int16(436)})
 	}
 	sendFame(h, 1000, 100)
 	window([]int32{5, 5})

@@ -601,6 +601,9 @@ it("shows the daily reward of the faction", async () => {
   expect(await note(5000, false)).toBe("Fort Sterling\nDaily rewards: done");
   expect(await note(16, true, "2026-12-26")).toBe(`Fort Sterling\nDaily reward: 0 / 1,250${hint}`);
   expect(await note(null)).toBe(`Fort Sterling\nDaily reward: 0 / 1,250${hint}`);
+  await open({ characters: [hero({ faction: "Fort Sterling" })] }); // the game did not tell the goals
+  expect(text()).toContain("Faction Points–Fort Sterling");
+  expect(text()).not.toContain("Daily reward");
   await open({ characters: [hero()], faction_daily: [1250] });
   expect(text()).not.toContain("Daily reward");
   expect(text()).toContain("Faction Points–Join a faction and change maps to see it.");

@@ -264,6 +264,9 @@ func TestGetProgressWithoutGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Stop()
+	if progress, err := svc.GetProgress(); err != nil || progress.FactionDaily == nil || len(progress.FactionDaily) != 0 {
+		t.Errorf("daily rewards = %#v, %v; want an empty list", progress.FactionDaily, err)
+	}
 	if progress, err := svc.GetProgress(); err != nil || progress.Challenge != nil {
 		t.Errorf("goals = %+v, %v; want none", progress.Challenge, err)
 	}
