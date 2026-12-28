@@ -1,16 +1,19 @@
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import {
   type ChallengeDTO,
   type CharacterDTO,
   getProgress,
   type PointKind,
-  type ProgressDTO,
   type RankDTO,
 } from "../api";
+import CharacterSelect, { characterKey } from "../components/CharacterSelect";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
 import ProgressChart from "../components/ProgressChart";
+import SummaryCard from "../components/SummaryCard";
+import Toggle from "../components/Toggle";
 import { formatAmount, formatDateTime, formatInt } from "../format";
+import { createHistory } from "../history";
 import {
   type Choice,
   challengeNow,
@@ -35,32 +38,10 @@ import {
 import { loadProgressChoice, saveProgressChoice } from "../settingsStorage";
 import { snapshot } from "../store";
 
-/** The history changes with play, and nothing announces it. */
-export const REFRESH_MS = 5000;
-
 const MODES: { id: Choice["mode"]; label: string }[] = [
   { id: "gain", label: "Gain per day" },
   { id: "total", label: "Total" },
 ];
-
-const keyOf = (c: CharacterDTO) => `${c.server}/${c.name}`;
-
-function Toggle(props: { on: boolean; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={props.on ? "true" : "false"}
-      onClick={() => props.onClick()}
-      class={`rounded-full border px-3 py-1 text-xs focus-visible:outline-2 focus-visible:outline-gold-bright ${
-        props.on
-          ? "border-gold bg-gold/15 font-medium text-gold-bright"
-          : "border-white/15 text-mist hover:text-fg"
-      }`}
-    >
-      {props.label}
-    </button>
-  );
-}
 
 function TotalCard(props: { character: CharacterDTO }) {
   const c = () => props.character;
@@ -331,16 +312,6 @@ function StandingCards(props: { character: CharacterDTO }) {
   );
 }
 
-function SummaryCard(props: { label: string; value: string; note: string }) {
-  return (
-    <div class="rounded-xl border border-white/10 bg-panel p-4">
-      <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
-      <p class="mt-1 text-xl font-semibold tabular-nums">{props.value}</p>
-      <p class="mt-1 text-xs text-mist">{props.note}</p>
-    </div>
-  );
-}
-
 function PeriodSummary(props: { character: CharacterDTO; days: number }) {
   const s = createMemo(() => summarize(props.character, props.days, localDate(new Date())));
   const played = () => (s().played === 1 ? "1 day played" : `${s().played} days played`);
@@ -393,49 +364,15 @@ function PeriodSummary(props: { character: CharacterDTO; days: number }) {
 }
 
 export default function Progress() {
-  const [progress, setProgress] = createSignal<ProgressDTO | undefined>(undefined);
-  const [error, setError] = createSignal("");
+  const { data: progress, error } = createHistory(getProgress);
   const [picked, setPicked] = createSignal("");
   const [choice, setChoice] = createSignal(parseChoice(loadProgressChoice()));
-
-  onSettled(() => {
-    let closed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      let next: ProgressDTO | undefined;
-      let failure = "";
-      try {
-        next = await getProgress();
-        failure = next.error && `Some histories could not be read. ${next.error}`;
-      } catch (err: unknown) {
-        failure = `Could not read the history: ${String(err)}`;
-      }
-      if (closed) {
-        return;
-      }
-      if (next) {
-        setProgress(next);
-      }
-      setError(failure);
-      timer = setTimeout(refresh, REFRESH_MS);
-    };
-    void refresh();
-    return () => {
-      closed = true;
-      clearTimeout(timer);
-    };
-  });
 
   const characters = () => progress()?.characters ?? [];
   // Without a pick, the first one: who is playing, or who played last.
   const character = createMemo(
-    () => characters().find((c) => keyOf(c) === picked()) ?? characters()[0],
+    () => characters().find((c) => characterKey(c) === picked()) ?? characters()[0],
   );
-  // By name, since a select shows the wrong option when the chosen one moves.
-  const options = () =>
-    characters()
-      .map((c) => ({ key: keyOf(c), label: `${c.name} (${c.server})` }))
-      .sort((a, b) => a.label.localeCompare(b.label));
   const change = (next: Partial<Choice>) => {
     const all = { ...choice(), ...next };
     setChoice(all);
@@ -449,23 +386,7 @@ export default function Progress() {
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
       <PageHeader title="Progress" description="How your character grows, day by day.">
-        <Show when={characters().length > 1}>
-          <label class="flex shrink-0 items-center gap-2 text-xs text-mist">
-            Character
-            <select
-              class="rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
-              onChange={(e) => setPicked(e.currentTarget.value)}
-            >
-              <For each={options()} keyed={(o) => o.key}>
-                {(o) => (
-                  <option value={o().key} selected={o().key === keyOf(character() as CharacterDTO)}>
-                    {o().label}
-                  </option>
-                )}
-              </For>
-            </select>
-          </label>
-        </Show>
+        <CharacterSelect characters={characters()} selected={character()} onPick={setPicked} />
       </PageHeader>
       <Show when={error()}>
         <p
