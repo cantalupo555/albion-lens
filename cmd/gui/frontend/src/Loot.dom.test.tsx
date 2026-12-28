@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { render } from "@solidjs/web";
+import { flush } from "solid-js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { LootDTO } from "./api";
+
+const api = vi.hoisted(() => ({ getLoot: vi.fn() }));
+vi.mock("./api", () => api);
+
+import { formatDateTime } from "./format";
+import { REFRESH_MS } from "./history";
+import Loot from "./views/Loot";
+
+// Written by the backend's test, so that both sides agree on the format.
+const read = (): LootDTO =>
+  JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("../../../../internal/gui/testdata/loot.json", `file://${__filename}`)),
+      "utf8",
+    ),
+  );
+
+let dispose: (() => void) | undefined;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  dispose?.();
+  dispose = undefined;
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  api.getLoot.mockReset();
+});
+
+async function settle(ms = 0) {
+  await vi.advanceTimersByTimeAsync(ms);
+  flush();
+}
+
+async function open(data: LootDTO) {
+  api.getLoot.mockResolvedValue(data);
+  const root = document.createElement("div");
+  document.body.append(root);
+  dispose = render(() => <Loot />, root);
+  flush();
+  await settle();
+}
+
+const text = () => document.body.textContent ?? "";
+const click = (label: string) => {
+  [...document.querySelectorAll("button")].find((b) => b.textContent === label)?.click();
+  flush();
+};
+const cards = () =>
+  [...document.querySelectorAll(".grid > div")].map((card) =>
+    [...card.querySelectorAll("p")].map((p) => p.textContent),
+  );
+const table = (id: string) =>
+  [...document.querySelectorAll(`section[aria-labelledby="${id}"] table tr`)].map((row) =>
+    [...row.children].map((cell) => cell.textContent?.replace("🎒", "")),
+  );
+
+const press = (label: string) => {
+  click(label);
+  const on = [...document.querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent);
+  expect(on).toEqual([label]);
+};
+
+it("shows today first, with totals and what was taken last on top", async () => {
+  await open(read());
+  expect(cards()).toEqual([
+    ["Estimated value", "12,213", "Without 12 of unknown value"],
+    ["Value per hour", "73,278", "Silver, in 10m 0s without long pauses"],
+    ["Most valuable item", "name of T5_SPEAR", "11,949 silver each"],
+    ["Items", "25", "From mobs, chests and players"],
+  ]);
+  const rows = table("loot-items");
+  expect(rows.map((row) => row.slice(0, 6))).toEqual([
+    ["Item", "Quality", "Amount", "Est. value", "From", "Map"],
+    ["name of T4_SOUL", "–", "2", "158", "name of @MOB_KEEPER", "9999-X"],
+    ["name of T4_RUNE", "–", "10", "105", "name of @MOB_KEEPER", "9999-X"],
+    ["name of T5_SPEAR", "Normal", "1", "11,949", "name of SOLO_CHEST", "Random Dungeon"],
+    ["name of T1_TOME", "–", "12", "–", "name of SOLO_CHEST", "Random Dungeon"],
+  ]);
+  expect(rows[0]?.[6]).toBe("When");
+  expect(rows[1]?.[6]).toBe(formatDateTime("2026-12-28T09:02:00Z")); // the last one, not the first
+  const icons = [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+  expect(icons[0]).toBe("/icons/T4_SOUL.png");
+});
+
+it("changes the period", async () => {
+  await open(read());
+  const counts = ["Last session", "7 days", "30 days", "All", "Today"].map((label) => {
+    press(label);
+    return [cards()[3]?.[1], table("loot-items").length - 1];
+  });
+  expect(counts).toEqual([
+    ["2", 1],
+    ["26", 5],
+    ["28", 7],
+    ["30", 9],
+    ["25", 4],
+  ]);
+  press("All");
+  expect(table("loot-items").at(-1)?.slice(0, 6)).toEqual([
+    "name of T4_BAG",
+    "Outstanding",
+    "1",
+    "20,000",
+    "name of Rival",
+    "Unknown",
+  ]);
+});
+
+it("changes the character, and shows no value when none is known", async () => {
+  await open(read());
+  const select = document.querySelector("select") as HTMLSelectElement;
+  select.value = "Asia/Alt";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+  expect(text()).toContain("No loot in this period.");
+  expect(text()).toContain("Alt has a history since 2026-12-01");
+  press("30 days");
+  expect(cards().map((card) => card.slice(1))).toEqual([
+    ["–", "Without 3 of unknown value"],
+    ["–", "Silver, in 0s without long pauses"],
+    ["–", "No known value"],
+    ["3", "From mobs, chests and players"],
+  ]);
+});
+
+it("tells when the list does not have all of them", async () => {
+  const data = read();
+  data.characters[0]?.records.splice(3);
+  await open(data);
+  expect(text()).toContain("The last 3 of 4.");
+  press("Last session");
+  expect(text()).not.toContain("The last");
+});
+
+it("follows the loot, and keeps the last one when reading fails", async () => {
+  await open(read());
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Americas: cannot read");
+  const next = read();
+  next.error = "";
+  const hero = next.characters[0];
+  if (hero?.records[0]) {
+    hero.periods.today.amount = 26;
+    hero.records[0].amount = 3;
+  }
+  api.getLoot.mockResolvedValue(next);
+  await settle(REFRESH_MS);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(cards()[3]?.[1]).toBe("26");
+  expect(table("loot-items")[1]?.[2]).toBe("3");
+  api.getLoot.mockRejectedValue(new Error("gone"));
+  await settle(REFRESH_MS);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("gone");
+  expect(cards()[3]?.[1]).toBe("26");
+});
+
+it("explains an empty history", async () => {
+  await open({ characters: [], error: "" });
+  expect(text()).toContain("No loot yet.");
+  expect(document.querySelector("select")).toBeNull();
+});
+
+it("asks for no icon of an unknown item, and gives no rate for a short time", async () => {
+  const data = read();
+  const hero = data.characters[0];
+  if (hero?.records[0]) {
+    hero.records[0].item = "#979";
+    hero.periods.today.active_ms = 59_999;
+  }
+  await open(data);
+  const icons = [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+  expect(icons[0]).toBe("/icons/T4_RUNE.png"); // of the second row
+  expect(cards()[1]?.[1]).toBe("–");
+});

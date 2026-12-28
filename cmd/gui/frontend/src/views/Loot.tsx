@@ -1,0 +1,192 @@
+import { createMemo, createSignal, For, Show } from "solid-js";
+import { getLoot, type LootPeriods, type LootRecordDTO, type LootTotalsDTO } from "../api";
+import CharacterSelect, { characterKey } from "../components/CharacterSelect";
+import EmptyState from "../components/EmptyState";
+import ItemIcon from "../components/ItemIcon";
+import PageHeader from "../components/PageHeader";
+import SummaryCard from "../components/SummaryCard";
+import Toggle from "../components/Toggle";
+import { formatDateTime, formatElapsedMs, formatInt } from "../format";
+import { createHistory } from "../history";
+
+const PERIODS: { id: keyof LootPeriods; label: string }[] = [
+  { id: "session", label: "Last session" },
+  { id: "today", label: "Today" },
+  { id: "week", label: "7 days" },
+  { id: "month", label: "30 days" },
+  { id: "all", label: "All" },
+];
+
+// The names that the game gives them, from 1 on.
+const QUALITIES = ["Normal", "Good", "Outstanding", "Excellent", "Masterpiece"];
+
+const noValue = (t: LootTotalsDTO) => t.unvalued === t.amount;
+
+/** A rate of less than a minute would only tell how good the first chest was. */
+function valuePerHour(t: LootTotalsDTO) {
+  if (t.active_ms < 60_000 || noValue(t)) {
+    return "–";
+  }
+  return formatInt((t.value * 3_600_000) / t.active_ms);
+}
+
+const recordKey = (r: LootRecordDTO) => [r.first, r.item, r.quality, r.from, r.map].join("\n");
+
+function LootTable(props: { records: LootRecordDTO[]; total: number }) {
+  return (
+    <section aria-labelledby="loot-items" class="mt-6">
+      <h3 id="loot-items" class="section-title">
+        What you took
+      </h3>
+      <Show when={props.records.length < props.total}>
+        <p class="mt-1 text-xs text-mist">
+          The last {formatInt(props.records.length)} of {formatInt(props.total)}. The totals above
+          have all of them.
+        </p>
+      </Show>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
+      <section tabindex="0" aria-labelledby="loot-items" class="scroll-list max-h-[60vh]">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col">Quality</th>
+              <th scope="col" class="num">
+                Amount
+              </th>
+              <th scope="col" class="num">
+                Est. value
+              </th>
+              <th scope="col">From</th>
+              <th scope="col">Map</th>
+              <th scope="col">When</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={props.records} keyed={recordKey}>
+              {(r) => (
+                <tr>
+                  <td>
+                    <span class="flex items-center gap-2">
+                      <ItemIcon name={r().item.startsWith("#") ? "" : r().item} />
+                      {r().item_name}
+                    </span>
+                  </td>
+                  <td>{QUALITIES[r().quality - 1] ?? "–"}</td>
+                  <td class="num">{formatInt(r().amount)}</td>
+                  <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
+                  <td>{r().from_name || "Unknown"}</td>
+                  <td>{r().map_name || "Unknown"}</td>
+                  <td class="whitespace-nowrap">{formatDateTime(r().last)}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </section>
+    </section>
+  );
+}
+
+export default function Loot() {
+  const { data, error } = createHistory(getLoot);
+  const [picked, setPicked] = createSignal("");
+  const [period, setPeriod] = createSignal<keyof LootPeriods>("today");
+
+  const characters = () => data()?.characters ?? [];
+  // Without a pick, the first one: who is playing, or who took something last.
+  const character = createMemo(
+    () => characters().find((c) => characterKey(c) === picked()) ?? characters()[0],
+  );
+
+  return (
+    <div class="mx-auto w-full max-w-6xl p-6">
+      <PageHeader
+        title="Loot"
+        description="What you took from bags and chests with Albion Lens open. The value is the game's estimate at the time, not what a sale gives."
+      >
+        <CharacterSelect characters={characters()} selected={character()} onPick={setPicked} />
+      </PageHeader>
+      <Show when={error()}>
+        <p
+          role="alert"
+          class="mb-4 rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
+        >
+          {error()}
+        </p>
+      </Show>
+      <Show
+        when={character()}
+        fallback={
+          <Show when={data()}>
+            <EmptyState
+              title="No loot yet."
+              hint="Take something from a mob or a chest with Albion Lens open. If it does not show up, change maps once."
+            />
+          </Show>
+        }
+      >
+        {(c) => {
+          const now = () => c().periods[period()];
+          return (
+            <>
+              <fieldset class="flex flex-wrap gap-2">
+                <legend class="sr-only">Period</legend>
+                <For each={PERIODS}>
+                  {(p) => (
+                    <Toggle
+                      on={period() === p.id}
+                      label={p.label}
+                      onClick={() => setPeriod(p.id)}
+                    />
+                  )}
+                </For>
+              </fieldset>
+              <Show
+                when={now().records > 0}
+                fallback={
+                  <EmptyState
+                    title="No loot in this period."
+                    hint={`${c().name} has a history since ${formatDateTime(c().since)}.`}
+                  />
+                }
+              >
+                <div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  <SummaryCard
+                    label="Estimated value"
+                    value={noValue(now()) ? "–" : formatInt(now().value)}
+                    note={
+                      now().unvalued
+                        ? `Without ${formatInt(now().unvalued)} of unknown value`
+                        : "Silver"
+                    }
+                  />
+                  <SummaryCard
+                    label="Value per hour"
+                    value={valuePerHour(now())}
+                    note={`Silver, in ${formatElapsedMs(now().active_ms)} without long pauses`}
+                  />
+                  <SummaryCard
+                    label="Most valuable item"
+                    value={now().best?.name ?? "–"}
+                    note={
+                      now().best
+                        ? `${formatInt(now().best?.value ?? 0)} silver each`
+                        : "No known value"
+                    }
+                  />
+                  <SummaryCard
+                    label="Items"
+                    value={formatInt(now().amount)}
+                    note="From mobs, chests and players"
+                  />
+                </div>
+                <LootTable records={c().records.slice(0, now().records)} total={now().records} />
+              </Show>
+            </>
+          );
+        }}
+      </Show>
+    </div>
+  );
+}

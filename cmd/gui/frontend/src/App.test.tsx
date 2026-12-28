@@ -95,6 +95,8 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
+vi.mock("./views/Loot", () => ({ default: () => <div>MockLoot</div> }));
+
 vi.mock("./views/Progress", () => ({
   default: () => {
     if (h.throwProgress) throw new Error("progress boom");
@@ -287,6 +289,7 @@ describe("App wiring", () => {
       ["sessions", "MockSessions", "Sessions"],
       ["progress", "MockProgress", "Progress"],
       ["gathering", "MockGathering", "Gathering"],
+      ["loot", "MockLoot", "Loot"],
     ] as const) {
       h.store.setActiveView(view);
       const seeded = renderToString(() => createComponent(App, {}));
@@ -301,6 +304,7 @@ describe("App wiring", () => {
         "MockSessions",
         "MockProgress",
         "MockGathering",
+        "MockLoot",
       ]) {
         if (other !== marker) {
           expect(seeded).not.toContain(other);

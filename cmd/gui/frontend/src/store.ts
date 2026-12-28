@@ -54,7 +54,8 @@ export type ViewName =
   | "debugfilter"
   | "sessions"
   | "progress"
-  | "gathering";
+  | "gathering"
+  | "loot";
 
 const [snapshot, setSnapshot] = createSignal<Snapshot>(emptySnapshot());
 const [events, setEvents] = createSignal<EventDTO[]>([]);
@@ -252,6 +253,8 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
       return "progress";
     case "9":
       return "gathering";
+    case "0":
+      return "loot";
     default:
       return undefined;
   }

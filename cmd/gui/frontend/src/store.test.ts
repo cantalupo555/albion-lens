@@ -719,7 +719,7 @@ describe("store", () => {
     expect(activated).toEqual(["dungeons", "dungeons"]);
   });
 
-  it("viewKeyAction maps 1-9 and ignores modifiers and form fields", () => {
+  it("viewKeyAction maps the digits and ignores modifiers and form fields", () => {
     expect(store.viewKeyAction({ key: "1" })).toBe("dashboard");
     expect(store.viewKeyAction({ key: "2" })).toBe("eventlog");
     expect(store.viewKeyAction({ key: "3" })).toBe("settings");
@@ -729,7 +729,8 @@ describe("store", () => {
     expect(store.viewKeyAction({ key: "7" })).toBe("sessions");
     expect(store.viewKeyAction({ key: "8" })).toBe("progress");
     expect(store.viewKeyAction({ key: "9" })).toBe("gathering");
-    expect(store.viewKeyAction({ key: "0" })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "0" })).toBe("loot");
+    expect(store.viewKeyAction({ key: "a" })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", ctrlKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", metaKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", altKey: true })).toBeUndefined();

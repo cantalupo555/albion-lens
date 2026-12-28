@@ -18,6 +18,7 @@ import Diagnostics, { diagnosticsLabel } from "./views/Diagnostics";
 import Dungeons from "./views/Dungeons";
 import EventLog from "./views/EventLog";
 import Gathering from "./views/Gathering";
+import Loot from "./views/Loot";
 import Progress from "./views/Progress";
 import Sessions from "./views/Sessions";
 import Settings from "./views/Settings";
@@ -96,6 +97,11 @@ export default function App() {
           <Show when={activeView() === "gathering"}>
             <Errored fallback={viewFallback}>
               <Gathering />
+            </Errored>
+          </Show>
+          <Show when={activeView() === "loot"}>
+            <Errored fallback={viewFallback}>
+              <Loot />
             </Errored>
           </Show>
           <Show when={activeView() === "settings"}>
