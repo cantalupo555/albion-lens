@@ -718,11 +718,18 @@ func TestLootOfOthersIsSaved(t *testing.T) {
 func TestLootOfOthersHasALimit(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)
-	for i := range maxOthersLoot + 2 {
+	if h.othersLoot.max != maxOthersLoot {
+		t.Errorf("the limit is %d, want %d", h.othersLoot.max, maxOthersLoot)
+	}
+	h.othersLoot.max = 3 // that many would take long
+	for i := range 5 {
 		othersTake(h, int16(979), byte(1), mobName, fmt.Sprint("Player", i))
 	}
-	got := h.OthersLootHistory()["Hero"]
-	if len(got) != maxOthersLoot || got[0].By != "Player2" || got[len(got)-1].By != fmt.Sprint("Player", maxOthersLoot+1) {
-		t.Errorf("kept %d records, from %q to %q", len(got), got[0].By, got[len(got)-1].By)
+	var got []string
+	for _, l := range h.OthersLootHistory()["Hero"] {
+		got = append(got, l.By)
+	}
+	if want := []string{"Player2", "Player3", "Player4"}; !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
 	}
 }
