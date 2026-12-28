@@ -28,7 +28,10 @@ type CharacterDTO struct {
 	TypesSince *time.Time `json:"types_since"`
 	// ReSpec is null until the game reported it.
 	ReSpec *ReSpecDTO `json:"respec"`
-	// Points has the kinds that were seen, such as Might.
+	// Faction is the city of the character's faction, empty without one.
+	Faction string `json:"faction"`
+	// Points has the kinds that were seen, such as Might. Of the factions, it
+	// has only the current one.
 	Points map[handlers.PointKind]PointsDTO `json:"points"`
 }
 
@@ -153,7 +156,8 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 			Total:      c.Total,
 			Days:       make([]FameDayDTO, 0, len(c.Days)),
 			Profiles:   make([]FameProfileDTO, 0, len(c.Profiles)),
-			Points:     toPointsDTO(c.Points),
+			Faction:    factionCities[c.Faction],
+			Points:     toPointsDTO(c.Points, c.Faction),
 		}
 		if types := c.CurrentTypes(); types != nil {
 			dto.Types = toTypesDTO(types)
@@ -198,15 +202,42 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 	return out
 }
 
-func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory) map[handlers.PointKind]PointsDTO {
+var factionCities = map[handlers.Faction]string{
+	handlers.FactionMartlock:     "Martlock",
+	handlers.FactionBridgewatch:  "Bridgewatch",
+	handlers.FactionLymhurst:     "Lymhurst",
+	handlers.FactionFortSterling: "Fort Sterling",
+	handlers.FactionThetford:     "Thetford",
+	handlers.FactionCaerleon:     "Caerleon",
+}
+
+// The frontend names the points of the current faction the same for every city.
+const (
+	pointsFaction  handlers.PointKind = "faction_points"
+	pointsStanding handlers.PointKind = "faction_standing"
+)
+
+func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory, faction handlers.Faction) map[handlers.PointKind]PointsDTO {
+	names := map[handlers.PointKind]handlers.PointKind{
+		handlers.PointsMight:     handlers.PointsMight,
+		handlers.PointsFavor:     handlers.PointsFavor,
+		handlers.PointsChallenge: handlers.PointsChallenge,
+	}
+	if faction != "" {
+		names[faction.Points()], names[faction.Standing()] = pointsFaction, pointsStanding
+	}
 	whole := func(total *int64) *float64 {
 		if total == nil {
 			return nil
 		}
 		return new(float64(*total) / 10000)
 	}
-	out := make(map[handlers.PointKind]PointsDTO, len(points))
+	out := make(map[handlers.PointKind]PointsDTO, len(names))
 	for kind, p := range points {
+		name, shown := names[kind]
+		if !shown {
+			continue
+		}
 		dto := PointsDTO{Since: p.Since, Total: whole(p.Total), Days: make([]PointsDayDTO, 0, len(p.Days))}
 		if p.Daily != nil {
 			dto.Daily = &DailyPointsDTO{Day: p.Daily.Day, Points: float64(p.Daily.Points) / 10000}
@@ -215,7 +246,7 @@ func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory) map[handl
 			d := p.Days[date]
 			dto.Days = append(dto.Days, PointsDayDTO{Date: date, Total: whole(d.Total), Gained: float64(d.Gained) / 10000})
 		}
-		out[kind] = dto
+		out[name] = dto
 	}
 	return out
 }

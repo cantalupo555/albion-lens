@@ -215,6 +215,7 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
     const now = challenge();
     return now ? dailyBonus(now.daily) : "Change maps in the game to see it.";
   };
+  const faction = () => props.character.faction || "Join a faction and change maps to see it.";
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
     <section aria-labelledby="points" class="mt-6">
@@ -240,6 +241,18 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
           goal={challenge() && props.goals?.total}
           today={today("challenge")}
           note={dailyNote()}
+        />
+        <TypeCard
+          label="Faction Points"
+          value={amount(props.character.points.faction_points?.total)}
+          today={today("faction_points")}
+          note={faction()}
+        />
+        <TypeCard
+          label="Faction Standing"
+          value={amount(props.character.points.faction_standing?.total)}
+          today={today("faction_standing")}
+          note={faction()}
         />
       </div>
     </section>

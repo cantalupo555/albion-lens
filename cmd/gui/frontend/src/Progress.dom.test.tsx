@@ -47,6 +47,7 @@ function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
     untyped: 0,
     types_since: null,
     respec: null,
+    faction: "",
     points: {},
     ...more,
   };
@@ -526,6 +527,34 @@ it("shows the challenge of the month and its daily bonus", async () => {
   expect(text()).toContain("Challenge–Change maps in the game to see it.");
 });
 
+it("shows the points and the standing of the faction", async () => {
+  const kind = (total: number, gained: number) => ({
+    since: "",
+    total,
+    days: [{ date: "2026-12-27", total, gained }],
+    daily: null,
+  });
+  const points = {
+    faction_points: kind(162851.6601, 16.4202),
+    faction_standing: kind(1400724.7388, 4.7289),
+  };
+  await open({ characters: [hero({ faction: "Fort Sterling", points })] });
+  expect(text()).toContain("Faction Points162,851+16 todayFort Sterling");
+  expect(text()).toContain("Faction Standing1,400,724+4.72 todayFort Sterling");
+  click("Faction Points");
+  click("Faction Standing");
+  expect(charts()).toContain("Faction Points: +16 in 30 days");
+  expect(charts()).toContain("Faction Standing: +4.72 in 30 days");
+
+  // A new faction, before its first points.
+  await open({ characters: [hero({ faction: "Martlock" })] });
+  expect(text()).toContain("Faction Points–Martlock");
+  expect(text()).toContain("Faction Standing–Martlock");
+  await open({ characters: [hero()] });
+  expect(text()).toContain("Faction Points–Join a faction and change maps to see it.");
+  expect(text()).toContain("Faction Standing–Join a faction and change maps to see it.");
+});
+
 it("groups what can be shown", async () => {
   await open({ characters: [hero()] });
   const groups = [...document.querySelectorAll("fieldset")].slice(2);
@@ -537,7 +566,7 @@ it("groups what can be shown", async () => {
   ).toEqual([
     ["Fame", "Total fame", "PvP", "PvE", "Gathering", "Crafting", "Fishing"],
     ["ReSpec", "ReSpec", "Silver spent on ReSpec"],
-    ["Points", "Might", "Favor", "Challenge"],
+    ["Points", "Might", "Favor", "Challenge", "Faction Points", "Faction Standing"],
     ["Kills", "Players killed"],
   ]);
 });

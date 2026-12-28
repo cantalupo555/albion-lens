@@ -17,6 +17,8 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "might", label: "Might" },
   { id: "favor", label: "Favor" },
   { id: "challenge", label: "Challenge" },
+  { id: "faction_points", label: "Faction Points" },
+  { id: "faction_standing", label: "Faction Standing" },
   { id: "players_killed", label: "Players killed" },
 ];
 
@@ -24,7 +26,7 @@ export const METRICS: { id: MetricId; label: string }[] = [
 export const GROUPS: { label: string; ids: MetricId[] }[] = [
   { label: "Fame", ids: ["total", "pvp", "pve", "gathering", "crafting", "fishing"] },
   { label: "ReSpec", ids: ["respec", "respec_silver"] },
-  { label: "Points", ids: ["might", "favor", "challenge"] },
+  { label: "Points", ids: ["might", "favor", "challenge", "faction_points", "faction_standing"] },
   { label: "Kills", ids: ["players_killed"] },
 ];
 
@@ -211,6 +213,8 @@ function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
     case "might":
     case "favor":
     case "challenge":
+    case "faction_points":
+    case "faction_standing":
       return pointsByDay(character, metric);
     default:
       return typeByDay(character, metric);
@@ -231,6 +235,8 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
     case "might":
     case "favor":
     case "challenge":
+    case "faction_points":
+    case "faction_standing":
       return character.points[metric]?.days[0]?.date;
     default:
       return sinceDay(character);

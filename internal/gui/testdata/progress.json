@@ -87,6 +87,7 @@
           }
         ]
       },
+      "faction": "Fort Sterling",
       "points": {
         "challenge": {
           "since": "2026-12-25T10:00:00Z",
@@ -102,6 +103,30 @@
             "day": "2026-12-27",
             "points": 696.4651
           }
+        },
+        "faction_points": {
+          "since": "2026-12-25T10:00:00Z",
+          "total": 162851.6601,
+          "days": [
+            {
+              "date": "2026-12-27",
+              "total": 162851.6601,
+              "gained": 16.4202
+            }
+          ],
+          "daily": null
+        },
+        "faction_standing": {
+          "since": "2026-12-25T10:00:00Z",
+          "total": 1400724.7388,
+          "days": [
+            {
+              "date": "2026-12-27",
+              "total": 1400724.7388,
+              "gained": 4.7289
+            }
+          ],
+          "daily": null
         },
         "favor": {
           "since": "2026-12-25T10:00:00Z",
@@ -152,6 +177,7 @@
       "untyped": 0,
       "types_since": null,
       "respec": null,
+      "faction": "",
       "points": {}
     }
   ],
