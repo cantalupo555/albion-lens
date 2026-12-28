@@ -233,3 +233,20 @@ func TestGatheringDuringMapChanges(t *testing.T) {
 		}
 	}
 }
+
+// Fame events of a recording came twice, 0.25 seconds apart.
+func TestGatheringCountsARepeatedHarvestOnce(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	send := func(end int64) {
+		sendEvent(h, events.EventHarvestFinished, photon.MapParams{0: int32(gatherer), 2: end, 4: int16(979), 5: byte(1)})
+	}
+	const first = 639340261049983906 // from the recording
+	for i := range int64(10) {
+		send(first + i)
+		send(first + i)
+		send(first + max(0, i-7)) // late, after others
+	}
+	send(first - 1) // lost at first, so it only arrives now
+	checkGathering(t, h, Gathering{Item: "T5_ROCK", Map: "3205", First: now, Last: now, Harvests: 11, Amount: 11})
+}

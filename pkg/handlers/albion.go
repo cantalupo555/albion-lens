@@ -432,6 +432,9 @@ type AlbionHandler struct {
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
+	// harvestEnds tells the last harvests, the newest first, to count each one
+	// once. fameMu guards it.
+	harvestEnds [8]int64
 
 	// Cumulative session counters (fame, silver, respec, respecSilver, kills,
 	// deaths, loot). Grouped under one RWMutex so snapshots are consistent.

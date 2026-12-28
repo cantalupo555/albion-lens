@@ -117,6 +117,15 @@ func (h *AlbionHandler) handleHarvest(params photon.Params) {
 	if amount == 0 {
 		return
 	}
+	// The server sends a packet again when it does not know that it arrived. Each
+	// harvest has its own end, to a ten-millionth of a second, in [2].
+	if end := number(params, 2); end != 0 {
+		if slices.Contains(h.harvestEnds[:], end) {
+			return
+		}
+		copy(h.harvestEnds[1:], h.harvestEnds[:])
+		h.harvestEnds[0] = end
+	}
 	id := int(number(params, 4))
 	item := fmt.Sprintf("#%d", id)
 	if db := h.itemDB.Load(); db != nil {
