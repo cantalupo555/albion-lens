@@ -554,11 +554,11 @@ it("shows the points and the standing of the faction", async () => {
   await ranked("Paladin", "Paragon", 2000000);
   expect(text()).toContain("162,851+16 todayFort Sterling");
   expect(text()).toContain(
-    "1,400,724 / 2,000,000+4.72 todayFort Sterling · Paladin, next: Paragon",
+    "1,400,724 / 2,000,000+4.72 todayFort Sterling · Paladin\nNext: Paragon",
   );
   await ranked("Archon on the Mountain", "", 0);
   expect(text()).toContain(
-    "1,400,724+4.72 todayFort Sterling · Archon on the Mountain, the highest rank",
+    "1,400,724+4.72 todayFort Sterling · Archon on the Mountain\nHighest rank",
   );
   await ranked("Paladin", "", 2000000); // the game has no title for the next one
   expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayFort Sterling · PaladinBy day");

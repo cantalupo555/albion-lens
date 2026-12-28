@@ -120,14 +120,17 @@ function TypeCard(props: {
       <p class="mt-1 text-xl font-semibold tabular-nums">
         {props.value}
         <Show when={props.goal}>
-          <span class="text-sm font-normal text-mist">{` / ${formatInt(props.goal ?? 0)}`}</span>
+          {" "}
+          <span class="whitespace-nowrap text-sm font-normal text-mist">
+            {`/ ${formatInt(props.goal ?? 0)}`}
+          </span>
         </Show>
       </p>
       <Show when={props.today > 0}>
         <p class="mt-1 text-xs text-gold-bright">{`+${formatAmount(props.today)} today`}</p>
       </Show>
       <Show when={props.note}>
-        <p class="mt-1 text-xs text-mist">{props.note}</p>
+        <p class="mt-1 whitespace-pre-line text-xs text-mist">{props.note}</p>
       </Show>
     </div>
   );
@@ -221,8 +224,8 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
     if (!now) {
       return faction();
     }
-    const next = now.next && `, next: ${now.next}`;
-    return `${faction()} · ${now.title}${now.next_at ? next : ", the highest rank"}`;
+    const next = now.next && `\nNext: ${now.next}`;
+    return `${faction()} · ${now.title}${now.next_at ? next : "\nHighest rank"}`;
   };
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
