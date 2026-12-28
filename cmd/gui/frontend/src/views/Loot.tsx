@@ -32,7 +32,46 @@ function valuePerHour(t: LootTotalsDTO) {
 
 const recordKey = (r: LootRecordDTO) => [r.first, r.item, r.quality, r.from, r.map].join("\n");
 
+const TIERS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+// The texts of the columns, which are also what the search looks at.
+const qualityOf = (r: LootRecordDTO) => QUALITIES[r.quality - 1] ?? "–";
+const sourceOf = (r: LootRecordDTO) => r.from_name || "Unknown";
+const mapOf = (r: LootRecordDTO) => r.map_name || "Unknown";
+
+/** Every word must be in the item, its quality, the source or the map. */
+function matches(r: LootRecordDTO, words: string[], tier: string) {
+  const text = fold([r.item_name, qualityOf(r), sourceOf(r), mapOf(r)].join("\n"));
+  return (!tier || r.item.startsWith(`T${tier}_`)) && words.every((word) => text.includes(word));
+}
+
 function LootTable(props: { records: LootRecordDTO[]; total: number }) {
+  const [search, setSearch] = createSignal("");
+  const [tier, setTier] = createSignal("");
+  const words = createMemo(() => fold(search()).split(/\s+/).filter(Boolean));
+  const filtering = () => words().length > 0 || tier() !== "";
+  const shown = createMemo(() => props.records.filter((r) => matches(r, words(), tier())));
+  const found = () => {
+    let amount = 0;
+    let value = 0;
+    let unvalued = 0;
+    for (const r of shown()) {
+      amount += r.amount;
+      value += r.value;
+      unvalued += r.valued ? 0 : r.amount;
+    }
+    if (amount === 0) {
+      return "Nothing found";
+    }
+    const items = `Found ${formatInt(amount)} ${amount === 1 ? "item" : "items"}`;
+    if (unvalued === amount) {
+      return `${items}, unknown value`;
+    }
+    const rest = unvalued ? `, without ${formatInt(unvalued)} of unknown value` : "";
+    return `${items}, ${formatInt(value)} silver${rest}`;
+  };
   return (
     <section aria-labelledby="loot-items" class="mt-6">
       <h3 id="loot-items" class="section-title">
@@ -44,6 +83,28 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
           have all of them.
         </p>
       </Show>
+      <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-mist">
+        <input
+          type="search"
+          aria-label="Search the loot"
+          placeholder="Item, source or map"
+          class="w-64 rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
+          onInput={(e) => setSearch(e.currentTarget.value)}
+        />
+        <label class="flex items-center gap-2">
+          Tier
+          <select
+            class="rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
+            onChange={(e) => setTier(e.currentTarget.value)}
+          >
+            <option value="">All</option>
+            <For each={TIERS}>{(t) => <option value={String(t)}>T{t}</option>}</For>
+          </select>
+        </label>
+        <p role="status">
+          <Show when={filtering()}>{found()}</Show>
+        </p>
+      </div>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
       <section tabindex="0" aria-labelledby="loot-items" class="scroll-list max-h-[60vh]">
         <table class="data-table">
@@ -63,7 +124,7 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
             </tr>
           </thead>
           <tbody>
-            <For each={props.records} keyed={recordKey}>
+            <For each={shown()} keyed={recordKey}>
               {(r) => (
                 <tr>
                   <td>
@@ -72,11 +133,11 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
                       {r().item_name}
                     </span>
                   </td>
-                  <td>{QUALITIES[r().quality - 1] ?? "–"}</td>
+                  <td>{qualityOf(r())}</td>
                   <td class="num">{formatInt(r().amount)}</td>
                   <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
-                  <td>{r().from_name || "Unknown"}</td>
-                  <td>{r().map_name || "Unknown"}</td>
+                  <td>{sourceOf(r())}</td>
+                  <td>{mapOf(r())}</td>
                   <td class="whitespace-nowrap">{formatDateTime(r().last)}</td>
                 </tr>
               )}
