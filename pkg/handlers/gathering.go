@@ -125,6 +125,17 @@ func (h *AlbionHandler) handleItemValue(params photon.Params) {
 	h.itemValues[item] = value
 }
 
+// uniqueName returns the unique name of an item, or its number when the item is not
+// known.
+func (h *AlbionHandler) uniqueName(id int64) string {
+	if db := h.itemDB.Load(); db != nil {
+		if info, ok := db.GetByID(int(id)); ok {
+			return info.UniqueName
+		}
+	}
+	return fmt.Sprintf("#%d", id)
+}
+
 // ItemName returns the name that players know for the unique name of an item.
 func (h *AlbionHandler) ItemName(unique string) string {
 	if db := h.itemDB.Load(); db != nil {
@@ -144,12 +155,13 @@ func (h *AlbionHandler) setLocalObject(params photon.Params) {
 }
 
 // forgetLocalObject comes before a map change, since objects have other numbers on
-// the new map. Without ours, no harvest is kept until the player and the map have
-// both changed.
+// the new map. It also forgets the bags and items of the old one. Without our
+// object, no harvest is kept until the player and the map have both changed.
 func (h *AlbionHandler) forgetLocalObject() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.localObject = 0
+	h.looting = lootTracker{}
 }
 
 // handleHarvest keeps a harvest of the local player. Those of nearby players
@@ -177,14 +189,8 @@ func (h *AlbionHandler) handleHarvest(params photon.Params) {
 		h.harvestEnds[0] = end
 	}
 	id := number(params, 4)
-	item := fmt.Sprintf("#%d", id)
-	if db := h.itemDB.Load(); db != nil {
-		if info, ok := db.GetByID(int(id)); ok {
-			item = info.UniqueName
-		}
-	}
 	h.gathering.add(name, Gathering{
-		Item: item, Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
+		Item: h.uniqueName(id), Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
 		Amount: amount, Bonus: bonus, Premium: premium, Value: amount * h.itemValues[id],
 	})
 }

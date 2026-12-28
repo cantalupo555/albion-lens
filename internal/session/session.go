@@ -373,6 +373,7 @@ func (m *Manager) StartPlaySession() error {
 	m.history.StartNew()
 	if h := m.Service().Handler(); h != nil {
 		h.SplitGathering()
+		h.SplitLoot()
 	}
 	// The session did start; a failed write is retried by the next save.
 	if err := m.history.Save(); err != nil {

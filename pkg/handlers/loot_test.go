@@ -1,0 +1,539 @@
+package handlers
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+var (
+	bagID = []byte("the bag of a mob")
+	ownID = []byte("the player's bag")
+)
+
+const mobName = "@MOB_KEEPER"
+
+// The messages below have the form and the numbers of a recording where the player
+// took all from two bags.
+
+func dropBag(h *AlbionHandler, object int32, from string) {
+	sendEvent(h, events.EventNewLoot, photon.MapParams{0: object, 3: from})
+}
+
+func describeStack(h *AlbionHandler, object int32, item int16, amount byte, value any) {
+	// [7] is not a quality here, as in the messages of furniture and journals.
+	sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: object, 1: item, 2: amount, 4: value, 7: byte(4)})
+}
+
+func openContainer(h *AlbionHandler, object int32, slots ...int32) {
+	sendEvent(h, events.EventAttachItemContainer, photon.MapParams{0: object, 1: bagID, 3: slots, 5: byte(len(slots))})
+}
+
+func takeAll(h *AlbionHandler, amounts []byte, stacks ...int32) {
+	h.OnRequest(1, photon.MapParams{0: bagID, 1: byte(2), 2: ownID, 3: byte(2), 4: stacks, 5: amounts, 253: int16(events.OperationInventoryMoveItems)})
+}
+
+func containerState(h *AlbionHandler, id []byte, slots any) {
+	sendEvent(h, events.EventInventoryState, photon.MapParams{0: slots, 2: id, 3: byte(2)})
+}
+
+func moveOne(h *AlbionHandler, slot any, from, to []byte) {
+	h.OnRequest(1, photon.MapParams{0: slot, 1: from, 2: byte(2), 3: byte(38), 4: to, 5: byte(2), 253: int16(events.OperationInventoryMoveItem)})
+}
+
+func putStack(h *AlbionHandler, object int32, id []byte) {
+	sendEvent(h, events.EventInventoryPutItem, photon.MapParams{0: object, 1: byte(38), 2: id, 3: byte(2)})
+}
+
+func checkLoot(t *testing.T, h *AlbionHandler, want ...Loot) {
+	t.Helper()
+	got := h.LootHistory()["Hero"]
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i, l := range got {
+		if !l.First.Equal(want[i].First) || !l.Last.Equal(want[i].Last) {
+			t.Errorf("record %d from %v to %v, want %v to %v", i, l.First, l.Last, want[i].First, want[i].Last)
+		}
+		l.First, l.Last = want[i].First, want[i].Last
+		if l != want[i] {
+			t.Errorf("record %d = %+v, want %+v", i, l, want[i])
+		}
+	}
+}
+
+func TestLootTakeAll(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 114221, mobName)
+	describeStack(h, 114222, 190, 2, int32(8847709))
+	describeStack(h, 114223, 202, 1, int32(8928592))
+	describeStack(h, 114226, 255, 13, nil) // without a value
+	openContainer(h, 114221, 114222, 114223, 114226)
+	takeAll(h, []byte{2, 1, 13}, 114222, 114223, 114226)
+	checkLoot(t, h) // not until the server agrees
+	containerState(h, bagID, []byte{0, 0, 0})
+	describeStack(h, 114222, 190, 2, int32(8847709))
+	containerState(h, ownID, []int32{114079, 114222, 114223, 114226, 0})
+	sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+	want := []Loot{
+		{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 2, Value: 2 * 8847709},
+		{Item: "#202", From: mobName, Map: "3205", First: now, Last: now, Amount: 1, Value: 8928592},
+		{Item: "#255", From: mobName, Map: "3205", First: now, Last: now, Amount: 13},
+	}
+	checkLoot(t, h, want...)
+
+	// The second bag has empty slots, and one stack joins another in the bag.
+	now = now.Add(3 * time.Minute)
+	dropBag(h, 111907, mobName)
+	describeStack(h, 111919, 205, 1, int32(5217010))
+	describeStack(h, 111920, 202, 1, int32(8928592))
+	openContainer(h, 111907, 0, 0, 111919, 111920, 0)
+	takeAll(h, []byte{1, 1}, 111919, 111920)
+	containerState(h, bagID, []byte{0, 0, 0, 0, 0})
+	describeStack(h, 114223, 202, 2, int32(8928592))
+	sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(111920), 1: byte(3)})
+	want[1].Last, want[1].Amount, want[1].Value = now, 2, 2*8928592
+	want = append(want, Loot{Item: "#205", From: mobName, Map: "3205", First: now, Last: now, Amount: 1, Value: 5217010})
+	checkLoot(t, h, want...)
+}
+
+func TestLootOneByOne(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	sendEvent(h, events.EventNewLootChest, photon.MapParams{0: int32(500), 3: "CHEST"})
+	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(1), 1: int16(3045), 2: byte(1), 4: int64(5114768188), 7: byte(4)})
+	sendEvent(h, events.EventNewFurnitureItem, photon.MapParams{0: int32(2), 1: int16(3272), 2: byte(1), 7: int32(24300000)})
+	sendEvent(h, events.EventNewJournalItem, photon.MapParams{0: int32(3), 1: int16(12248), 2: byte(12), 4: int32(55976575), 7: int16(10000)})
+	openContainer(h, 500, 1, 2, 3)
+
+	moveOne(h, nil, bagID, ownID) // slot 0 is left out
+	putStack(h, 1, ownID)
+	moveOne(h, byte(1), bagID, ownID)
+	sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(2), 1: byte(3)}) // joined another
+	want := []Loot{
+		{Item: "#3045", Quality: 4, From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1, Value: 5114768188},
+		{Item: "#3272", From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1},
+	}
+	checkLoot(t, h, want...)
+
+	moveOne(h, byte(2), bagID, bagID) // to another slot of the chest
+	putStack(h, 3, ownID)
+	moveOne(h, byte(2), ownID, bagID) // something of the player into the chest
+	putStack(h, 3, ownID)
+	moveOne(h, byte(2), ownID, []byte("the bank")) // from the same slot of another
+	putStack(h, 3, []byte("the bank"))
+	moveOne(h, byte(9), bagID, ownID) // there is no such slot
+	moveOne(h, int16(-1), bagID, ownID)
+	moveOne(h, byte(2), bagID, ownID)
+	putStack(h, 3, bagID) // it stayed
+	putStack(h, 9, ownID) // another stack
+	checkLoot(t, h, want...)
+	putStack(h, 3, ownID)
+	moveOne(h, byte(2), bagID, ownID)
+	putStack(h, 3, ownID) // only once
+	checkLoot(t, h, append(want, Loot{
+		Item: "#12248", From: "CHEST", Map: "3205", First: now, Last: now, Amount: 12, Value: 12 * 55976575,
+	})...)
+}
+
+// Only what the player asked for and got is loot.
+func TestLootOfNobody(t *testing.T) {
+	for name, act := range map[string]func(h *AlbionHandler){
+		"someone else took it": func(h *AlbionHandler) {
+			containerState(h, bagID, []byte{0, 0})
+			sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(11)})
+			takeAll(h, []byte{1, 1}, 11, 12) // too late
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"refused": func(h *AlbionHandler) {
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, []int32{11, 12})
+			containerState(h, bagID, []byte{0, 0}) // later, by someone else
+		},
+		"another container": func(h *AlbionHandler) {
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, ownID, []byte{0, 0})
+		},
+		"other stacks": func(h *AlbionHandler) {
+			describeStack(h, 13, 190, 1, nil)
+			takeAll(h, []byte{1, 1}, 13, 14)
+			putStack(h, 13, ownID)
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"closed": func(h *AlbionHandler) {
+			sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+			takeAll(h, []byte{1, 1}, 11, 12)
+			moveOne(h, nil, bagID, ownID)
+			containerState(h, bagID, []byte{0, 0})
+			putStack(h, 11, ownID)
+			sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(11)})
+		},
+		"another map": func(h *AlbionHandler) {
+			h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "9999"})
+			openContainer(h, 10, 11, 12)
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"the bank": func(h *AlbionHandler) {
+			sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+			openContainer(h, 501, 11, 12)
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"dropped by the player": func(h *AlbionHandler) {
+			sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+			dropBag(h, 20, "Hero")
+			openContainer(h, 20, 11, 12)
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"without an id": func(h *AlbionHandler) {
+			sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+			sendEvent(h, events.EventAttachItemContainer, photon.MapParams{0: int32(10), 3: []int32{11}})
+			h.OnRequest(events.OperationInventoryMoveItems, photon.MapParams{4: []int32{11}, 5: []byte{1}})
+			sendEvent(h, events.EventInventoryState, photon.MapParams{0: []byte{0}})
+		},
+		"another server": func(h *AlbionHandler) {
+			takeAll(h, []byte{1, 1}, 11, 12)
+			h.ResetPersistedState()
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"a list that cannot be read": func(h *AlbionHandler) {
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, nil)
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, []byte(nil))
+		},
+		"stacks without their message": func(h *AlbionHandler) {
+			openContainer(h, 10, 21, 22)
+			takeAll(h, []byte{1, 1}, 21, 22)
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"bad messages": func(h *AlbionHandler) {
+			takeAll(h, []byte{0}, 11, 12) // none of one, and no amount of the other
+			containerState(h, bagID, []byte{0, 0})
+			openContainer(h, 10, 11)
+			h.OnRequest(events.OperationInventoryMoveItems, photon.MapParams{0: bagID, 4: []int32{11}, 5: []int16{-1}})
+			containerState(h, bagID, []byte{0})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := fameDay1
+			h := gatheringHandler(&now)
+			dropBag(h, 10, mobName)
+			describeStack(h, 11, 190, 1, nil)
+			describeStack(h, 12, 202, 1, nil)
+			openContainer(h, 10, 11, 12)
+			act(h)
+			checkLoot(t, h)
+		})
+	}
+}
+
+// The app may start in the middle of a map, when the character has no name yet.
+func TestLootWithoutACharacter(t *testing.T) {
+	h := NewAlbionHandler()
+	dropBag(h, 10, mobName)
+	describeStack(h, 11, 190, 1, nil)
+	openContainer(h, 10, 11)
+	takeAll(h, []byte{1}, 11)
+	containerState(h, bagID, []byte{0})
+	if got := h.LootHistory(); len(got) != 0 {
+		t.Errorf("loot = %+v, want none", got)
+	}
+}
+
+func TestLootFromTwoOpenBags(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 10, mobName)
+	describeStack(h, 11, 190, 1, int32(-5)) // no value
+	openContainer(h, 10, 11)
+	takeAll(h, []byte{1}, 11)
+	dropBag(h, 20, "OTHER")
+	describeStack(h, 21, 202, 1, nil)
+	sendEvent(h, events.EventAttachItemContainer, photon.MapParams{0: int32(20), 1: []byte("another bag"), 3: []int32{21}})
+	containerState(h, bagID, []byte{0})
+	sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+	moveOne(h, nil, []byte("another bag"), ownID)
+	putStack(h, 21, ownID)
+	checkLoot(t, h,
+		Loot{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 1},
+		Loot{Item: "#202", From: "OTHER", Map: "3205", First: now, Last: now, Amount: 1})
+}
+
+// Each capture device has its own goroutine, and the server may change meanwhile.
+// Needs the race detector.
+func TestLootFromManyGoroutines(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	var wg sync.WaitGroup
+	for _, act := range []func(){
+		func() { dropBag(h, 10, mobName) },
+		func() { sendEvent(h, events.EventNewLootChest, photon.MapParams{0: int32(20), 3: "CHEST"}) },
+		func() { describeStack(h, 11, 190, 1, nil) },
+		func() { openContainer(h, 10, 11) },
+		func() { takeAll(h, []byte{1}, 11) },
+		func() { moveOne(h, nil, bagID, ownID) },
+		func() { containerState(h, bagID, []byte{0}) },
+		func() { putStack(h, 11, ownID) },
+		func() { sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(11)}) },
+		func() { sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID}) },
+		func() { enterMap(h, gatherer, "3205") },
+		func() { h.LootHistory() },
+		h.SplitLoot,
+		h.ResetPersistedState,
+	} {
+		wg.Go(func() {
+			for range 200 {
+				act()
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// Capture devices may read the request before the message that describes the stack.
+func TestLootAskedForBeforeItIsDescribed(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 10, mobName)
+	openContainer(h, 10, 11)
+	moveOne(h, nil, bagID, ownID)
+	describeStack(h, 11, 190, 3, int32(5))
+	putStack(h, 11, ownID)
+	checkLoot(t, h, Loot{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 3, Value: 15})
+}
+
+// Another container that closes or opens does not end the open bag.
+func TestLootWithTheBagOpen(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 10, "") // the game may not tell from whom
+	describeStack(h, 11, 190, 1, nil)
+	openContainer(h, 10, 11)
+	sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: ownID})
+	sendEvent(h, events.EventAttachItemContainer, photon.MapParams{0: int32(501), 1: ownID, 3: []int32{7}})
+	takeAll(h, []byte{1}, 11)
+	containerState(h, bagID, []byte{0})
+	checkLoot(t, h, Loot{Item: "#190", Map: "3205", First: now, Last: now, Amount: 1})
+}
+
+func TestLootRecords(t *testing.T) {
+	base := Loot{Item: "A", Quality: 1, From: "M", Map: "1", Amount: 2, Value: 10}
+	other := func(change func(*Loot)) Loot { l := base; change(&l); return l }
+	start := time.Date(2026, 12, 28, 23, 55, 0, 0, time.Local)
+	for name, tc := range map[string]struct {
+		second  Loot
+		after   time.Duration
+		newFrom time.Duration
+		records int
+	}{
+		"same":          {base, time.Minute, -time.Hour, 1},
+		"item":          {other(func(l *Loot) { l.Item = "B" }), time.Minute, -time.Hour, 2},
+		"quality":       {other(func(l *Loot) { l.Quality = 2 }), time.Minute, -time.Hour, 2},
+		"source":        {other(func(l *Loot) { l.From = "N" }), time.Minute, -time.Hour, 2},
+		"map":           {other(func(l *Loot) { l.Map = "2" }), time.Minute, -time.Hour, 2},
+		"next day":      {base, 6 * time.Minute, -time.Hour, 2},
+		"clock back":    {base, -time.Minute, -time.Hour, 2},
+		"just in time":  {base, LootGap - 1 - 10*time.Hour, -24 * time.Hour, 1},
+		"long pause":    {base, LootGap - 10*time.Hour, -24 * time.Hour, 2},
+		"other session": {base, time.Minute, time.Second, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			first, second := base, tc.second
+			first.First, second.First = start, start.Add(tc.after)
+			if tc.after < -time.Hour { // away from midnight
+				first.First, second.First = start.Add(-10*time.Hour), start.Add(tc.after)
+			}
+			f := lootHistory{newFrom: start.Add(tc.newFrom)}
+			f.add("Hero", first)
+			f.add("Hero", second)
+			f.add("Alt", first)
+			got := f.snapshot()["Hero"]
+			if len(got) != tc.records {
+				t.Fatalf("records = %+v, want %d", got, tc.records)
+			}
+			if last := got[len(got)-1]; !last.Last.Equal(second.First) {
+				t.Errorf("last = %v, want %v", last.Last, second.First)
+			}
+			if tc.records == 1 && (got[0].Amount != 4 || got[0].Value != 20 || !got[0].First.Equal(first.First)) {
+				t.Errorf("joined = %+v", got[0])
+			}
+		})
+	}
+}
+
+// Only the last record of an item can go on.
+func TestLootRecordsInTurns(t *testing.T) {
+	var f lootHistory
+	start := time.Date(2026, 12, 28, 12, 0, 0, 0, time.Local)
+	add := func(item string, after time.Duration) {
+		f.add("Hero", Loot{Item: item, First: start.Add(after), Amount: 1})
+	}
+	add("A", 0)
+	add("A", LootGap)
+	add("B", LootGap+time.Minute)
+	add("A", LootGap+2*time.Minute) // joins the second
+	add("A", 5*time.Minute)         // the clock went back
+	var got []int64
+	for _, l := range f.snapshot()["Hero"] {
+		got = append(got, l.Amount)
+	}
+	if want := []int64{1, 2, 1, 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("amounts = %v, want %v", got, want)
+	}
+}
+
+func TestLootRecordGoesOn(t *testing.T) {
+	var f lootHistory
+	start := time.Date(2026, 12, 28, 12, 0, 0, 0, time.Local)
+	for i := range 3 { // longer than the gap in all, but never without an item for so long
+		f.add("Hero", Loot{Item: "A", First: start.Add(time.Duration(i) * (LootGap - time.Minute)), Amount: 1})
+	}
+	if got := f.snapshot()["Hero"]; len(got) != 1 || got[0].Amount != 3 {
+		t.Fatalf("records = %+v, want one with 3", got)
+	}
+	f.newFrom = start.Add(time.Minute) // the record began in the session before
+	f.add("Hero", Loot{Item: "A", First: start.Add(2 * LootGap), Amount: 1})
+	if got := f.snapshot()["Hero"]; len(got) != 2 {
+		t.Errorf("records = %+v, want another for the new session", got)
+	}
+}
+
+// Files that players already have must stay readable.
+func TestLootFileFormat(t *testing.T) {
+	const file = `{
+  "characters": {
+    "Hero": [
+      {
+        "item": "T5_2H_SPEAR",
+        "quality": 1,
+        "from": "KEEPER_SOLO_CHEST_STANDARD",
+        "map": "3312",
+        "first": "2026-12-28T05:23:42Z",
+        "last": "2026-12-28T05:24:42Z",
+        "amount": 2,
+        "value": 238986738
+      }
+    ]
+  }
+}`
+	path := filepath.Join(t.TempDir(), "loot.json")
+	if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := NewAlbionHandler()
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 12, 28, 5, 23, 42, 0, time.UTC)
+	checkLoot(t, h, Loot{
+		Item: "T5_2H_SPEAR", Quality: 1, From: "KEEPER_SOLO_CHEST_STANDARD", Map: "3312",
+		First: first, Last: first.Add(time.Minute), Amount: 2, Value: 238986738,
+	})
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(got)) != file {
+		t.Errorf("saved %s, %v; want %s", got, err, file)
+	}
+}
+
+func TestLootIsSaved(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	loot := func() {
+		dropBag(h, 10, mobName)
+		describeStack(h, 11, 979, 3, int32(5))
+		openContainer(h, 10, 11)
+		takeAll(h, []byte{3}, 11)
+		containerState(h, bagID, []byte{0})
+	}
+	loot()
+	want := []Loot{{Item: "T5_ROCK", From: mobName, Map: "3205", First: now, Last: now, Amount: 3, Value: 15}}
+	checkLoot(t, h, want...)
+	path := filepath.Join(t.TempDir(), "loot.json")
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SaveLoot(filepath.Join(path, "loot.json")); err == nil {
+		t.Error("saving under a file must fail")
+	}
+	h.ResetPersistedState()
+	checkLoot(t, h)
+	now = now.Add(time.Second)
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	checkLoot(t, h, want...)
+	next := want[0]
+	next.First, next.Last = now, now
+	loot() // another run, so another record
+	want = append(want, next)
+	checkLoot(t, h, want...)
+	now = now.Add(time.Second)
+	h.SplitLoot()
+	next.First, next.Last = now, now
+	loot()
+	want = append(want, next)
+	checkLoot(t, h, want...)
+
+	got := h.LootHistory()
+	got["Hero"][0].Amount = 100 // a copy
+	got["Alt"] = nil
+	checkLoot(t, h, want...)
+	if got := h.LootHistory(); len(got) != 1 {
+		t.Errorf("characters = %+v", got)
+	}
+
+	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := h.LootHistory()
+	if err := h.LoadLoot(path); err == nil || !strings.Contains(err.Error(), ".corrupt-") {
+		t.Errorf("corrupt file: %v, want an error that names the copy", err)
+	}
+	if got := h.LootHistory(); !reflect.DeepEqual(got, before) {
+		t.Errorf("a corrupt file changed the history to %+v", got)
+	}
+	if err := h.LoadLoot(filepath.Join(t.TempDir(), "none.json")); err != nil {
+		t.Errorf("without a file: %v", err)
+	}
+	checkLoot(t, h)
+}
+
+func TestNumbers(t *testing.T) {
+	for _, list := range []any{[]byte{1, 200}, []int16{1, 200}, []int32{1, 200}, []int64{1, 200}} {
+		if got := numbers(photon.MapParams{3: list}, 3); !reflect.DeepEqual(got, []int64{1, 200}) {
+			t.Errorf("%T = %v", list, got)
+		}
+	}
+	list := []int64{1, 200}
+	numbers(photon.MapParams{3: list}, 3)[0] = 9
+	if list[0] != 1 {
+		t.Error("the parameter must not change with the result")
+	}
+	for _, list := range []any{[]byte(nil), []int16(nil), []int32(nil), []int64(nil)} {
+		if got := numbers(photon.MapParams{3: list}, 3); got != nil {
+			t.Errorf("unreadable %T = %v, want nil", list, got)
+		}
+	}
+	if got := numbers(photon.MapParams{3: []byte{}}, 3); got == nil {
+		t.Error("an empty list is not an unreadable one")
+	}
+	if got := numbers(photon.MapParams{3: "text"}, 3); got != nil {
+		t.Errorf("text = %v", got)
+	}
+	if numbers(nil, 3) != nil || getID(nil, 3) != "" {
+		t.Error("no parameters must give nothing")
+	}
+}

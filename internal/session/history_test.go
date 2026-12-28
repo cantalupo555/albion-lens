@@ -367,6 +367,7 @@ func TestManagerRecordsPlaySession(t *testing.T) {
 	harvest := func() {
 		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(7), 2: "Hero"})
 		h.OnEvent(byte(events.EventHarvestFinished), photon.MapParams{0: int32(7), 4: int16(979), 5: byte(1)})
+		seedLoot(h)
 	}
 	harvest()
 	for began := time.Now(); time.Since(began) < 20*time.Millisecond; { // the clock of Windows has large steps
@@ -378,6 +379,9 @@ func TestManagerRecordsPlaySession(t *testing.T) {
 	harvest()
 	if got, err := m.Gathering(); err != nil || len(got) != 1 || len(got[0].Records) != 2 {
 		t.Errorf("gathering = %+v, %v; want a record for each session", got, err)
+	}
+	if got := h.LootHistory()["Hero"]; len(got) != 2 {
+		t.Errorf("loot = %+v, want a record for each session", got)
 	}
 	seedFame(t, m.Service().Handler(), 7)
 	m.Service().SetLastTrafficForTest(time.Now().Add(time.Second))
