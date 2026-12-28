@@ -122,15 +122,11 @@ func (h *AlbionHandler) handleMightAndFavor(params photon.Params) {
 	if params == nil {
 		return
 	}
-	var favor *int64
-	if v, ok := params.GetAny(7); ok && v != nil {
-		favor = new(toInt64(v))
-	}
 	h.fameMu.Lock() // a server switch must not happen halfway
 	defer h.fameMu.Unlock()
 	name, now := h.GetLocalPlayer(), h.nowFunc()
 	h.fameHistory.recordPoints(name, PointsMight, number(params, 1), nil, now)
-	h.fameHistory.recordPoints(name, PointsFavor, number(params, 4), favor, now)
+	h.fameHistory.recordPoints(name, PointsFavor, number(params, 4), reported(params, 7), now)
 }
 
 // The names of the totals of a challenge. A third one, for the rewards on the
@@ -205,7 +201,8 @@ func (h *AlbionHandler) handleChallengeTotals(returnCode int16, params photon.Pa
 // favorCurrency is the place of Favor among the balances of a character.
 const favorCurrency = 7
 
-// handleJoinPoints keeps the balances that come when a map loads.
+// handleJoinPoints keeps the balances and the faction that come when a map
+// loads. A character still has the points of factions it left.
 func (h *AlbionHandler) handleJoinPoints(name string, params photon.Params) {
 	if params == nil {
 		return
@@ -215,9 +212,15 @@ func (h *AlbionHandler) handleJoinPoints(name string, params photon.Params) {
 	v, _ := params.GetAny(104)
 	balances, _ := v.(map[any]any)
 	for currency, balance := range balances {
-		if toInt64(currency) != favorCurrency || balance == nil {
+		kind, n := PointsFavor, toInt64(currency)
+		if faction, ok := factionCurrencies[n]; ok {
+			kind = faction.Points()
+		} else if n != favorCurrency {
 			continue
 		}
-		h.fameHistory.recordPoints(name, PointsFavor, 0, new(toInt64(balance)), h.nowFunc())
+		if balance != nil {
+			h.fameHistory.recordPoints(name, kind, 0, new(toInt64(balance)), h.nowFunc())
+		}
 	}
+	h.recordJoinFaction(name, params)
 }

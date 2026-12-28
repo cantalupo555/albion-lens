@@ -1,0 +1,111 @@
+package handlers
+
+import (
+	"reflect"
+
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+// Faction names a faction by its city in the history file.
+type Faction string
+
+const (
+	FactionMartlock     Faction = "martlock"
+	FactionBridgewatch  Faction = "bridgewatch"
+	FactionLymhurst     Faction = "lymhurst"
+	FactionFortSterling Faction = "fort_sterling"
+	FactionThetford     Faction = "thetford"
+	FactionCaerleon     Faction = "caerleon"
+)
+
+// Points returns the kind of points that this faction gives to be spent.
+func (f Faction) Points() PointKind { return PointKind("faction_points_" + f) }
+
+// Standing returns the kind of points that raise the rank in this faction.
+func (f Faction) Standing() PointKind { return PointKind("faction_standing_" + f) }
+
+// factions is in the order of the game's factionwarfare file. The game numbers
+// them from 1.
+var factions = [...]Faction{
+	FactionMartlock, FactionBridgewatch, FactionLymhurst, FactionFortSterling, FactionThetford, FactionCaerleon,
+}
+
+// factionCurrencies has the factions by the number of their currency, which is
+// its place in the game's currencies file and not the number of the faction.
+var factionCurrencies = map[int64]Faction{
+	1: FactionLymhurst,
+	2: FactionMartlock,
+	3: FactionFortSterling,
+	4: FactionBridgewatch,
+	5: FactionThetford,
+	6: FactionCaerleon,
+}
+
+func factionByNumber(n int64) (Faction, bool) {
+	if n < 1 || n > int64(len(factions)) {
+		return "", false
+	}
+	return factions[n-1], true
+}
+
+// setFaction keeps the faction of a character, empty without one.
+func (f *fameHistory) setFaction(name string, faction Faction) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if c, known := f.characters[name]; known {
+		c.Faction = faction
+		f.characters[name] = c
+	}
+}
+
+// reported returns the total in a parameter, or nil when the game left it out.
+func reported(params photon.Params, key byte) *int64 {
+	if v, ok := params.GetAny(key); ok && v != nil {
+		return new(toInt64(v))
+	}
+	return nil
+}
+
+// handleUpdateCurrency keeps the faction points of a gain, with the bonus in
+// them. Favor comes here too, but handleMightAndFavor already counts it.
+func (h *AlbionHandler) handleUpdateCurrency(params photon.Params) {
+	faction, ok := factionCurrencies[number(params, 2)]
+	if !ok {
+		return
+	}
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
+	h.fameHistory.recordPoints(h.GetLocalPlayer(), faction.Points(), number(params, 3), reported(params, 9), h.nowFunc())
+}
+
+// handleUpdateFactionStanding keeps the standing of a gain.
+func (h *AlbionHandler) handleUpdateFactionStanding(params photon.Params) {
+	faction, ok := factionByNumber(number(params, 0))
+	if !ok {
+		return
+	}
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
+	h.fameHistory.recordPoints(h.GetLocalPlayer(), faction.Standing(), number(params, 1), reported(params, 3), h.nowFunc())
+}
+
+// recordJoinFaction keeps the faction of the character and its standing, which
+// come when a map loads. A character has one faction at a time, and changing it
+// moves only a part of the standing, so each faction has its own history. The
+// caller holds fameMu.
+func (h *AlbionHandler) recordJoinFaction(name string, params photon.Params) {
+	n := number(params, 106)
+	faction, ok := factionByNumber(n)
+	h.fameHistory.setFaction(name, faction)
+	if !ok {
+		return
+	}
+	v, _ := params.GetAny(105)
+	standings := reflect.ValueOf(v)
+	if standings.Kind() != reflect.Slice || int64(standings.Len()) < n {
+		return
+	}
+	if total := standings.Index(int(n - 1)).Interface(); total != nil {
+		h.fameHistory.recordPoints(name, faction.Standing(), 0, new(toInt64(total)), h.nowFunc())
+	}
+}
