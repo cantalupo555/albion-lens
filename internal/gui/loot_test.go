@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,21 @@ func TestLootPeriodsAfterAnOldPlaySession(t *testing.T) {
 	got := [5]int{p.Session.Records, p.Today.Records, p.Week.Records, p.Month.Records, p.All.Records}
 	if want := [5]int{3, 1, 2, 3, 4}; got != want {
 		t.Errorf("records = %v, want %v", got, want)
+	}
+}
+
+func TestLootTakers(t *testing.T) {
+	var records []handlers.Loot
+	at := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	for _, l := range []struct {
+		by     string
+		amount int64
+	}{{"Zoe", 2}, {"Ann", 1}, {"Bob", 5}, {"Ann", 1}, {"", 9}} {
+		records = append(records, handlers.Loot{By: l.by, Item: "T4_RUNE", First: at, Last: at, Amount: l.amount})
+	}
+	got := toLootTotalsDTO(records, func(unique string) string { return unique }).Takers
+	want := []LootTakerDTO{{"Bob", 5, at}, {"Ann", 2, at}, {"Zoe", 2, at}}
+	if !slices.Equal(got, want) {
+		t.Errorf("takers = %+v, want %+v", got, want)
 	}
 }

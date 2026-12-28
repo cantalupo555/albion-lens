@@ -338,3 +338,30 @@ func TestGatheringOfAllServers(t *testing.T) {
 	write("UserData-AMERICA", "{}") // must not be read
 	check("Alt Americas current", "Ann Europe", "Hero Europe")
 }
+
+func TestLootOrderOfCharacters(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	writeFameHistory(t, root, "UserData-EUROPE", "{}")
+	content := `{"characters": {
+		"Both":   [{"item": "T4_RUNE", "last": "2026-12-01T00:00:00Z"}],
+		"Middle": [{"item": "T4_RUNE", "last": "2026-12-10T00:00:00Z"}],
+		"Mixed":  [{"item": "T4_RUNE", "last": "2026-12-15T00:00:00Z"}, {"item": "T4_SOUL", "last": "2026-12-02T00:00:00Z"}]},
+		"others": {"Both": [{"by": "Rival", "item": "T4_RUNE", "last": "2026-12-20T00:00:00Z"}]}}`
+	if err := os.WriteFile(filepath.Join(root, "albion-lens", "UserData-EUROPE", lootFile), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := newPersistPaths("", nil)
+	paths.region = "nowhere" // the game is closed
+	all, err := paths.lootOf(handlers.NewAlbionHandler())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range all {
+		got = append(got, c.Name)
+	}
+	if want := []string{"Both", "Mixed", "Middle"}; !slices.Equal(got, want) {
+		t.Errorf("characters = %q, want %q", got, want)
+	}
+}

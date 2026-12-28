@@ -132,10 +132,13 @@ func (p *persistPaths) lootOf(h *handlers.AlbionHandler) ([]CharacterLoot, error
 			all = append(all, c.data)
 		}
 	}
+	// The record that began last is not always the one with the last item.
 	last := func(c CharacterLoot) (t time.Time) {
 		for _, records := range [][]handlers.Loot{c.Records, c.Others} {
-			if n := len(records); n > 0 && records[n-1].Last.After(t) {
-				t = records[n-1].Last
+			for _, l := range records {
+				if l.Last.After(t) {
+					t = l.Last
+				}
 			}
 		}
 		return t
