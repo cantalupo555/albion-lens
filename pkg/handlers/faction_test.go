@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -155,4 +156,55 @@ func TestFactionWithoutValues(t *testing.T) {
 		FactionFortSterling.Points():   {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 10}}},
 		FactionFortSterling.Standing(): {Since: fameDay1, Total: new(int64(7)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(7)), Gained: 5}}},
 	})
+}
+
+func TestFactionRank(t *testing.T) {
+	h := NewAlbionHandler()
+	if got, ok := h.FactionRank(FactionFortSterling, 0); ok {
+		t.Errorf("rank without the game = %+v", got)
+	}
+	titles := func(rank string) map[string]string {
+		return map[string]string{
+			"Highland": rank + " of Martlock", "Steppe": rank + " of Bridgewatch", "Forest": rank + " of Lymhurst",
+			"Mountain": rank + " of Fort Sterling", "Swamp": rank + " of Thetford", "Caerleon": rank + " of Caerleon",
+		}
+	}
+	// In no order, since nothing says that the file has one.
+	ranks := []gamedata.Rank{{Standing: 2000000, Titles: titles("Third")}, {Standing: 0, Titles: titles("First")}, {Standing: 1400000, Titles: titles("Second")}}
+	h.ranks.Store(&ranks)
+	for faction, city := range map[Faction]string{
+		"martlock": "Martlock", "bridgewatch": "Bridgewatch", "lymhurst": "Lymhurst",
+		"fort_sterling": "Fort Sterling", "thetford": "Thetford", "caerleon": "Caerleon",
+	} {
+		for _, c := range []struct {
+			standing    int64
+			title, next string
+			nextAt      int64
+		}{
+			{0, "First", "Second", 1400000},
+			{13999999999, "First", "Second", 1400000}, // 1,399,999.9999
+			{14000000000, "Second", "Third", 2000000},
+			{14007247388, "Second", "Third", 2000000},
+			{20000000000, "Third", "", 0},
+			{75000000000, "Third", "", 0},
+		} {
+			want := FactionRank{Title: c.title + " of " + city, NextAt: c.nextAt}
+			if c.next != "" {
+				want.Next = c.next + " of " + city
+			}
+			if got, ok := h.FactionRank(faction, c.standing); !ok || got != want {
+				t.Errorf("%s with %d = %+v, %v; want %+v", city, c.standing, got, ok, want)
+			}
+		}
+	}
+	if got, ok := h.FactionRank("", 14007247388); ok {
+		t.Errorf("rank without a faction = %+v", got)
+	}
+	h.LoadGameData(&gamedata.Data{Ranks: []gamedata.Rank{{Standing: 5, Titles: titles("Only")}}})
+	if got, ok := h.FactionRank(FactionThetford, 40000); ok {
+		t.Errorf("rank below the first one = %+v", got)
+	}
+	if got, ok := h.FactionRank(FactionThetford, 50000); !ok || got.Title != "Only of Thetford" {
+		t.Errorf("rank after an update of the game = %+v, %v", got, ok)
+	}
 }

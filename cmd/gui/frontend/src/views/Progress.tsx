@@ -216,6 +216,14 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
     return now ? dailyBonus(now.daily) : "Change maps in the game to see it.";
   };
   const faction = () => props.character.faction || "Join a faction and change maps to see it.";
+  const rank = () => {
+    const now = props.character.rank;
+    if (!now) {
+      return faction();
+    }
+    const next = now.next && `, next: ${now.next}`;
+    return `${now.title}${now.next_at ? next : ", the highest rank"}`;
+  };
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
     <section aria-labelledby="points" class="mt-6">
@@ -251,8 +259,9 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
         <TypeCard
           label="Faction Standing"
           value={amount(props.character.points.faction_standing?.total)}
+          goal={props.character.rank?.next_at}
           today={today("faction_standing")}
-          note={faction()}
+          note={rank()}
         />
       </div>
     </section>

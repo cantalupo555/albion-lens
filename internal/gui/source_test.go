@@ -11,6 +11,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
 // TestManagerHandleSourceDelegatesPreStart verifies the production adapter
@@ -180,6 +181,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	if _, ok := handle.Challenge(time.Now()); ok {
 		t.Error("goals before the start")
 	}
+	if _, ok := handle.FactionRank(handlers.FactionFortSterling, 0); ok {
+		t.Error("a rank before the start")
+	}
 	_ = handle.Start() // the capture fails, after the handler is ready
 	if err := handle.ChooseGameFolder(t.TempDir()); err == nil {
 		t.Error("a folder without the game gave no error")
@@ -193,6 +197,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	}
 	if got, ok := handle.Challenge(january.AddDate(0, 2, 0)); ok {
 		t.Errorf("goals of a month without any = %+v", got)
+	}
+	if got, ok := handle.FactionRank(handlers.FactionFortSterling, 14007247388); !ok || got.Title != "Paladin" || got.Next != "Paragon" {
+		t.Errorf("rank = %+v", got)
 	}
 	if got := handle.Source().Snapshot().GameData; got.Folder != game || got.Items == 0 {
 		t.Errorf("got %+v", got)

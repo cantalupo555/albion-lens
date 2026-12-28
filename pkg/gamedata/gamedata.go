@@ -46,6 +46,13 @@ type Challenge struct {
 	Total int64 `json:"t"` // for the whole month
 }
 
+// Rank is one rank of the factions. Its title depends on the faction, which the
+// game names by its land, such as Mountain for Fort Sterling.
+type Rank struct {
+	Standing int64             `json:"s"` // the least standing it needs
+	Titles   map[string]string `json:"t"` // English, by faction
+}
+
 // Data is what the app uses from the game's files.
 type Data struct {
 	Items []Item `json:"items"`
@@ -53,13 +60,15 @@ type Data struct {
 	Zones []Zone `json:"zones"`
 	// Challenges is empty when the game does not tell them.
 	Challenges []Challenge `json:"challenges"`
+	// Ranks is empty when the game does not tell them.
+	Ranks []Rank `json:"ranks"`
 }
 
 // ErrNotFound means that no folder has the game's data files.
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 3
+const cacheVersion = 4
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -220,11 +229,13 @@ func stampFiles(folder string) ([]fileStamp, error) {
 		}
 		stamps = append(stamps, fileStamp{Size: info.Size(), Modified: info.ModTime()})
 	}
-	var challenges fileStamp // the app works without this file
-	if info, err := os.Stat(filepath.Join(folder, challengesFile)); err == nil {
-		challenges = fileStamp{Size: info.Size(), Modified: info.ModTime()}
+	for _, name := range []string{challengesFile, factionsFile} {
+		var stamp fileStamp // the app works without this file
+		if info, err := os.Stat(filepath.Join(folder, name)); err == nil {
+			stamp = fileStamp{Size: info.Size(), Modified: info.ModTime()}
+		}
+		stamps = append(stamps, stamp)
 	}
-	stamps = append(stamps, challenges)
 	return stamps, nil
 }
 
@@ -236,8 +247,25 @@ func extract(folder string) (*Data, error) {
 		if err != nil {
 			return err
 		}
+		ranks := readRanks(folder)
+		texts := make(map[string]string, len(names))
+		for _, name := range names {
+			name.want(texts)
+		}
+		for _, rank := range ranks {
+			rank.want(texts)
+		}
+		if err := readTexts(folder, texts); err != nil {
+			return err
+		}
+		for i, name := range names {
+			items[i].Name = name.in(texts)
+		}
 		data.Items = items
-		return readNames(folder, items, names)
+		for _, rank := range ranks {
+			data.Ranks = append(data.Ranks, rank.in(texts))
+		}
+		return nil
 	})
 	group.Go(func() (err error) { data.Mobs, err = readMobs(folder); return err })
 	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })

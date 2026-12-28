@@ -77,7 +77,13 @@ func (f *fakeSource) setSnap(snap Snapshot) {
 	f.mu.Unlock()
 }
 
+type rankKey struct {
+	faction  handlers.Faction
+	standing int64
+}
+
 type fakeSession struct {
+	ranks         map[rankKey]handlers.FactionRank
 	characters    []session.Character
 	charactersErr error
 	challenge     *gamedata.Challenge
@@ -130,6 +136,11 @@ func (f *fakeSession) Challenge(now time.Time) (gamedata.Challenge, bool) {
 		return gamedata.Challenge{}, false
 	}
 	return *f.challenge, true
+}
+
+func (f *fakeSession) FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool) {
+	rank, ok := f.ranks[rankKey{faction, standing}]
+	return rank, ok
 }
 
 func (f *fakeSession) ChooseGameFolder(folder string) error {
@@ -1137,6 +1148,10 @@ func (nilSourceSession) Characters() ([]session.Character, error) {
 	return nil, nil
 }
 
+func (nilSourceSession) FactionRank(handlers.Faction, int64) (handlers.FactionRank, bool) {
+	return handlers.FactionRank{}, false
+}
+
 func (nilSourceSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }
@@ -1612,6 +1627,10 @@ func (s *closingSession) Stop() {
 }
 func (s *closingSession) Source() Source          { return s.src }
 func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) FactionRank(handlers.Faction, int64) (handlers.FactionRank, bool) {
+	return handlers.FactionRank{}, false
+}
+
 func (s *closingSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }
@@ -1681,6 +1700,10 @@ func (s *stopEnqueueSession) Stop() {
 }
 func (s *stopEnqueueSession) Source() Source          { return s.src }
 func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) FactionRank(handlers.Faction, int64) (handlers.FactionRank, bool) {
+	return handlers.FactionRank{}, false
+}
+
 func (s *stopEnqueueSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }

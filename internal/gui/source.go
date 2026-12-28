@@ -6,6 +6,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -51,6 +52,9 @@ type SessionHandle interface {
 	// Challenge returns the goals of the challenge that is on at now, or false
 	// when they are not known.
 	Challenge(now time.Time) (gamedata.Challenge, bool)
+	// FactionRank returns the rank that a standing gives in a faction, or false
+	// when the ranks are not known.
+	FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool)
 	// ExportDiscoveredEvents writes discovered events under dir.
 	ExportDiscoveredEvents(dir string) (string, error)
 }
@@ -93,6 +97,13 @@ func (h managerHandle) Challenge(now time.Time) (gamedata.Challenge, bool) {
 		return gamedata.Challenge{}, false
 	}
 	return handler.Challenge(now)
+}
+func (h managerHandle) FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool) {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return handlers.FactionRank{}, false
+	}
+	return handler.FactionRank(faction, standing)
 }
 func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
 	return h.mgr.ExportDiscoveredEvents(dir)

@@ -22,6 +22,9 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 	sess := newFakeSession(new([]string))
 	sess.charactersErr = errors.New("Asia: cannot read")
 	sess.challenge = &gamedata.Challenge{Month: 12, Daily: 1200, Total: 600000}
+	sess.ranks = map[rankKey]handlers.FactionRank{
+		{handlers.FactionFortSterling, 14007247388}: {Title: "Paladin", Next: "Paragon", NextAt: 2000000},
+	}
 	sess.characters = []session.Character{
 		{
 			Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true,

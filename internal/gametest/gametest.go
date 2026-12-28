@@ -43,6 +43,12 @@ const (
   <tu tuid="@ITEMS_T4_PLANKS_LEVEL1"><tuv xml:lang="EN-US"><seg>Pine &amp; Planks</seg></tuv></tu>
   <tu tuid="@ITEMS_T8_JOURNAL_FISHING_FULL"><tuv xml:lang="EN-US"><seg>Journal (Full)</seg></tuv></tu>
   <tu tuid="@EXPEDITION_TOKEN"><tuv xml:lang="EN-US"><seg>Map (Lvl. {0}) - {1}</seg></tuv></tu>
+  <tu tuid="@RANK_1_MALE"><tuv xml:lang="EN-US"><seg>Footman</seg></tuv></tu>
+  <tu tuid="@RANK_1_FEMALE"><tuv xml:lang="DE-DE"><seg>Soldatin</seg></tuv><tuv xml:lang="EN-US"><seg>Footwoman</seg></tuv></tu>
+  <tu tuid="@RANK_2_MALE"><tuv xml:lang="EN-US"><seg>Paladin</seg></tuv></tu>
+  <tu tuid="@RANK_2_FEMALE"><tuv xml:lang="EN-US"><seg>Paladin</seg></tuv></tu>
+  <tu tuid="@RANK_3_FEMALE"><tuv xml:lang="EN-US"><seg>Paragon</seg></tuv></tu>
+  <tu tuid="@RANK_1_CAERLEON"><tuv xml:lang="EN-US"><seg>Thug</seg></tuv></tu>
   <tu tuid="@LEVEL_3"><tuv xml:lang="EN-US"><seg>3</seg></tuv></tu>
   <tu tuid="@ITEMS_T4_ARTEFACT_BOW"><tuv xml:lang="EN-US"><seg>Carved Bone</seg></tuv></tu>
 </body></tmx>`
@@ -72,6 +78,22 @@ const (
     <psptracker uniquename="PSPTRACKER_DAILY_01" type="daily"><rewardtrigger psp="1000" /><rewardtrigger psp="400" /></psptracker>
   </psptrackers></personalseason>
 </personalseasons>`
+	Factions = `<?xml version="1.0"?>
+<factionwarfare>
+  <factions><faction flagging="Mountain" /><rank minstanding="5" /></factions>
+  <factionstanding max="7500000">
+    <rank minstanding="0">
+      <byfaction faction="Mountain" maletitle="@rank_1_male" femaletitle="@rank_1_female" />
+      <byfaction faction="Caerleon" maletitle="@RANK_1_CAERLEON" femaletitle="@RANK_1_UNKNOWN" />
+    </rank>
+    <rank minstanding="1400000"><byfaction faction="Mountain" maletitle="@RANK_2_MALE" femaletitle="@RANK_2_FEMALE" /></rank>
+    <rank minstanding="2000000">
+      <byfaction faction="Mountain" maletitle="@RANK_3_UNKNOWN" femaletitle="@RANK_3_FEMALE" />
+      <byfaction faction="Caerleon" maletitle="@RANK_3_UNKNOWN" />
+    </rank>
+  </factionstanding>
+  <weekly><rank minstanding="6" /></weekly>
+</factionwarfare>`
 )
 
 // Write puts the game's files in folder, encrypted as the game does. Changes
@@ -79,7 +101,7 @@ const (
 func Write(t testing.TB, folder string, changes map[string]string) {
 	t.Helper()
 	for name, content := range map[string]string{
-		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges,
+		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges, "factionwarfare": Factions,
 	} {
 		if change, ok := changes[name]; ok {
 			content = change

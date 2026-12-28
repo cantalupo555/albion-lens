@@ -273,8 +273,17 @@ export interface CharacterDTO {
   respec: ReSpecDTO | null;
   /** The city of the faction, empty without one. */
   faction: string;
+  /** The rank in the faction. null when the standing or the ranks are not known. */
+  rank: RankDTO | null;
   /** Only the kinds that were seen, and only those of the current faction. */
   points: Partial<Record<PointKind, PointsDTO>>;
+}
+
+/** For the highest rank, next is empty and next_at is 0. */
+export interface RankDTO {
+  title: string;
+  next: string;
+  next_at: number;
 }
 
 export type PointKind = "might" | "favor" | "challenge" | "faction_points" | "faction_standing";

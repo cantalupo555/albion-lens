@@ -88,6 +88,11 @@
         ]
       },
       "faction": "Fort Sterling",
+      "rank": {
+        "title": "Paladin",
+        "next": "Paragon",
+        "next_at": 2000000
+      },
       "points": {
         "challenge": {
           "since": "2026-12-25T10:00:00Z",
@@ -178,6 +183,7 @@
       "types_since": null,
       "respec": null,
       "faction": "",
+      "rank": null,
       "points": {}
     }
   ],

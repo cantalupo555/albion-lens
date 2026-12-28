@@ -23,6 +23,7 @@ var (
 	localizationFile = "localization.bin"
 	worldFile        = filepath.Join("cluster", "world.bin")
 	challengesFile   = "personalseasons.bin"
+	factionsFile     = "factionwarfare.bin"
 	dataFiles        = []string{itemsFile, mobsFile, localizationFile, worldFile}
 )
 
@@ -178,17 +179,65 @@ func readItems(folder string) ([]Item, []itemName, error) {
 	return items, names, nil
 }
 
-// readNames gives each item its English name, when the game has one.
-func readNames(folder string, items []Item, names []itemName) error {
-	texts := make(map[string]string, len(names))
-	for _, name := range names {
-		for _, key := range append(name.variables[:], name.key) {
-			if strings.HasPrefix(key, "@") {
-				texts[strings.ToUpper(key)] = ""
-			}
+func wantText(texts map[string]string, key string) {
+	if strings.HasPrefix(key, "@") {
+		texts[strings.ToUpper(key)] = ""
+	}
+}
+
+func (n itemName) want(texts map[string]string) {
+	for _, key := range append(n.variables[:], n.key) {
+		wantText(texts, key)
+	}
+}
+
+// in returns the English name, empty when the game has none.
+func (n itemName) in(texts map[string]string) string {
+	text := texts[strings.ToUpper(n.key)]
+	for number, value := range n.variables {
+		if strings.HasPrefix(value, "@") {
+			value = texts[strings.ToUpper(value)]
+		}
+		text = strings.ReplaceAll(text, "{"+strconv.Itoa(number)+"}", value)
+	}
+	return text
+}
+
+// rankName is a rank with the keys of its titles, for a man and for a woman.
+type rankName struct {
+	standing int64
+	titles   map[string][2]string
+}
+
+func (r rankName) want(texts map[string]string) {
+	for _, keys := range r.titles {
+		wantText(texts, keys[0])
+		wantText(texts, keys[1])
+	}
+}
+
+// in returns the rank with its English titles. The app does not know whether
+// the character is a man or a woman, so it has both titles when they differ.
+func (r rankName) in(texts map[string]string) Rank {
+	rank := Rank{Standing: r.standing, Titles: make(map[string]string, len(r.titles))}
+	for faction, keys := range r.titles {
+		man, woman := texts[strings.ToUpper(keys[0])], texts[strings.ToUpper(keys[1])]
+		switch {
+		case man == "":
+			man = woman
+		case woman != "" && woman != man:
+			man += " / " + woman
+		}
+		if man != "" {
+			rank.Titles[faction] = man
 		}
 	}
-	err := parseFile(folder, localizationFile, func(decoder *xml.Decoder) error {
+	return rank
+}
+
+// readTexts fills in the English text of each key that the game has.
+func readTexts(folder string, texts map[string]string) error {
+	return parseFile(folder, localizationFile, func(decoder *xml.Decoder) error {
 		key, wanted, english, text := "", false, false, false
 		for {
 			token, err := decoder.RawToken() // twice as fast, and it expands &amp; too
@@ -218,20 +267,6 @@ func readNames(folder string, items []Item, names []itemName) error {
 			}
 		}
 	})
-	if err != nil {
-		return err
-	}
-	for i, name := range names {
-		text := texts[strings.ToUpper(name.key)]
-		for number, value := range name.variables {
-			if strings.HasPrefix(value, "@") {
-				value = texts[strings.ToUpper(value)]
-			}
-			text = strings.ReplaceAll(text, "{"+strconv.Itoa(number)+"}", value)
-		}
-		items[i].Name = text
-	}
-	return nil
 }
 
 func readMobs(folder string) ([]Mob, error) {
@@ -319,4 +354,29 @@ func readChallenges(folder string) []Challenge {
 		return nil
 	}
 	return challenges
+}
+
+// readRanks leaves out what it cannot read, like readChallenges.
+func readRanks(folder string) []rankName {
+	var ranks []rankName
+	inside := false
+	err := parseFile(folder, factionsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			switch {
+			case depth == 2:
+				inside = element.Name.Local == "factionstanding"
+			case !inside:
+			case element.Name.Local == "rank":
+				standing, _ := strconv.ParseInt(attribute(element, "minstanding"), 10, 64)
+				ranks = append(ranks, rankName{standing: standing, titles: make(map[string][2]string)})
+			case element.Name.Local == "byfaction" && len(ranks) > 0:
+				titles := [2]string{attribute(element, "maletitle"), attribute(element, "femaletitle")}
+				ranks[len(ranks)-1].titles[attribute(element, "faction")] = titles
+			}
+		})
+	})
+	if err != nil {
+		return nil
+	}
+	return ranks
 }
