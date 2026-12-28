@@ -369,6 +369,9 @@ func TestManagerRecordsPlaySession(t *testing.T) {
 		h.OnEvent(byte(events.EventHarvestFinished), photon.MapParams{0: int32(7), 4: int16(979), 5: byte(1)})
 	}
 	harvest()
+	for began := time.Now(); time.Since(began) < 20*time.Millisecond; { // the clock of Windows has large steps
+		time.Sleep(time.Millisecond)
+	}
 	if err := m.StartPlaySession(); err != nil {
 		t.Fatal(err)
 	}

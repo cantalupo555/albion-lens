@@ -435,6 +435,9 @@ type AlbionHandler struct {
 	// itemValues has the last estimated value of each item, by its number, in
 	// ten-thousandths of silver. fameMu guards it.
 	itemValues map[int64]int64
+	// harvestEnds tells the last harvests, the newest first, to count each one
+	// once. fameMu guards it.
+	harvestEnds [8]int64
 
 	// Cumulative session counters (fame, silver, respec, respecSilver, kills,
 	// deaths, loot). Grouped under one RWMutex so snapshots are consistent.
@@ -886,6 +889,12 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
+		// Objects have other numbers on the new map. Without ours, no harvest is
+		// kept until the player and the map have both changed.
+		h.fameMu.Lock()
+		h.localObject = 0
+		h.fameMu.Unlock()
+
 		// The Join response carries the local player's identity.
 		// parameters[2] is the Username (character name).
 		if name := getString(parameters, 2); name != "" {
@@ -909,8 +918,6 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 				MapType:      ParseMapType(mapIndex),
 			})
 		}
-		// Only now, so that another device's harvest on the new map cannot be
-		// kept with the old one.
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()
 			h.setLocalObject(parameters)
@@ -1292,6 +1299,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.fameHistory.replace(nil)
 	h.gathering.replace(nil, h.nowFunc())
 	clear(h.itemValues) // each server has its own market
+	h.localObject = 0
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},

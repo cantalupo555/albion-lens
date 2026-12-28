@@ -56,15 +56,14 @@ func (f *gatheringHistory) add(name string, g Gathering) {
 	now := g.First
 	g.Last, g.Harvests = now, 1
 	records := f.characters[name]
-	// Resources take turns on a map, so the record may not be the last one.
-	for i := len(records) - 1; i >= 0; i-- {
+	// Resources take turns on a map, so the record may not be the last one. Each
+	// day has its own records, for the totals by day.
+	for i := len(records) - 1; i >= 0 && sameDay(records[i].First, now); i-- {
 		r := &records[i]
 		if r.Item != g.Item || r.Map != g.Map {
 			continue
 		}
-		// Each day has its own records, for the totals by day.
-		if pause := now.Sub(r.Last); pause < 0 || pause >= GatheringGap ||
-			!sameDay(r.First, now) || r.First.Before(f.newFrom) {
+		if pause := now.Sub(r.Last); pause < 0 || pause >= GatheringGap || r.First.Before(f.newFrom) {
 			break
 		}
 		r.Last = now
@@ -158,6 +157,15 @@ func (h *AlbionHandler) handleHarvest(params photon.Params) {
 	amount := max(0, number(params, 5)) + bonus + premium
 	if amount == 0 {
 		return
+	}
+	// The server sends a packet again when it does not know that it arrived. Each
+	// harvest has its own end, to a ten-millionth of a second, in [2].
+	if end := number(params, 2); end != 0 {
+		if slices.Contains(h.harvestEnds[:], end) {
+			return
+		}
+		copy(h.harvestEnds[1:], h.harvestEnds[:])
+		h.harvestEnds[0] = end
 	}
 	id := number(params, 4)
 	item := fmt.Sprintf("#%d", id)
