@@ -102,6 +102,15 @@ func (h *AlbionHandler) setLocalObject(params photon.Params) {
 	}
 }
 
+// forgetLocalObject comes before a map change, since objects have other numbers on
+// the new map. Without ours, no harvest is kept until the player and the map have
+// both changed.
+func (h *AlbionHandler) forgetLocalObject() {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.localObject = 0
+}
+
 // handleHarvest keeps a harvest of the local player. Those of nearby players
 // arrive too, with another object in [0]. After a start in the middle of a map,
 // the first fame or the next map tells which object is ours.

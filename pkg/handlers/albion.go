@@ -606,7 +606,12 @@ func (h *AlbionHandler) GetCurrentZone() ZoneInfo {
 // processZoneTransition. ChangeCluster fires for open-world cluster changes
 // (city, overworld, island). Dungeon entries are primarily detected via OpJoin.
 func (h *AlbionHandler) handleChangeCluster(params photon.Params) {
-	h.processZoneTransition(parseChangeClusterResponse(params))
+	zone := parseChangeClusterResponse(params)
+	// It can be sent again after the Join response of the same map.
+	if zone.ClusterIndex != h.GetCurrentZone().ClusterIndex {
+		h.forgetLocalObject()
+	}
+	h.processZoneTransition(zone)
 }
 
 // processZoneTransition updates the current zone state, detects dungeon
@@ -886,11 +891,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
-		// Objects have other numbers on the new map. Without ours, no harvest is
-		// kept until the player and the map have both changed.
-		h.fameMu.Lock()
-		h.localObject = 0
-		h.fameMu.Unlock()
+		h.forgetLocalObject()
 
 		// The Join response carries the local player's identity.
 		// parameters[2] is the Username (character name).
