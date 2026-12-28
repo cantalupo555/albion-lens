@@ -206,8 +206,8 @@ describe("Dashboard rendering", () => {
       ["Silver spent on ReSpec", "1,504", "92", "444"],
     ] as const) {
       expect(seg(`>${label}<`), label).toContain(`>${session}<`);
-      expect(seg(`>${label}<`), label).toContain(`Today ${today}<`);
-      expect(seg(`>${label}<`), label).toContain(`Total ${total}<`);
+      expect(seg(`>${label}<`), label).toContain(`Today: ${today}<`);
+      expect(seg(`>${label}<`), label).toContain(`Total: ${total}<`);
     }
     expect(html).not.toContain("Packets/sec"); // on the diagnostics page
     for (const type of ["loot", "kill", "death", "respec", "zone", "warning", "debug"] as const) {
@@ -235,6 +235,19 @@ describe("Dashboard rendering", () => {
     expect(html).toContain("Play Albion Online with Albion Lens open");
     expect(html).toContain("This session");
     expect(html.match(/— per hour/g)).toHaveLength(3);
+  });
+
+  it("tells since when the totals count", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 28) });
+    for (const [since, label] of [
+      ["2026-12-27", "Since Dec 27: 0<"],
+      ["2025-12-27", "Since Dec 27, 2025: 0<"],
+      ["", "Total: 0<"],
+    ] as const) {
+      store.applySnapshot(snap({ totals_since: since }));
+      expect(renderToString(() => createComponent(Dashboard, {}))).toContain(label);
+    }
+    vi.useRealTimers();
   });
 
   it("tells the hourly gain of fame, ReSpec and silver only", () => {

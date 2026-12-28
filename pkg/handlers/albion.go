@@ -55,17 +55,22 @@ const maxKillDeathLogEntries = 1000
 // "fame earned today" alongside the all-time total. Buckets are pruned lazily
 // to pruneAge (default 90 days) so the maps stay bounded.
 type totalCounters struct {
-	mu            sync.RWMutex
-	fame          int64
-	silver        int64
-	respec        int64
-	respecSilver  int64
-	kills         int64
-	deaths        int64
-	loot          int64
-	daily         map[string]StatValues // key: "2006-01-02" (local calendar date)
-	hourly        map[string]StatValues // key: "2006-01-02T15" (local calendar hour)
-	pruneAge      time.Duration
+	mu           sync.RWMutex
+	fame         int64
+	silver       int64
+	respec       int64
+	respecSilver int64
+	kills        int64
+	deaths       int64
+	loot         int64
+	daily        map[string]StatValues // key: "2006-01-02" (local calendar date)
+	hourly       map[string]StatValues // key: "2006-01-02T15" (local calendar hour)
+	pruneAge     time.Duration
+
+	// since is the local day the totals began. It is empty before the first
+	// gain, and also when a file from before it was saved cannot tell.
+	since         string
+	sinceUnknown  bool
 	lastPruneDate string // last day a prune ran (avoids re-pruning every increment)
 
 	// session counts what was gained since launch. It is never persisted, and
@@ -101,6 +106,7 @@ func (c *totalCounters) snapshot() TotalStats {
 		Loot:         c.loot,
 		Daily:        copyStatValuesMap(c.daily),
 		Hourly:       copyStatValuesMap(c.hourly),
+		Since:        c.since,
 	}
 }
 
@@ -117,6 +123,7 @@ func (c *totalCounters) current(now time.Time) CurrentStats {
 			RespecSilver: c.respecSilver, Kills: c.kills,
 			Deaths: c.deaths, Loot: c.loot,
 		},
+		Since: c.since,
 	}
 }
 
@@ -139,6 +146,39 @@ func (c *totalCounters) apply(s TotalStats) {
 	}
 	if c.hourly == nil {
 		c.hourly = map[string]StatValues{}
+	}
+	c.since, c.sinceUnknown = s.Since, false
+	if c.since == "" {
+		c.since, c.sinceUnknown = firstDay(s)
+	}
+}
+
+// firstDay finds when the totals of an older file began. Old days are pruned,
+// so the first one is right only when the days add up to the totals.
+func firstDay(s TotalStats) (day string, unknown bool) {
+	var sum StatValues
+	for date, v := range s.Daily {
+		sum.Fame += v.Fame
+		sum.Silver += v.Silver
+		sum.Respec += v.Respec
+		sum.RespecSilver += v.RespecSilver
+		sum.Kills += v.Kills
+		sum.Deaths += v.Deaths
+		sum.Loot += v.Loot
+		if day == "" || date < day {
+			day = date
+		}
+	}
+	if sum != (StatValues{s.Fame, s.Silver, s.Respec, s.RespecSilver, s.Kills, s.Deaths, s.Loot}) {
+		return "", true
+	}
+	return day, false
+}
+
+// begin notes the day of the first gain. Caller must hold c.mu (write).
+func (c *totalCounters) begin(t time.Time) {
+	if c.since == "" && !c.sinceUnknown {
+		c.since = t.Format("2006-01-02")
 	}
 }
 
@@ -166,6 +206,7 @@ func (v *StatValues) addDelta(field string, n int64) {
 // Caller must hold c.mu (write).
 func (c *totalCounters) bucket(t time.Time, field string, n int64) {
 	c.session.addDelta(field, n)
+	c.begin(t)
 	c.maybePruneLocked(t)
 	dk := t.Format("2006-01-02")
 	d := c.daily[dk]
@@ -211,6 +252,7 @@ func (c *totalCounters) addRespecSilver(n int64, t time.Time) {
 // bucketCount attributes a +1 count to a discrete field (kills/deaths/loot) in
 // the session and both buckets. Caller must hold c.mu (write).
 func (c *totalCounters) bucketCount(t time.Time, field string) {
+	c.begin(t)
 	c.maybePruneLocked(t)
 	dk := t.Format("2006-01-02")
 	d := c.daily[dk]
@@ -391,6 +433,10 @@ type AlbionHandler struct {
 
 	// Items database
 	itemDB atomic.Pointer[items.ItemDatabase]
+
+	// silver waits for the event that tells where it came from.
+	silver   *waitingSilver
+	silverMu sync.Mutex
 
 	// Mob database for dungeon tier classification.
 	mobDB atomic.Pointer[MobDatabase]
@@ -652,7 +698,7 @@ type SilverEventData struct {
 	Amount     int64  // Silver amount in this event
 	Total      int64  // Cumulative silver gained across all launches (long-term total)
 	LootedBy   string // Player who looted
-	LootedFrom string // Source of the loot
+	LootedFrom string // Source of the silver; empty when unknown
 	Counted    bool   // Whether this amount was added to the long-term total
 	Daily      int64  // Silver gained today (current calendar day)
 }
@@ -883,6 +929,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	h.handleFameSignal(actualEventCode, parameters)
 	h.handleFishStack(actualEventCode, parameters)
+	h.handleSilverSource(actualEventCode, parameters)
 
 	handled := false
 
@@ -1252,6 +1299,7 @@ type TotalStats struct {
 	Loot         int64
 	Daily        map[string]StatValues // key: "2006-01-02"
 	Hourly       map[string]StatValues // key: "2006-01-02T15"
+	Since        string                // local day of the first gain; empty when unknown
 }
 
 // TotalSnapshot returns the current cumulative long-term counters. Safe to
@@ -1271,6 +1319,8 @@ type CurrentStats struct {
 	Today StatValues
 	// Total is the cumulative long-term total.
 	Total StatValues
+	// Since is the local day Total began, "2006-01-02". Empty when unknown.
+	Since string
 }
 
 // CurrentStats returns the stats to display. TotalSnapshot remains the
@@ -1315,6 +1365,7 @@ type totalStatsFile struct {
 	Loot         int64                 `json:"loot"`
 	Daily        map[string]StatValues `json:"daily,omitempty"`
 	Hourly       map[string]StatValues `json:"hourly,omitempty"`
+	Since        string                `json:"since,omitempty"`
 	SavedAt      time.Time             `json:"saved_at"`
 }
 
@@ -1336,6 +1387,7 @@ func (h *AlbionHandler) SaveTotalStats(path string) error {
 		Loot:         s.Loot,
 		Daily:        s.Daily,
 		Hourly:       s.Hourly,
+		Since:        s.Since,
 		SavedAt:      h.nowFunc(),
 	}
 	return storage.Save(path, f)
@@ -1361,6 +1413,7 @@ func (h *AlbionHandler) LoadTotalStats(path string) error {
 		Loot:         f.Loot,
 		Daily:        f.Daily,
 		Hourly:       f.Hourly,
+		Since:        f.Since,
 	})
 	return nil
 }
@@ -1547,14 +1600,14 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 		}
 		// Message formatting is now handled by the frontend (TUI)
 		// We just pass the raw data
-		h.notifyEvent("silver", "", &SilverEventData{
+		h.notifySilver(&SilverEventData{
 			Amount:     silverAmount,
 			Total:      h.stats.silverNow(),
 			LootedBy:   lootedBy,
 			LootedFrom: lootedFrom,
 			Counted:    counted,
 			Daily:      h.stats.dailyValueNow(h.nowFunc(), "silver"),
-		})
+		}, number(params, 0))
 	} else {
 		// Parameter 4: Item ID; Parameter 5: Quantity (item path only).
 		itemID := getInt32(params, 4)

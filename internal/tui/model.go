@@ -271,10 +271,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			case "silver":
 				if data, ok := eventMsg.Data.(*handlers.SilverEventData); ok && data != nil {
-					displayMsg = fmt.Sprintf("💰 %s looted silver (%s) from %s | Total: %s",
+					displayMsg = fmt.Sprintf("💰 %s looted silver (%s)%s | Total: %s",
 						data.LootedBy,
 						formatNumber(data.Amount, m.fullNumbers),
-						data.LootedFrom,
+						data.From(),
 						formatNumber(data.Total, m.fullNumbers))
 				}
 			case "respec":

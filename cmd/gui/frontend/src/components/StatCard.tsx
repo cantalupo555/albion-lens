@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { formatInt } from "../format";
+import { formatDay } from "../progress";
 
 /** One number of the session. With a rate it is one of the main ones, and larger. */
 export default function StatCard(props: {
@@ -7,8 +8,19 @@ export default function StatCard(props: {
   session: number;
   today: number;
   total: number;
+  /** Local day the total began, empty when unknown. */
+  since: string;
   rate?: string;
 }) {
+  // The total is what Albion Lens saw, not what the character has.
+  const since = () => {
+    if (!props.since) {
+      return "Total";
+    }
+    const year = props.since.slice(0, 4);
+    const thisYear = year === String(new Date().getFullYear());
+    return `Since ${formatDay(props.since)}${thisYear ? "" : `, ${year}`}`;
+  };
   return (
     <div
       class={`rounded-xl border bg-panel p-4 ${props.rate ? "border-gold/30" : "border-white/10"}`}
@@ -23,8 +35,8 @@ export default function StatCard(props: {
         </Show>
       </div>
       <div class={`mt-2 text-xs text-mist ${props.rate ? "flex gap-4" : ""}`}>
-        <div>{`Today ${formatInt(props.today)}`}</div>
-        <div>{`Total ${formatInt(props.total)}`}</div>
+        <div>{`Today: ${formatInt(props.today)}`}</div>
+        <div>{`${since()}: ${formatInt(props.total)}`}</div>
       </div>
     </div>
   );

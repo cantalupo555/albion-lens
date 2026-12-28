@@ -3061,8 +3061,9 @@ func TestDiscoveryConcurrentFirstSampleWins(t *testing.T) {
 }
 
 // TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys pins the deferred
-// item reads on the silver path: only keys 1, 2, 3 and the int64 key 5 are
-// decoded (after the ParamEventCode resolution lookup), never key 4.
+// item reads on the silver path: only keys 1, 2, 3, the int64 key 5 and key 0
+// (who took it) are decoded, after the ParamEventCode resolution lookup, never
+// key 4.
 func TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys(t *testing.T) {
 	handler := NewAlbionHandler()
 	handler.SetLocalPlayer("Player1")
@@ -3087,7 +3088,7 @@ func TestHandleOtherGrabbedLootSilverReadsOnlySilverKeys(t *testing.T) {
 	if receivedData == nil || receivedData.Amount != 5000 {
 		t.Fatalf("silver callback = %+v, want amount 5000", receivedData)
 	}
-	wantKeys := []byte{events.ParamEventCode, 1, 2, 3, 5}
+	wantKeys := []byte{events.ParamEventCode, 1, 2, 3, 5, 0}
 	if len(params.getAnyKeys) != len(wantKeys) {
 		t.Fatalf("GetAny keys = %v, want %v (resolution + silver keys only)", params.getAnyKeys, wantKeys)
 	}

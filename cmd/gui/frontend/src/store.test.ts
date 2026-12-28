@@ -44,6 +44,7 @@ describe("store", () => {
       game_data: { folder: "", items: 0 },
       session: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
       totals: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
+      totals_since: "",
       today: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
       parser: {
         packets_received: 0,

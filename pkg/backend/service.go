@@ -393,7 +393,8 @@ func (s *Service) emitEvent(event GameEvent) {
 	}
 }
 
-// statsUpdater periodically sends stats to the channel.
+// statsUpdater periodically sends stats to the channel, and silver whose source
+// did not come.
 func (s *Service) statsUpdater() {
 	defer s.wg.Done()
 
@@ -405,6 +406,10 @@ func (s *Service) statsUpdater() {
 		case <-s.stopChan:
 			return
 		case <-ticker.C:
+			// Done here because this goroutine ends before the channels close.
+			if h := s.Handler(); h != nil {
+				h.ReportLateSilver()
+			}
 			if s.parser != nil {
 				// Snapshot buffer metrics (Peak usage in last interval)
 				s.parser.Stats.SnapshotBufferPeak()
