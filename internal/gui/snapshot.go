@@ -38,6 +38,12 @@ type StatValuesDTO struct {
 	Loot         int64 `json:"loot"`
 }
 
+// BalanceDTO is what the character has.
+type BalanceDTO struct {
+	Silver int64 `json:"silver"`
+	Gold   int64 `json:"gold"`
+}
+
 // ServerDTO identifies the detected game server region.
 type ServerDTO struct {
 	Name  string `json:"name"`
@@ -129,6 +135,7 @@ type Snapshot struct {
 	Totals        StatValuesDTO    `json:"totals"`
 	TotalsSince   string           `json:"totals_since"` // local day; empty when unknown
 	Today         StatValuesDTO    `json:"today"`
+	Balance       *BalanceDTO      `json:"balance"` // null until the game told
 	Parser        ParserDTO        `json:"parser"`
 	ActiveDungeon *DungeonRunDTO   `json:"active_dungeon,omitempty"`
 	RecentRuns    []DungeonRunDTO  `json:"recent_runs"`
@@ -282,6 +289,9 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 	snap.Totals = StatValuesDTO(stats.Total)
 	snap.TotalsSince = stats.Since
 	snap.Today = StatValuesDTO(stats.Today)
+	if b, ok := h.Balance(); ok {
+		snap.Balance = &BalanceDTO{Silver: b.Silver, Gold: b.Gold}
+	}
 
 	recent, active := h.RecentDungeonRuns(500)
 	if active != nil {
