@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,7 +28,8 @@ func dropBag(h *AlbionHandler, object int32, from string) {
 }
 
 func describeStack(h *AlbionHandler, object int32, item int16, amount byte, value any) {
-	sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: object, 1: item, 2: amount, 4: value})
+	// [7] is not a quality here, as in the messages of furniture and journals.
+	sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: object, 1: item, 2: amount, 4: value, 7: byte(4)})
 }
 
 func openContainer(h *AlbionHandler, object int32, slots ...int32) {
@@ -207,6 +209,8 @@ func TestLootOfNobody(t *testing.T) {
 		"a list that cannot be read": func(h *AlbionHandler) {
 			takeAll(h, []byte{1, 1}, 11, 12)
 			containerState(h, bagID, nil)
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, []byte(nil))
 		},
 		"stacks without their message": func(h *AlbionHandler) {
 			openContainer(h, 10, 21, 22)
@@ -261,6 +265,37 @@ func TestLootFromTwoOpenBags(t *testing.T) {
 	checkLoot(t, h,
 		Loot{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 1},
 		Loot{Item: "#202", From: "OTHER", Map: "3205", First: now, Last: now, Amount: 1})
+}
+
+// Each capture device has its own goroutine, and the server may change meanwhile.
+// Needs the race detector.
+func TestLootFromManyGoroutines(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	var wg sync.WaitGroup
+	for _, act := range []func(){
+		func() { dropBag(h, 10, mobName) },
+		func() { sendEvent(h, events.EventNewLootChest, photon.MapParams{0: int32(20), 3: "CHEST"}) },
+		func() { describeStack(h, 11, 190, 1, nil) },
+		func() { openContainer(h, 10, 11) },
+		func() { takeAll(h, []byte{1}, 11) },
+		func() { moveOne(h, nil, bagID, ownID) },
+		func() { containerState(h, bagID, []byte{0}) },
+		func() { putStack(h, 11, ownID) },
+		func() { sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(11)}) },
+		func() { sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID}) },
+		func() { enterMap(h, gatherer, "3205") },
+		func() { h.LootHistory() },
+		h.SplitLoot,
+		h.ResetPersistedState,
+	} {
+		wg.Go(func() {
+			for range 200 {
+				act()
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // Another container that closes or opens does not end the open bag.
@@ -382,8 +417,13 @@ func TestLootIsSaved(t *testing.T) {
 	want = append(want, next)
 	checkLoot(t, h, want...)
 
-	h.LootHistory()["Hero"][0].Amount = 100 // a copy
+	got := h.LootHistory()
+	got["Hero"][0].Amount = 100 // a copy
+	got["Alt"] = nil
 	checkLoot(t, h, want...)
+	if got := h.LootHistory(); len(got) != 1 {
+		t.Errorf("characters = %+v", got)
+	}
 
 	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
 		t.Fatal(err)
@@ -406,6 +446,19 @@ func TestNumbers(t *testing.T) {
 		if got := numbers(photon.MapParams{3: list}, 3); !reflect.DeepEqual(got, []int64{1, 200}) {
 			t.Errorf("%T = %v", list, got)
 		}
+	}
+	list := []int64{1, 200}
+	numbers(photon.MapParams{3: list}, 3)[0] = 9
+	if list[0] != 1 {
+		t.Error("the parameter must not change with the result")
+	}
+	for _, list := range []any{[]byte(nil), []int16(nil), []int32(nil), []int64(nil)} {
+		if got := numbers(photon.MapParams{3: list}, 3); got != nil {
+			t.Errorf("unreadable %T = %v, want nil", list, got)
+		}
+	}
+	if got := numbers(photon.MapParams{3: []byte{}}, 3); got == nil {
+		t.Error("an empty list is not an unreadable one")
 	}
 	if got := numbers(photon.MapParams{3: "text"}, 3); got != nil {
 		t.Errorf("text = %v", got)

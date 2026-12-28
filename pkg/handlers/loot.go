@@ -317,6 +317,9 @@ func numbers(params photon.Params, key byte) []int64 {
 }
 
 func toNumbers[T byte | int16 | int32](list []T) []int64 {
+	if list == nil { // it could not be read
+		return nil
+	}
 	out := make([]int64, len(list))
 	for i, n := range list {
 		out[i] = int64(n)
