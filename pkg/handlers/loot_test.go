@@ -568,8 +568,8 @@ func TestLootIsSaved(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadLoot(path); err == nil {
-		t.Errorf("read %+v from a corrupt file", got)
+	if own, others, err := ReadLoot(path); err == nil {
+		t.Errorf("read %+v and %+v from a corrupt file", own, others)
 	}
 	if kept, err := os.ReadFile(path); err != nil || string(kept) != "{bad" {
 		t.Errorf("reading changed the file to %q, %v", kept, err)
@@ -687,8 +687,8 @@ func TestLootOfOthersIsSaved(t *testing.T) {
 	if err := h.SaveLoot(path); err != nil {
 		t.Fatal(err)
 	}
-	if own, err := ReadLoot(path); err != nil || len(own) != 0 {
-		t.Errorf("the characters' own loot = %+v, %v", own, err)
+	if own, others, err := ReadLoot(path); err != nil || len(own) != 0 || len(others["Hero"]) != 1 {
+		t.Errorf("own loot = %+v and others = %+v, %v", own, others, err)
 	}
 	h.ResetPersistedState()
 	checkOthersLoot(t, h)

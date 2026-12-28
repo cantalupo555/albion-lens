@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,11 @@ func TestLootMatchesFixture(t *testing.T) {
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 21, 23, 59), Last: at(12, 21, 23, 59), Amount: 1, Value: 105813},
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(11, 29, 0, 0), Last: at(11, 29, 0, 0), Amount: 1, Value: 105813},
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(11, 28, 23, 0), Last: at(11, 28, 23, 0), Amount: 1, Value: 105813},
+		}, Others: []handlers.Loot{
+			{By: "Rival", Item: "T5_SPEAR", From: "Hero", Map: "9999-X", First: at(12, 27, 20, 0), Last: at(12, 27, 20, 0), Amount: 1},
+			{By: "Rival", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 1), Last: at(12, 28, 9, 1), Amount: 6},
+			{By: "Ally", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 0), Last: at(12, 28, 9, 4), Amount: 5},
+			{By: "Ally", Item: "T4_SOUL", From: "Rival", Map: "9999-X", First: at(12, 28, 9, 2), Last: at(12, 28, 9, 2), Amount: 1},
 		}},
 		{Name: "Alt", Server: serverdetect.ServerLocationAsia, Records: []handlers.Loot{
 			{Item: "T1_TOME", From: chest, Map: dungeon, First: at(12, 1, 9, 0), Last: at(12, 1, 9, 0), Amount: 3},
@@ -135,5 +141,21 @@ func TestLootPeriodsAfterAnOldPlaySession(t *testing.T) {
 	got := [5]int{p.Session.Records, p.Today.Records, p.Week.Records, p.Month.Records, p.All.Records}
 	if want := [5]int{3, 1, 2, 3, 4}; got != want {
 		t.Errorf("records = %v, want %v", got, want)
+	}
+}
+
+func TestLootTakers(t *testing.T) {
+	var records []handlers.Loot
+	at := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
+	for _, l := range []struct {
+		by     string
+		amount int64
+	}{{"Zoe", 2}, {"Ann", 1}, {"Bob", 5}, {"Ann", 1}, {"", 9}} {
+		records = append(records, handlers.Loot{By: l.by, Item: "T4_RUNE", First: at, Last: at, Amount: l.amount})
+	}
+	got := toLootTotalsDTO(records, func(unique string) string { return unique }).Takers
+	want := []LootTakerDTO{{"Bob", 5, at}, {"Ann", 2, at}, {"Zoe", 2, at}}
+	if !slices.Equal(got, want) {
+		t.Errorf("takers = %+v, want %+v", got, want)
 	}
 }

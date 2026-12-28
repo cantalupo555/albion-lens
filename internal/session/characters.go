@@ -98,10 +98,12 @@ type CharacterLoot struct {
 	// Current marks the character being played.
 	Current bool
 	Records []handlers.Loot // in the order they began
+	Others  []handlers.Loot // what the character saw others take, in the same order
 }
 
-// Loot returns what every character of all servers took from bags and chests: the
-// current one first, then the last that took something. Errors are as in Characters.
+// Loot returns what every character of all servers took from bags and chests, and saw
+// others take: the current one first, then the last with something new. Errors are as
+// in Characters.
 func (m *Manager) Loot() ([]CharacterLoot, error) {
 	m.mu.RLock()
 	svc, paths := m.svc, m.paths
@@ -117,18 +119,47 @@ func (m *Manager) Loot() ([]CharacterLoot, error) {
 }
 
 func (p *persistPaths) lootOf(h *handlers.AlbionHandler) ([]CharacterLoot, error) {
-	found, err := readServers(p, h, lootFile, h.LootHistory, handlers.ReadLoot)
+	live := func() map[string]CharacterLoot { return joinLoot(h.LootHistory(), h.OthersLootHistory()) }
+	read := func(path string) (map[string]CharacterLoot, error) {
+		own, others, err := handlers.ReadLoot(path)
+		return joinLoot(own, others), err
+	}
+	found, err := readServers(p, h, lootFile, live, read)
 	all := make([]CharacterLoot, 0, len(found))
 	for _, c := range found {
-		if len(c.data) > 0 {
-			all = append(all, CharacterLoot{Name: c.name, Server: c.server, Current: c.current, Records: c.data})
+		if len(c.data.Records)+len(c.data.Others) > 0 {
+			c.data.Name, c.data.Server, c.data.Current = c.name, c.server, c.current
+			all = append(all, c.data)
 		}
 	}
-	last := func(c CharacterLoot) time.Time { return c.Records[len(c.Records)-1].Last }
+	// The record that began last is not always the one with the last item.
+	last := func(c CharacterLoot) (t time.Time) {
+		for _, records := range [][]handlers.Loot{c.Records, c.Others} {
+			for _, l := range records {
+				if l.Last.After(t) {
+					t = l.Last
+				}
+			}
+		}
+		return t
+	}
 	slices.SortFunc(all, func(a, b CharacterLoot) int {
 		return cmp.Or(currentFirst(a.Current, b.Current), last(b).Compare(last(a)), cmp.Compare(a.Name, b.Name))
 	})
 	return all, err
+}
+
+// joinLoot puts both kinds of loot of each character together. A character may have
+// only one of them.
+func joinLoot(own, others map[string][]handlers.Loot) map[string]CharacterLoot {
+	all := make(map[string]CharacterLoot, len(own))
+	for name, records := range own {
+		all[name] = CharacterLoot{Records: records}
+	}
+	for name, records := range others {
+		all[name] = CharacterLoot{Records: all[name].Records, Others: records}
+	}
+	return all
 }
 
 func currentFirst(a, b bool) int {

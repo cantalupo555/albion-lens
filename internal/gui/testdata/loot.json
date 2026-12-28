@@ -15,7 +15,8 @@
           "best": {
             "name": "name of T4_SOUL",
             "value": 79
-          }
+          },
+          "takers": []
         },
         "today": {
           "records": 4,
@@ -26,7 +27,8 @@
           "best": {
             "name": "name of T5_SPEAR",
             "value": 11949
-          }
+          },
+          "takers": []
         },
         "week": {
           "records": 5,
@@ -37,7 +39,8 @@
           "best": {
             "name": "name of T5_SPEAR",
             "value": 11949
-          }
+          },
+          "takers": []
         },
         "month": {
           "records": 7,
@@ -48,7 +51,8 @@
           "best": {
             "name": "name of T5_SPEAR",
             "value": 11949
-          }
+          },
+          "takers": []
         },
         "all": {
           "records": 9,
@@ -59,11 +63,13 @@
           "best": {
             "name": "name of T4_BAG",
             "value": 20000
-          }
+          },
+          "takers": []
         }
       },
       "records": [
         {
+          "by": "",
           "item": "T4_SOUL",
           "item_name": "name of T4_SOUL",
           "quality": 0,
@@ -78,6 +84,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T4_RUNE",
           "item_name": "name of T4_RUNE",
           "quality": 0,
@@ -92,6 +99,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T5_SPEAR",
           "item_name": "name of T5_SPEAR",
           "quality": 1,
@@ -106,6 +114,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T1_TOME",
           "item_name": "name of T1_TOME",
           "quality": 0,
@@ -120,6 +129,7 @@
           "valued": false
         },
         {
+          "by": "",
           "item": "T4_RUNE",
           "item_name": "name of T4_RUNE",
           "quality": 0,
@@ -134,6 +144,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T4_RUNE",
           "item_name": "name of T4_RUNE",
           "quality": 0,
@@ -148,6 +159,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T4_RUNE",
           "item_name": "name of T4_RUNE",
           "quality": 0,
@@ -162,6 +174,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T4_RUNE",
           "item_name": "name of T4_RUNE",
           "quality": 0,
@@ -176,6 +189,7 @@
           "valued": true
         },
         {
+          "by": "",
           "item": "T4_BAG",
           "item_name": "name of T4_BAG",
           "quality": 3,
@@ -189,7 +203,174 @@
           "value": 20000,
           "valued": true
         }
-      ]
+      ],
+      "others": {
+        "since": "2026-12-27T20:00:00Z",
+        "periods": {
+          "session": {
+            "records": 3,
+            "amount": 12,
+            "value": 0,
+            "unvalued": 12,
+            "active_ms": 240000,
+            "best": null,
+            "takers": [
+              {
+                "name": "Ally",
+                "amount": 6,
+                "last": "2026-12-28T09:04:00Z"
+              },
+              {
+                "name": "Rival",
+                "amount": 6,
+                "last": "2026-12-28T09:01:00Z"
+              }
+            ]
+          },
+          "today": {
+            "records": 3,
+            "amount": 12,
+            "value": 0,
+            "unvalued": 12,
+            "active_ms": 240000,
+            "best": null,
+            "takers": [
+              {
+                "name": "Ally",
+                "amount": 6,
+                "last": "2026-12-28T09:04:00Z"
+              },
+              {
+                "name": "Rival",
+                "amount": 6,
+                "last": "2026-12-28T09:01:00Z"
+              }
+            ]
+          },
+          "week": {
+            "records": 4,
+            "amount": 13,
+            "value": 0,
+            "unvalued": 13,
+            "active_ms": 240000,
+            "best": null,
+            "takers": [
+              {
+                "name": "Rival",
+                "amount": 7,
+                "last": "2026-12-28T09:01:00Z"
+              },
+              {
+                "name": "Ally",
+                "amount": 6,
+                "last": "2026-12-28T09:04:00Z"
+              }
+            ]
+          },
+          "month": {
+            "records": 4,
+            "amount": 13,
+            "value": 0,
+            "unvalued": 13,
+            "active_ms": 240000,
+            "best": null,
+            "takers": [
+              {
+                "name": "Rival",
+                "amount": 7,
+                "last": "2026-12-28T09:01:00Z"
+              },
+              {
+                "name": "Ally",
+                "amount": 6,
+                "last": "2026-12-28T09:04:00Z"
+              }
+            ]
+          },
+          "all": {
+            "records": 4,
+            "amount": 13,
+            "value": 0,
+            "unvalued": 13,
+            "active_ms": 240000,
+            "best": null,
+            "takers": [
+              {
+                "name": "Rival",
+                "amount": 7,
+                "last": "2026-12-28T09:01:00Z"
+              },
+              {
+                "name": "Ally",
+                "amount": 6,
+                "last": "2026-12-28T09:04:00Z"
+              }
+            ]
+          }
+        },
+        "records": [
+          {
+            "by": "Ally",
+            "item": "T4_RUNE",
+            "item_name": "name of T4_RUNE",
+            "quality": 0,
+            "from": "@MOB_KEEPER",
+            "from_name": "name of @MOB_KEEPER",
+            "map": "9999-X",
+            "map_name": "9999-X",
+            "first": "2026-12-28T09:00:00Z",
+            "last": "2026-12-28T09:04:00Z",
+            "amount": 5,
+            "value": 0,
+            "valued": false
+          },
+          {
+            "by": "Ally",
+            "item": "T4_SOUL",
+            "item_name": "name of T4_SOUL",
+            "quality": 0,
+            "from": "Rival",
+            "from_name": "name of Rival",
+            "map": "9999-X",
+            "map_name": "9999-X",
+            "first": "2026-12-28T09:02:00Z",
+            "last": "2026-12-28T09:02:00Z",
+            "amount": 1,
+            "value": 0,
+            "valued": false
+          },
+          {
+            "by": "Rival",
+            "item": "T4_RUNE",
+            "item_name": "name of T4_RUNE",
+            "quality": 0,
+            "from": "@MOB_KEEPER",
+            "from_name": "name of @MOB_KEEPER",
+            "map": "9999-X",
+            "map_name": "9999-X",
+            "first": "2026-12-28T09:01:00Z",
+            "last": "2026-12-28T09:01:00Z",
+            "amount": 6,
+            "value": 0,
+            "valued": false
+          },
+          {
+            "by": "Rival",
+            "item": "T5_SPEAR",
+            "item_name": "name of T5_SPEAR",
+            "quality": 0,
+            "from": "Hero",
+            "from_name": "name of Hero",
+            "map": "9999-X",
+            "map_name": "9999-X",
+            "first": "2026-12-27T20:00:00Z",
+            "last": "2026-12-27T20:00:00Z",
+            "amount": 1,
+            "value": 0,
+            "valued": false
+          }
+        ]
+      }
     },
     {
       "name": "Alt",
@@ -203,7 +384,8 @@
           "value": 0,
           "unvalued": 0,
           "active_ms": 0,
-          "best": null
+          "best": null,
+          "takers": []
         },
         "today": {
           "records": 0,
@@ -211,7 +393,8 @@
           "value": 0,
           "unvalued": 0,
           "active_ms": 0,
-          "best": null
+          "best": null,
+          "takers": []
         },
         "week": {
           "records": 0,
@@ -219,7 +402,8 @@
           "value": 0,
           "unvalued": 0,
           "active_ms": 0,
-          "best": null
+          "best": null,
+          "takers": []
         },
         "month": {
           "records": 1,
@@ -227,7 +411,8 @@
           "value": 0,
           "unvalued": 3,
           "active_ms": 0,
-          "best": null
+          "best": null,
+          "takers": []
         },
         "all": {
           "records": 1,
@@ -235,11 +420,13 @@
           "value": 0,
           "unvalued": 3,
           "active_ms": 0,
-          "best": null
+          "best": null,
+          "takers": []
         }
       },
       "records": [
         {
+          "by": "",
           "item": "T1_TOME",
           "item_name": "name of T1_TOME",
           "quality": 0,
@@ -253,7 +440,58 @@
           "value": 0,
           "valued": false
         }
-      ]
+      ],
+      "others": {
+        "since": "0001-01-01T00:00:00Z",
+        "periods": {
+          "session": {
+            "records": 0,
+            "amount": 0,
+            "value": 0,
+            "unvalued": 0,
+            "active_ms": 0,
+            "best": null,
+            "takers": []
+          },
+          "today": {
+            "records": 0,
+            "amount": 0,
+            "value": 0,
+            "unvalued": 0,
+            "active_ms": 0,
+            "best": null,
+            "takers": []
+          },
+          "week": {
+            "records": 0,
+            "amount": 0,
+            "value": 0,
+            "unvalued": 0,
+            "active_ms": 0,
+            "best": null,
+            "takers": []
+          },
+          "month": {
+            "records": 0,
+            "amount": 0,
+            "value": 0,
+            "unvalued": 0,
+            "active_ms": 0,
+            "best": null,
+            "takers": []
+          },
+          "all": {
+            "records": 0,
+            "amount": 0,
+            "value": 0,
+            "unvalued": 0,
+            "active_ms": 0,
+            "best": null,
+            "takers": []
+          }
+        },
+        "records": []
+      }
     }
   ],
   "error": "Americas: cannot read"
