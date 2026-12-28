@@ -48,6 +48,7 @@ function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
     types_since: null,
     respec: null,
     faction: "",
+    rank: null,
     points: {},
     ...more,
   };
@@ -545,6 +546,27 @@ it("shows the points and the standing of the faction", async () => {
   click("Faction Standing");
   expect(charts()).toContain("Faction Points: +16 in 30 days");
   expect(charts()).toContain("Faction Standing: +4.72 in 30 days");
+
+  const ranked = async (title: string, next: string, next_at: number) => {
+    const rank = { title, next, next_at };
+    await open({ characters: [hero({ faction: "Fort Sterling", points, rank })] });
+  };
+  await ranked("Paladin", "Paragon", 2000000);
+  expect(text()).toContain("162,851+16 todayFort Sterling");
+  expect(text()).toContain(
+    "1,400,724 / 2,000,000+4.72 todayFort Sterling · Paladin\nNext: Paragon",
+  );
+  // The goal stays whole, and the next rank has its own line.
+  const classOf = (tag: string, start: string) =>
+    [...document.querySelectorAll(tag)].find((e) => e.textContent?.startsWith(start))?.className;
+  expect(classOf("span", "/ 2,000,000")).toContain("whitespace-nowrap");
+  expect(classOf("p", "Fort Sterling · Paladin")).toContain("whitespace-pre-line");
+  await ranked("Archon on the Mountain", "", 0);
+  expect(text()).toContain(
+    "1,400,724+4.72 todayFort Sterling · Archon on the Mountain\nHighest rank",
+  );
+  await ranked("Paladin", "", 2000000); // the game has no title for the next one
+  expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayFort Sterling · PaladinBy day");
 
   // A new faction, before its first points.
   await open({ characters: [hero({ faction: "Martlock" })] });

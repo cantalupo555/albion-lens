@@ -30,9 +30,19 @@ type CharacterDTO struct {
 	ReSpec *ReSpecDTO `json:"respec"`
 	// Faction is the city of the character's faction, empty without one.
 	Faction string `json:"faction"`
+	// Rank is null when the standing or the ranks of the game are not known.
+	Rank *RankDTO `json:"rank"`
 	// Points has the kinds that were seen, such as Might. Of the factions, it
 	// has only the current one.
 	Points map[handlers.PointKind]PointsDTO `json:"points"`
+}
+
+// RankDTO is a rank in a faction. NextAt is 0 for the highest one. Next is also
+// empty when the game has no title for the next one.
+type RankDTO struct {
+	Title  string `json:"title"`
+	Next   string `json:"next"`
+	NextAt int64  `json:"next_at"`
 }
 
 // ReSpecDTO is what a character has in ReSpec and how it changed.
@@ -135,6 +145,15 @@ func (s *Service) GetProgress() (ProgressDTO, error) {
 	}
 	characters, err := sess.Characters()
 	progress := toProgressDTO(characters, err)
+	for i, c := range characters {
+		standing := c.Points[c.Faction.Standing()].Total
+		if standing == nil {
+			continue
+		}
+		if rank, ok := sess.FactionRank(c.Faction, *standing); ok {
+			progress.Characters[i].Rank = &RankDTO{Title: rank.Title, Next: rank.Next, NextAt: rank.NextAt}
+		}
+	}
 	if goals, ok := sess.Challenge(time.Now()); ok {
 		progress.Challenge = &ChallengeDTO{Daily: goals.Daily, Total: goals.Total}
 	}

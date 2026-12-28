@@ -3,6 +3,7 @@ package handlers
 import (
 	"reflect"
 
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -39,6 +40,55 @@ var factionCurrencies = map[int64]Faction{
 	4: FactionBridgewatch,
 	5: FactionThetford,
 	6: FactionCaerleon,
+}
+
+// factionLands has the names that the game's files give to the factions.
+var factionLands = map[Faction]string{
+	FactionMartlock:     "Highland",
+	FactionBridgewatch:  "Steppe",
+	FactionLymhurst:     "Forest",
+	FactionFortSterling: "Mountain",
+	FactionThetford:     "Swamp",
+	FactionCaerleon:     "Caerleon",
+}
+
+// FactionRank is the rank of a character in its faction. NextAt is 0 for the
+// highest one. Next is also empty when the game has no title for the next one.
+type FactionRank struct {
+	Title  string
+	Next   string
+	NextAt int64 // standing, in whole points
+}
+
+// FactionRank returns the rank that a standing gives, which is in
+// ten-thousandths as in the history. It reports false when the installed game
+// did not tell the ranks, or has no title for this one: a lower title would be
+// wrong.
+func (h *AlbionHandler) FactionRank(faction Faction, standing int64) (FactionRank, bool) {
+	ranks := h.ranks.Load()
+	if ranks == nil {
+		return FactionRank{}, false
+	}
+	var current, next *gamedata.Rank
+	for i := range *ranks {
+		rank := &(*ranks)[i]
+		if rank.Standing <= standing/10000 {
+			if current == nil || rank.Standing > current.Standing {
+				current = rank
+			}
+		} else if next == nil || rank.Standing < next.Standing {
+			next = rank
+		}
+	}
+	land := factionLands[faction]
+	if current == nil || current.Titles[land] == "" {
+		return FactionRank{}, false
+	}
+	rank := FactionRank{Title: current.Titles[land]}
+	if next != nil {
+		rank.Next, rank.NextAt = next.Titles[land], next.Standing
+	}
+	return rank, true
 }
 
 func factionByNumber(n int64) (Faction, bool) {

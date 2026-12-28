@@ -120,14 +120,17 @@ function TypeCard(props: {
       <p class="mt-1 text-xl font-semibold tabular-nums">
         {props.value}
         <Show when={props.goal}>
-          <span class="text-sm font-normal text-mist">{` / ${formatInt(props.goal ?? 0)}`}</span>
+          {" "}
+          <span class="whitespace-nowrap text-sm font-normal text-mist">
+            {`/ ${formatInt(props.goal ?? 0)}`}
+          </span>
         </Show>
       </p>
       <Show when={props.today > 0}>
         <p class="mt-1 text-xs text-gold-bright">{`+${formatAmount(props.today)} today`}</p>
       </Show>
       <Show when={props.note}>
-        <p class="mt-1 text-xs text-mist">{props.note}</p>
+        <p class="mt-1 whitespace-pre-line text-xs text-mist">{props.note}</p>
       </Show>
     </div>
   );
@@ -216,6 +219,14 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
     return now ? dailyBonus(now.daily) : "Change maps in the game to see it.";
   };
   const faction = () => props.character.faction || "Join a faction and change maps to see it.";
+  const rank = () => {
+    const now = props.character.rank;
+    if (!now) {
+      return faction();
+    }
+    const next = now.next && `\nNext: ${now.next}`;
+    return `${faction()} · ${now.title}${now.next_at ? next : "\nHighest rank"}`;
+  };
   const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
     <section aria-labelledby="points" class="mt-6">
@@ -251,8 +262,9 @@ function PointCards(props: { character: CharacterDTO; goals: ChallengeDTO | null
         <TypeCard
           label="Faction Standing"
           value={amount(props.character.points.faction_standing?.total)}
+          goal={props.character.rank?.next_at}
           today={today("faction_standing")}
-          note={faction()}
+          note={rank()}
         />
       </div>
     </section>

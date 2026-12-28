@@ -22,6 +22,9 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 	sess := newFakeSession(new([]string))
 	sess.charactersErr = errors.New("Asia: cannot read")
 	sess.challenge = &gamedata.Challenge{Month: 12, Daily: 1200, Total: 600000}
+	sess.ranks = map[rankKey]handlers.FactionRank{
+		{handlers.FactionFortSterling, 14007247388}: {Title: "Paladin", Next: "Paragon", NextAt: 2000000},
+	}
 	sess.characters = []session.Character{
 		{
 			Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true,
@@ -235,6 +238,22 @@ func TestProgressShowsOnlyTheCurrentFaction(t *testing.T) {
 	}
 	if got := show(""); got.Faction != "" || len(got.Points) != 0 {
 		t.Errorf("without a faction = %q with %+v, want none", got.Faction, got.Points)
+	}
+}
+
+func TestGetProgressWithoutRanks(t *testing.T) {
+	sess := newFakeSession(new([]string))
+	sess.characters = []session.Character{{Name: "Hero", CharacterFame: handlers.CharacterFame{
+		Faction: handlers.FactionThetford,
+		Points:  map[handlers.PointKind]handlers.PointsHistory{handlers.FactionThetford.Standing(): {Total: new(int64(5))}},
+	}}}
+	svc, _, _ := newTestService(t, sess)
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if progress, err := svc.GetProgress(); err != nil || progress.Characters[0].Rank != nil {
+		t.Errorf("rank = %+v, %v; want none", progress.Characters[0].Rank, err)
 	}
 }
 
