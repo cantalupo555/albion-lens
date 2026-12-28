@@ -447,7 +447,8 @@ type AlbionHandler struct {
 	// challenges are the goals of each month, nil until the game was read.
 	challenges atomic.Pointer[[]gamedata.Challenge]
 	// ranks are those of the factions, from the installed game too.
-	ranks atomic.Pointer[[]gamedata.Rank]
+	ranks        atomic.Pointer[[]gamedata.Rank]
+	factionDaily atomic.Pointer[[]int64]
 
 	// Discovery mode tracking
 	discoveredEvents map[int16]*DiscoveredEvent
@@ -832,6 +833,7 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	useGameZones(data.Zones)
 	h.challenges.Store(&data.Challenges)
 	h.ranks.Store(&data.Ranks)
+	h.factionDaily.Store(&data.FactionDaily)
 }
 
 // Challenge returns the goals of the challenge that is on at now. It reports
@@ -912,6 +914,9 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 
 	case events.OperationGetPersonalSeasonTrackerData:
 		h.handleChallengeTotals(returnCode, parameters)
+
+	case events.OperationFactionCampaign:
+		h.handleFactionCampaign(returnCode, parameters)
 
 	case events.OperationChangeCluster:
 		h.handleChangeCluster(parameters)

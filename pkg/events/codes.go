@@ -759,6 +759,11 @@ const (
 	// challenge points of the local player, sent on every zone transition:
 	// parameters[2] has the names of the totals and parameters[3] the totals.
 	OperationGetPersonalSeasonTrackerData = 372
+
+	// OperationFactionCampaign is the server response sent when the player
+	// opens the faction window. parameters[1] has the faction points of the
+	// local player on this day and in this week.
+	OperationFactionCampaign = 436
 )
 
 // EventCodeNames maps event codes to their string representation

@@ -30,8 +30,8 @@ type PointsHistory struct {
 	Total *int64 `json:"total,omitempty"`
 	// Days is keyed "2006-01-02" (local calendar date) and never pruned.
 	Days map[string]PointsDay `json:"days"`
-	// Daily is the progress of the daily bonus, for the challenge only. It is
-	// nil until the game reports it.
+	// Daily is the progress of the daily bonus, for the challenge and the points
+	// of a faction. It is nil until something is known about it.
 	Daily *DailyPoints `json:"daily,omitempty"`
 }
 
@@ -39,6 +39,9 @@ type PointsHistory struct {
 type DailyPoints struct {
 	Day    string `json:"day"`
 	Points int64  `json:"points"`
+	// Checked is whether the game told the points of this day. Otherwise those
+	// of a faction are only the gains seen, and some may be missing.
+	Checked bool `json:"checked,omitempty"`
 }
 
 // PointsDay is one day of a kind of points.

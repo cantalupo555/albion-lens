@@ -62,13 +62,16 @@ type Data struct {
 	Challenges []Challenge `json:"challenges"`
 	// Ranks is empty when the game does not tell them.
 	Ranks []Rank `json:"ranks"`
+	// FactionDaily has the faction points of one day that give a reward each,
+	// from the lowest. It is empty when the game does not tell them.
+	FactionDaily []int64 `json:"faction_daily"`
 }
 
 // ErrNotFound means that no folder has the game's data files.
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 4
+const cacheVersion = 5
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -270,6 +273,7 @@ func extract(folder string) (*Data, error) {
 	group.Go(func() (err error) { data.Mobs, err = readMobs(folder); return err })
 	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })
 	group.Go(func() error { data.Challenges = readChallenges(folder); return nil })
+	group.Go(func() error { data.FactionDaily = readFactionDaily(folder); return nil })
 	if err := group.Wait(); err != nil {
 		return nil, err
 	}

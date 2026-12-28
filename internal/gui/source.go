@@ -55,6 +55,9 @@ type SessionHandle interface {
 	// FactionRank returns the rank that a standing gives in a faction, or false
 	// when the ranks are not known.
 	FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool)
+	// FactionDaily returns the faction points of one day that give a reward each,
+	// or nothing when they are not known.
+	FactionDaily() []int64
 	// ExportDiscoveredEvents writes discovered events under dir.
 	ExportDiscoveredEvents(dir string) (string, error)
 }
@@ -104,6 +107,13 @@ func (h managerHandle) FactionRank(faction handlers.Faction, standing int64) (ha
 		return handlers.FactionRank{}, false
 	}
 	return handler.FactionRank(faction, standing)
+}
+func (h managerHandle) FactionDaily() []int64 {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return nil
+	}
+	return handler.FactionDaily()
 }
 func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
 	return h.mgr.ExportDiscoveredEvents(dir)

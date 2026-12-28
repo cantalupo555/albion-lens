@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -379,4 +380,29 @@ func readRanks(folder string) []rankName {
 		return nil
 	}
 	return ranks
+}
+
+// readFactionDaily leaves out what it cannot read, like readChallenges.
+func readFactionDaily(folder string) []int64 {
+	var goals []int64
+	campaign, daily := false, false
+	err := parseFile(folder, factionsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			switch {
+			case depth == 2:
+				campaign = element.Name.Local == "factioncampaign"
+			case depth == 3:
+				daily = campaign && element.Name.Local == "dailyrewards"
+			case daily && element.Name.Local == "rewardtrigger":
+				if points, _ := strconv.ParseInt(attribute(element, "pointrequirement"), 10, 64); points > 0 {
+					goals = append(goals, points)
+				}
+			}
+		})
+	})
+	if err != nil {
+		return nil
+	}
+	slices.Sort(goals)
+	return goals
 }

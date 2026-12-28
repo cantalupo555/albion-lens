@@ -22,6 +22,7 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 	sess := newFakeSession(new([]string))
 	sess.charactersErr = errors.New("Asia: cannot read")
 	sess.challenge = &gamedata.Challenge{Month: 12, Daily: 1200, Total: 600000}
+	sess.factionDaily = []int64{1250, 2500, 5000}
 	sess.ranks = map[rankKey]handlers.FactionRank{
 		{handlers.FactionFortSterling, 14007247388}: {Title: "Paladin", Next: "Paragon", NextAt: 2000000},
 	}
@@ -39,7 +40,7 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 				Points: map[handlers.PointKind]handlers.PointsHistory{
 					handlers.FactionFortSterling.Points(): {Since: at, Total: new(int64(1628516601)), Days: map[string]handlers.PointsDay{
 						"2026-12-27": {Total: new(int64(1628516601)), Gained: 164202},
-					}},
+					}, Daily: &handlers.DailyPoints{Day: "2026-12-27", Points: 164202, Checked: true}},
 					handlers.FactionFortSterling.Standing(): {Since: at, Total: new(int64(14007247388)), Days: map[string]handlers.PointsDay{
 						"2026-12-27": {Total: new(int64(14007247388)), Gained: 47289},
 					}},
@@ -105,7 +106,7 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 
 func TestGetProgressWithoutHistory(t *testing.T) {
 	got, err := json.Marshal(toProgressDTO(nil, nil))
-	if want := `{"characters":[],"error":"","challenge":null}`; err != nil || string(got) != want {
+	if want := `{"characters":[],"error":"","challenge":null,"faction_daily":[]}`; err != nil || string(got) != want {
 		t.Errorf("progress = %s, %v; want %s", got, err, want)
 	}
 }
@@ -263,6 +264,9 @@ func TestGetProgressWithoutGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Stop()
+	if progress, err := svc.GetProgress(); err != nil || progress.FactionDaily == nil || len(progress.FactionDaily) != 0 {
+		t.Errorf("daily rewards = %#v, %v; want an empty list", progress.FactionDaily, err)
+	}
 	if progress, err := svc.GetProgress(); err != nil || progress.Challenge != nil {
 		t.Errorf("goals = %+v, %v; want none", progress.Challenge, err)
 	}

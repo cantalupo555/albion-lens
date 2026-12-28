@@ -87,6 +87,7 @@ type fakeSession struct {
 	characters    []session.Character
 	charactersErr error
 	challenge     *gamedata.Challenge
+	factionDaily  []int64
 	challengeAt   time.Time // of the last call
 	src           *fakeSource
 	order         *[]string
@@ -130,6 +131,7 @@ func (f *fakeSession) Characters() ([]session.Character, error) {
 	return f.characters, f.charactersErr
 }
 
+func (f *fakeSession) FactionDaily() []int64 { return f.factionDaily }
 func (f *fakeSession) Challenge(now time.Time) (gamedata.Challenge, bool) {
 	f.challengeAt = now
 	if f.challenge == nil {
@@ -1152,6 +1154,7 @@ func (nilSourceSession) FactionRank(handlers.Faction, int64) (handlers.FactionRa
 	return handlers.FactionRank{}, false
 }
 
+func (nilSourceSession) FactionDaily() []int64 { return nil }
 func (nilSourceSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }
@@ -1631,6 +1634,7 @@ func (s *closingSession) FactionRank(handlers.Faction, int64) (handlers.FactionR
 	return handlers.FactionRank{}, false
 }
 
+func (s *closingSession) FactionDaily() []int64 { return nil }
 func (s *closingSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }
@@ -1704,6 +1708,7 @@ func (s *stopEnqueueSession) FactionRank(handlers.Faction, int64) (handlers.Fact
 	return handlers.FactionRank{}, false
 }
 
+func (s *stopEnqueueSession) FactionDaily() []int64 { return nil }
 func (s *stopEnqueueSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }

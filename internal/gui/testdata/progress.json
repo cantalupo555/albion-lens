@@ -106,7 +106,8 @@
           ],
           "daily": {
             "day": "2026-12-27",
-            "points": 696.4651
+            "points": 696.4651,
+            "checked": false
           }
         },
         "faction_points": {
@@ -119,7 +120,11 @@
               "gained": 16.4202
             }
           ],
-          "daily": null
+          "daily": {
+            "day": "2026-12-27",
+            "points": 16.4202,
+            "checked": true
+          }
         },
         "faction_standing": {
           "since": "2026-12-25T10:00:00Z",
@@ -191,5 +196,10 @@
   "challenge": {
     "daily": 1200,
     "total": 600000
-  }
+  },
+  "faction_daily": [
+    1250,
+    2500,
+    5000
+  ]
 }

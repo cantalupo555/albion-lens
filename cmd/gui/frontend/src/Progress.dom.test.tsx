@@ -88,7 +88,8 @@ async function settle(ms = 0) {
 async function open(progress?: Partial<ProgressDTO>) {
   close();
   if (progress) {
-    api.getProgress.mockResolvedValue({ characters: [], error: "", challenge: null, ...progress });
+    const nothing = { characters: [], error: "", challenge: null, faction_daily: [] };
+    api.getProgress.mockResolvedValue({ ...nothing, ...progress });
   }
   const root = document.createElement("div");
   document.body.append(root);
@@ -497,7 +498,7 @@ it("shows the challenge of the month and its daily bonus", async () => {
     since: "",
     total: 9696.4651,
     days: [{ date: "2026-12-27", total: 9696.4651, gained: 86.2 }],
-    daily: { day: "2026-12-27", points: 696.4651 },
+    daily: { day: "2026-12-27", points: 696.4651, checked: false },
   };
   const at = async (when: string, points = challenge, goals = { daily: 1200, total: 600000 }) => {
     vi.setSystemTime(new Date(when));
@@ -511,7 +512,10 @@ it("shows the challenge of the month and its daily bonus", async () => {
   expect(text()).toContain("Challenge9,696 / 600,000+86 todayDaily bonus: 0 / 1,200");
   await at("2027-01-01T00:00:00Z");
   expect(text()).toContain("Challenge0 / 600,000");
-  await at("2026-12-27T15:00:00Z", { ...challenge, daily: { day: "2026-12-27", points: 1200 } });
+  await at("2026-12-27T15:00:00Z", {
+    ...challenge,
+    daily: { day: "2026-12-27", points: 1200, checked: false },
+  });
   expect(text()).toContain("Daily bonus: done");
 
   // The installed game was not found.
@@ -575,6 +579,34 @@ it("shows the points and the standing of the faction", async () => {
   await open({ characters: [hero()] });
   expect(text()).toContain("Faction Points–Join a faction and change maps to see it.");
   expect(text()).toContain("Faction Standing–Join a faction and change maps to see it.");
+});
+
+it("shows the daily reward of the faction", async () => {
+  const note = async (points: number | null, checked = true, day = "2026-12-27") => {
+    const daily = points === null ? null : { day, points, checked };
+    const faction_points = { since: "", total: 9, days: [], daily };
+    await open({
+      characters: [hero({ faction: "Fort Sterling", points: { faction_points } })],
+      faction_daily: [1250, 2500, 5000],
+    });
+    return [...document.querySelectorAll("p")].find((p) => p.textContent?.startsWith("Fort Ster"))
+      ?.textContent;
+  };
+  const hint = "\nOpen the faction window in the game to check it.";
+  expect(await note(16.4202)).toBe("Fort Sterling\nDaily reward: 16 / 1,250");
+  expect(await note(16.4202, false)).toBe(`Fort Sterling\nDaily reward: 16 / 1,250${hint}`);
+  expect(await note(1249.9)).toContain("1,249 / 1,250");
+  expect(await note(1250)).toContain("1,250 / 2,500");
+  expect(await note(4000)).toContain("4,000 / 5,000");
+  expect(await note(5000, false)).toBe("Fort Sterling\nDaily rewards: done");
+  expect(await note(16, true, "2026-12-26")).toBe(`Fort Sterling\nDaily reward: 0 / 1,250${hint}`);
+  expect(await note(null)).toBe(`Fort Sterling\nDaily reward: 0 / 1,250${hint}`);
+  await open({ characters: [hero({ faction: "Fort Sterling" })] }); // the game did not tell the goals
+  expect(text()).toContain("Faction Points–Fort Sterling");
+  expect(text()).not.toContain("Daily reward");
+  await open({ characters: [hero()], faction_daily: [1250] });
+  expect(text()).not.toContain("Daily reward");
+  expect(text()).toContain("Faction Points–Join a faction and change maps to see it.");
 });
 
 it("groups what can be shown", async () => {
@@ -680,7 +712,7 @@ it("ignores an answer that comes after it was closed", async () => {
   );
   await open();
   close();
-  answer({ characters: [hero()], error: "", challenge: null });
+  answer({ characters: [hero()], error: "", challenge: null, faction_daily: [] });
   await settle(REFRESH_MS * 2);
   api.getProgress.mockImplementationOnce(
     () =>

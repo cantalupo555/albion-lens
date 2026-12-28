@@ -67,7 +67,8 @@ type PointsDTO struct {
 	// Total is what the character has, null when the game did not tell.
 	Total *float64       `json:"total"`
 	Days  []PointsDayDTO `json:"days"` // oldest first
-	// Daily is the progress of the daily bonus, for the challenge only.
+	// Daily is the progress of the daily bonus, for the challenge and the points
+	// of the faction.
 	Daily *DailyPointsDTO `json:"daily"`
 }
 
@@ -75,6 +76,8 @@ type PointsDTO struct {
 type DailyPointsDTO struct {
 	Day    string  `json:"day"`
 	Points float64 `json:"points"`
+	// Checked is false when points of the faction may be missing.
+	Checked bool `json:"checked"`
 }
 
 // ChallengeDTO has the goals of the challenge of the month, in points.
@@ -132,6 +135,9 @@ type ProgressDTO struct {
 	Error      string         `json:"error"`
 	// Challenge is null when the installed game did not tell the goals.
 	Challenge *ChallengeDTO `json:"challenge"`
+	// FactionDaily has the faction points of one day that give a reward each,
+	// from the lowest. It is empty when the installed game did not tell them.
+	FactionDaily []int64 `json:"faction_daily"`
 }
 
 // GetProgress returns the fame history of every character. It grows with
@@ -157,11 +163,12 @@ func (s *Service) GetProgress() (ProgressDTO, error) {
 	if goals, ok := sess.Challenge(time.Now()); ok {
 		progress.Challenge = &ChallengeDTO{Daily: goals.Daily, Total: goals.Total}
 	}
+	progress.FactionDaily = append(progress.FactionDaily, sess.FactionDaily()...)
 	return progress, nil
 }
 
 func toProgressDTO(characters []session.Character, err error) ProgressDTO {
-	out := ProgressDTO{Characters: make([]CharacterDTO, 0, len(characters))}
+	out := ProgressDTO{Characters: make([]CharacterDTO, 0, len(characters)), FactionDaily: []int64{}}
 	if err != nil {
 		out.Error = err.Error()
 	}
@@ -259,7 +266,7 @@ func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory, faction h
 		}
 		dto := PointsDTO{Since: p.Since, Total: whole(p.Total), Days: make([]PointsDayDTO, 0, len(p.Days))}
 		if p.Daily != nil {
-			dto.Daily = &DailyPointsDTO{Day: p.Daily.Day, Points: float64(p.Daily.Points) / 10000}
+			dto.Daily = &DailyPointsDTO{Day: p.Daily.Day, Points: float64(p.Daily.Points) / 10000, Checked: p.Daily.Checked}
 		}
 		for _, date := range slices.Sorted(maps.Keys(p.Days)) {
 			d := p.Days[date]

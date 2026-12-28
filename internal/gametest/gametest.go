@@ -92,7 +92,14 @@ const (
       <byfaction faction="Caerleon" maletitle="@RANK_3_UNKNOWN" />
     </rank>
   </factionstanding>
-  <weekly><rank minstanding="6" /></weekly>
+  <weekly><rank minstanding="6" /><dailyrewards><rewardtrigger pointrequirement="7" /></dailyrewards></weekly>
+  <factioncampaign>
+    <dailyrewards>
+      <rewardtrigger pointrequirement="2500" /><rewardtrigger pointrequirement="1250" />
+      <rewardtrigger pointrequirement="5000" /><rewardtrigger />
+    </dailyrewards>
+    <campaignrewards><rewardtrigger pointrequirement="25000" /></campaignrewards>
+  </factioncampaign>
 </factionwarfare>`
 )
 
