@@ -147,6 +147,9 @@ func TestManagerCharacters(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)
 	m := New(Options{})
+	if all, err := m.Gathering(); len(all) != 0 || err != nil {
+		t.Errorf("gathering before Start = %v, %v; want nothing", all, err)
+	}
 	if all, err := m.Characters(); len(all) != 0 || err != nil {
 		t.Errorf("before Start = %v, %v; want nothing", all, err)
 	}
@@ -169,6 +172,9 @@ func TestManagerCharacters(t *testing.T) {
 	}
 	if got := describe(all); !slices.Equal(got, []string{"Hero Asia"}) {
 		t.Errorf("characters = %q, want the stored one", got)
+	}
+	if all, err := m.Gathering(); len(all) != 0 || err != nil {
+		t.Errorf("gathering = %v, %v; want nothing", all, err)
 	}
 }
 
@@ -221,4 +227,51 @@ func TestCharactersDuringServerSwitch(t *testing.T) {
 			t.Fatalf("characters = %q, %v; want %q", got, err, want)
 		}
 	}
+}
+
+func TestGatheringOfAllServers(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	write := func(region, content string) {
+		t.Helper()
+		writeFameHistory(t, root, region, "{}")
+		if err := os.WriteFile(filepath.Join(root, "albion-lens", region, gatheringFile), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const hero = `{"characters": {
+		"Hero":  [{"item": "T5_ROCK", "last": "2026-12-01T00:00:00Z"}, {"item": "T5_ROCK", "last": "2026-12-20T00:00:00Z"}],
+		"Ann":   [{"item": "T5_ROCK", "last": "2026-12-20T00:00:00Z"}],
+		"Empty": []}}`
+	write("", hero) // from before the server was known
+	write("UserData-EUROPE", hero)
+	write("UserData-AMERICA", `{"characters": {"Alt": [{"item": "T4_ORE", "last": "2026-12-10T00:00:00Z"}]}}`)
+	write("UserData-ASIA", "{bad")
+
+	h := handlers.NewAlbionHandler()
+	paths := newPersistPaths("", nil)
+	check := func(want ...string) {
+		t.Helper()
+		all, err := paths.gathering(h)
+		if err == nil || !strings.Contains(err.Error(), "Asia") {
+			t.Errorf("error = %v, want one that names Asia", err)
+		}
+		var got []string
+		for _, c := range all {
+			got = append(got, describe([]Character{{Name: c.Name, Server: c.Server, Current: c.Current}})...)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("characters = %q, want %q", got, want)
+		}
+	}
+	paths.region = "nowhere" // the game is closed
+	check("Ann Europe", "Hero Europe", "Alt Americas")
+
+	paths.region = "UserData-AMERICA"
+	if err := h.LoadGathering(filepath.Join(root, "albion-lens", "UserData-AMERICA", gatheringFile)); err != nil {
+		t.Fatal(err)
+	}
+	h.SetLocalPlayer("Alt")
+	write("UserData-AMERICA", "{}") // must not be read
+	check("Alt Americas current", "Ann Europe", "Hero Europe")
 }

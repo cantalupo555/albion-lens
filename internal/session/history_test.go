@@ -362,9 +362,19 @@ func TestManagerRecordsPlaySession(t *testing.T) {
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
-	m.Service().Handler().SetEventCallback(nil)
+	h := m.Service().Handler()
+	h.SetEventCallback(nil)
+	harvest := func() {
+		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(7), 2: "Hero"})
+		h.OnEvent(byte(events.EventHarvestFinished), photon.MapParams{0: int32(7), 4: int16(979), 5: byte(1)})
+	}
+	harvest()
 	if err := m.StartPlaySession(); err != nil {
 		t.Fatal(err)
+	}
+	harvest()
+	if got, err := m.Gathering(); err != nil || len(got) != 1 || len(got[0].Records) != 2 {
+		t.Errorf("gathering = %+v, %v; want a record for each session", got, err)
 	}
 	seedFame(t, m.Service().Handler(), 7)
 	m.Service().SetLastTrafficForTest(time.Now().Add(time.Second))
