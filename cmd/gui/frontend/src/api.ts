@@ -352,6 +352,55 @@ export function getProgress(): Promise<ProgressDTO> {
   return Call.ByName(METHOD_GET_PROGRESS) as Promise<ProgressDTO>;
 }
 
+/** Sums of harvests. bonus and premium are parts of amount. */
+export interface GatheringTotalsDTO {
+  harvests: number;
+  amount: number;
+  bonus: number;
+  premium: number;
+  value: number; // silver, as the game estimated it
+  unvalued: number; // the part of amount without a known value
+  active_ms: number; // without the long pauses
+}
+
+/** One resource, by its unique name, or one map, by its cluster index. */
+export interface GatheringGroupDTO extends GatheringTotalsDTO {
+  id: string;
+  name: string;
+}
+
+/** The most valuable groups come first. */
+export interface GatheringPeriodDTO extends GatheringTotalsDTO {
+  resources: GatheringGroupDTO[];
+  maps: GatheringGroupDTO[];
+}
+
+export type GatheringPeriods = Record<
+  "session" | "today" | "week" | "month" | "all",
+  GatheringPeriodDTO
+>;
+
+export interface CharacterGatheringDTO {
+  name: string;
+  server: string;
+  current: boolean;
+  since: string;
+  periods: GatheringPeriods;
+}
+
+/** error tells which histories could not be read; the others are still there. */
+export interface GatheringDTO {
+  characters: CharacterGatheringDTO[];
+  error: string;
+}
+
+export const METHOD_GET_GATHERING =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetGathering";
+
+export function getGathering(): Promise<GatheringDTO> {
+  return Call.ByName(METHOD_GET_GATHERING) as Promise<GatheringDTO>;
+}
+
 /** A release newer than the running version. */
 export interface UpdateDTO {
   version: string;

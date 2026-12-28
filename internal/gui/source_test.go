@@ -240,20 +240,35 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "fame-history.json"), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(dir, "gathering.json"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var handle SessionHandle
 	var got []session.Character
-	var err error
+	var err, gatheringErr error
+	var name string
 	handle = NewManagerHandle(session.New(session.Options{
 		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
 		Notify: func(_, message string) {
 			// Sent once the handler is ready, before the capture fails.
 			if strings.Contains(message, "could not load persisted state") {
 				got, err = handle.Characters()
+				_, gatheringErr = handle.Gathering()
+				name = handle.ItemName("T5_ROCK")
 			}
 		},
 	}))
+	if name := handle.ItemName("T5_ROCK"); name != "T5_ROCK" {
+		t.Errorf("name before Start = %q", name)
+	}
+	if at, ok := handle.LastPlaySession(); ok {
+		t.Errorf("last play session = %v, want none", at)
+	}
 	_ = handle.Start()
+	if gatheringErr == nil || name == "" {
+		t.Errorf("gathering: %v, item name %q; want an error and a name", gatheringErr, name)
+	}
 	if len(got) != 1 || got[0].Name != "Hero" || got[0].Total != 7 {
 		t.Errorf("characters = %+v, want Hero with 7", got)
 	}
