@@ -198,6 +198,17 @@ describe("series", () => {
     }
   });
 
+  it("follows the points of the faction before it follows the types", () => {
+    const untyped = { ...hero, types_since: null };
+    for (const metric of ["faction_points", "faction_standing"] as const) {
+      const total = hero.points[metric]?.total;
+      expect(values(untyped, metric, "2026-12-29").slice(1)).toEqual([
+        ["28", 0, total],
+        ["29", 0, total],
+      ]);
+    }
+  });
+
   it("starts the challenge again with the month of the game", () => {
     const challenge = (days: [string, number | null][], daily: string) => ({
       ...hero,
