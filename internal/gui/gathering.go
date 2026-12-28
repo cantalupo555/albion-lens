@@ -47,7 +47,7 @@ type GatheringPeriodDTO struct {
 
 // GatheringGroupDTO is one resource or one map.
 type GatheringGroupDTO struct {
-	ID   string `json:"id"` // unique name or cluster index, empty when unknown
+	ID   string `json:"id"` // unique name, cluster index or kind of map; empty when unknown
 	Name string `json:"name"`
 	GatheringTotalsDTO
 }
@@ -123,8 +123,17 @@ func toPeriodDTO(records []handlers.Gathering, itemName func(string) string) Gat
 	return GatheringPeriodDTO{
 		GatheringTotalsDTO: toTotalsDTO(records),
 		Resources:          toGroupDTOs(records, func(g handlers.Gathering) string { return g.Item }, itemName),
-		Maps:               toGroupDTOs(records, func(g handlers.Gathering) string { return g.Map }, handlers.ClusterDisplay),
+		Maps:               toGroupDTOs(records, func(g handlers.Gathering) string { return mapGroup(g.Map) }, handlers.ClusterDisplay),
 	}
+}
+
+// mapGroup puts all visits to one kind of map together, when the game makes a new
+// map for each visit, such as a dungeon. Other maps are a group of their own.
+func mapGroup(index string) string {
+	if kind := handlers.ParseMapType(index); kind != handlers.MapTypeUnknown {
+		return kind.String()
+	}
+	return index
 }
 
 func toGroupDTOs(records []handlers.Gathering, id func(handlers.Gathering) string, name func(string) string) []GatheringGroupDTO {
