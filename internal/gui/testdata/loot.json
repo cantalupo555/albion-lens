@@ -1,0 +1,260 @@
+{
+  "characters": [
+    {
+      "name": "Hero",
+      "server": "Europe",
+      "current": true,
+      "since": "2026-10-01T09:00:00Z",
+      "periods": {
+        "session": {
+          "records": 1,
+          "amount": 2,
+          "value": 158,
+          "unvalued": 0,
+          "active_ms": 120000,
+          "best": {
+            "name": "name of T4_SOUL",
+            "value": 79
+          }
+        },
+        "today": {
+          "records": 4,
+          "amount": 25,
+          "value": 12213,
+          "unvalued": 12,
+          "active_ms": 600000,
+          "best": {
+            "name": "name of T5_SPEAR",
+            "value": 11949
+          }
+        },
+        "week": {
+          "records": 5,
+          "amount": 26,
+          "value": 12224,
+          "unvalued": 12,
+          "active_ms": 600000,
+          "best": {
+            "name": "name of T5_SPEAR",
+            "value": 11949
+          }
+        },
+        "month": {
+          "records": 7,
+          "amount": 28,
+          "value": 12245,
+          "unvalued": 12,
+          "active_ms": 660000,
+          "best": {
+            "name": "name of T5_SPEAR",
+            "value": 11949
+          }
+        },
+        "all": {
+          "records": 9,
+          "amount": 30,
+          "value": 32255,
+          "unvalued": 12,
+          "active_ms": 660000,
+          "best": {
+            "name": "name of T4_BAG",
+            "value": 20000
+          }
+        }
+      },
+      "records": [
+        {
+          "item": "T4_SOUL",
+          "item_name": "name of T4_SOUL",
+          "quality": 0,
+          "from": "@MOB_KEEPER",
+          "from_name": "name of @MOB_KEEPER",
+          "map": "9999-X",
+          "map_name": "9999-X",
+          "first": "2026-12-28T09:00:00Z",
+          "last": "2026-12-28T09:02:00Z",
+          "amount": 2,
+          "value": 158,
+          "valued": true
+        },
+        {
+          "item": "T4_RUNE",
+          "item_name": "name of T4_RUNE",
+          "quality": 0,
+          "from": "@MOB_KEEPER",
+          "from_name": "name of @MOB_KEEPER",
+          "map": "9999-X",
+          "map_name": "9999-X",
+          "first": "2026-12-28T00:00:00Z",
+          "last": "2026-12-28T00:08:00Z",
+          "amount": 10,
+          "value": 105,
+          "valued": true
+        },
+        {
+          "item": "T5_SPEAR",
+          "item_name": "name of T5_SPEAR",
+          "quality": 1,
+          "from": "SOLO_CHEST",
+          "from_name": "name of SOLO_CHEST",
+          "map": "@RANDOMDUNGEON@5a3fa",
+          "map_name": "Random Dungeon",
+          "first": "2026-12-28T00:06:00Z",
+          "last": "2026-12-28T00:06:00Z",
+          "amount": 1,
+          "value": 11949,
+          "valued": true
+        },
+        {
+          "item": "T1_TOME",
+          "item_name": "name of T1_TOME",
+          "quality": 0,
+          "from": "SOLO_CHEST",
+          "from_name": "name of SOLO_CHEST",
+          "map": "@RANDOMDUNGEON@5a3fa",
+          "map_name": "Random Dungeon",
+          "first": "2026-12-28T00:06:00Z",
+          "last": "2026-12-28T00:06:00Z",
+          "amount": 12,
+          "value": 0,
+          "valued": false
+        },
+        {
+          "item": "T4_RUNE",
+          "item_name": "name of T4_RUNE",
+          "quality": 0,
+          "from": "@MOB_KEEPER",
+          "from_name": "name of @MOB_KEEPER",
+          "map": "9999-X",
+          "map_name": "9999-X",
+          "first": "2026-12-22T00:00:00Z",
+          "last": "2026-12-22T00:00:00Z",
+          "amount": 1,
+          "value": 10,
+          "valued": true
+        },
+        {
+          "item": "T4_RUNE",
+          "item_name": "name of T4_RUNE",
+          "quality": 0,
+          "from": "@MOB_KEEPER",
+          "from_name": "name of @MOB_KEEPER",
+          "map": "9999-X",
+          "map_name": "9999-X",
+          "first": "2026-12-21T23:59:00Z",
+          "last": "2026-12-21T23:59:00Z",
+          "amount": 1,
+          "value": 10,
+          "valued": true
+        },
+        {
+          "item": "T4_RUNE",
+          "item_name": "name of T4_RUNE",
+          "quality": 0,
+          "from": "@MOB_KEEPER",
+          "from_name": "name of @MOB_KEEPER",
+          "map": "9999-X",
+          "map_name": "9999-X",
+          "first": "2026-11-29T00:00:00Z",
+          "last": "2026-11-29T00:00:00Z",
+          "amount": 1,
+          "value": 10,
+          "valued": true
+        },
+        {
+          "item": "T4_RUNE",
+          "item_name": "name of T4_RUNE",
+          "quality": 0,
+          "from": "@MOB_KEEPER",
+          "from_name": "name of @MOB_KEEPER",
+          "map": "9999-X",
+          "map_name": "9999-X",
+          "first": "2026-11-28T23:00:00Z",
+          "last": "2026-11-28T23:00:00Z",
+          "amount": 1,
+          "value": 10,
+          "valued": true
+        },
+        {
+          "item": "T4_BAG",
+          "item_name": "name of T4_BAG",
+          "quality": 3,
+          "from": "Rival",
+          "from_name": "name of Rival",
+          "map": "",
+          "map_name": "",
+          "first": "2026-10-01T09:00:00Z",
+          "last": "2026-10-01T09:00:00Z",
+          "amount": 1,
+          "value": 20000,
+          "valued": true
+        }
+      ]
+    },
+    {
+      "name": "Alt",
+      "server": "Asia",
+      "current": false,
+      "since": "2026-12-01T09:00:00Z",
+      "periods": {
+        "session": {
+          "records": 0,
+          "amount": 0,
+          "value": 0,
+          "unvalued": 0,
+          "active_ms": 0,
+          "best": null
+        },
+        "today": {
+          "records": 0,
+          "amount": 0,
+          "value": 0,
+          "unvalued": 0,
+          "active_ms": 0,
+          "best": null
+        },
+        "week": {
+          "records": 0,
+          "amount": 0,
+          "value": 0,
+          "unvalued": 0,
+          "active_ms": 0,
+          "best": null
+        },
+        "month": {
+          "records": 1,
+          "amount": 3,
+          "value": 0,
+          "unvalued": 3,
+          "active_ms": 0,
+          "best": null
+        },
+        "all": {
+          "records": 1,
+          "amount": 3,
+          "value": 0,
+          "unvalued": 3,
+          "active_ms": 0,
+          "best": null
+        }
+      },
+      "records": [
+        {
+          "item": "T1_TOME",
+          "item_name": "name of T1_TOME",
+          "quality": 0,
+          "from": "SOLO_CHEST",
+          "from_name": "name of SOLO_CHEST",
+          "map": "@RANDOMDUNGEON@5a3fa",
+          "map_name": "Random Dungeon",
+          "first": "2026-12-01T09:00:00Z",
+          "last": "2026-12-01T09:00:00Z",
+          "amount": 3,
+          "value": 0,
+          "valued": false
+        }
+      ]
+    }
+  ],
+  "error": "Americas: cannot read"
+}

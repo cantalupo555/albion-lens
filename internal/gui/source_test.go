@@ -12,6 +12,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
@@ -249,11 +250,18 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "gathering.json"), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if region == "UserData-ASIA" {
+			content = `{"characters": {"Hero": [{"item": "T4_RUNE", "amount": 3}]}}`
+		}
+		if err := os.WriteFile(filepath.Join(dir, "loot.json"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var handle SessionHandle
 	var got []session.Character
-	var err, gatheringErr error
-	var name string
+	var loot []session.CharacterLoot
+	var err, gatheringErr, lootErr error
+	var name, source string
 	handle = NewManagerHandle(session.New(session.Options{
 		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
 		Notify: func(_, message string) {
@@ -261,6 +269,11 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 			if strings.Contains(message, "could not load persisted state") {
 				got, err = handle.Characters()
 				_, gatheringErr = handle.Gathering()
+				loot, lootErr = handle.Loot()
+				handle.(managerHandle).mgr.Service().Handler().LoadGameData(&gamedata.Data{
+					Sources: map[string]string{"@MOB": "Keeper"},
+				})
+				source = handle.SourceName("@MOB")
 				name = handle.ItemName("T5_ROCK")
 			}
 		},
@@ -268,12 +281,24 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 	if name := handle.ItemName("T5_ROCK"); name != "T5_ROCK" {
 		t.Errorf("name before Start = %q", name)
 	}
+	if name := handle.SourceName("@MOB"); name != "@MOB" {
+		t.Errorf("source before Start = %q", name)
+	}
 	if at, ok := handle.LastPlaySession(); ok {
 		t.Errorf("last play session = %v, want none", at)
 	}
 	_ = handle.Start()
 	if gatheringErr == nil || name == "" {
 		t.Errorf("gathering: %v, item name %q; want an error and a name", gatheringErr, name)
+	}
+	if lootErr == nil || !strings.Contains(lootErr.Error(), "Europe") {
+		t.Errorf("loot error = %v, want one that names Europe", lootErr)
+	}
+	if len(loot) != 1 || loot[0].Name != "Hero" || len(loot[0].Records) != 1 || loot[0].Records[0].Amount != 3 {
+		t.Errorf("loot = %+v, want the one of Hero", loot)
+	}
+	if source != "Keeper" {
+		t.Errorf("source = %q", source)
 	}
 	if len(got) != 1 || got[0].Name != "Hero" || got[0].Total != 7 {
 		t.Errorf("characters = %+v, want Hero with 7", got)

@@ -54,6 +54,10 @@ type SessionHandle interface {
 	Characters() ([]session.Character, error)
 	// Gathering returns what every character gathered.
 	Gathering() ([]session.CharacterGathering, error)
+	// Loot returns what every character took from bags and chests.
+	Loot() ([]session.CharacterLoot, error)
+	// SourceName returns the name that players know for the source of a loot.
+	SourceName(from string) string
 	// ItemName returns the name that players know for the unique name of an item.
 	ItemName(unique string) string
 	// LastPlaySession returns when the last play session started, or false
@@ -108,6 +112,14 @@ func (h managerHandle) ChooseGameFolder(folder string) error {
 func (h managerHandle) GameFolder() string                               { return h.mgr.Service().GameData().Folder }
 func (h managerHandle) Characters() ([]session.Character, error)         { return h.mgr.Characters() }
 func (h managerHandle) Gathering() ([]session.CharacterGathering, error) { return h.mgr.Gathering() }
+func (h managerHandle) Loot() ([]session.CharacterLoot, error)           { return h.mgr.Loot() }
+func (h managerHandle) SourceName(from string) string {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return from
+	}
+	return handler.SourceName(from)
+}
 func (h managerHandle) ItemName(unique string) string {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {

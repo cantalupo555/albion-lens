@@ -150,14 +150,24 @@ func TestManagerCharacters(t *testing.T) {
 	if all, err := m.Gathering(); len(all) != 0 || err != nil {
 		t.Errorf("gathering before Start = %v, %v; want nothing", all, err)
 	}
+	if all, err := m.Loot(); len(all) != 0 || err != nil {
+		t.Errorf("loot before Start = %v, %v; want nothing", all, err)
+	}
 	if all, err := m.Characters(); len(all) != 0 || err != nil {
 		t.Errorf("before Start = %v, %v; want nothing", all, err)
 	}
 	writeFameHistory(t, root, "UserData-ASIA", `{"characters": {"Hero": {"total": 7}}}`)
+	loot := filepath.Join(root, "albion-lens", "UserData-ASIA", lootFile)
+	if err := os.WriteFile(loot, []byte(`{"characters": {"Hero": [{"item": "T4_RUNE", "amount": 3}]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	m.startService = func() error {
 		// The files are ready before the handler is.
 		if all, err := m.Characters(); len(all) != 0 || err != nil {
 			t.Errorf("while starting = %v, %v; want nothing", all, err)
+		}
+		if all, err := m.Loot(); len(all) != 0 || err != nil {
+			t.Errorf("loot while starting = %v, %v; want nothing", all, err)
 		}
 		_ = m.Service().Start() // may fail without capture rights; the handler is what matters
 		return nil
@@ -175,6 +185,9 @@ func TestManagerCharacters(t *testing.T) {
 	}
 	if all, err := m.Gathering(); len(all) != 0 || err != nil {
 		t.Errorf("gathering = %v, %v; want nothing", all, err)
+	}
+	if all, err := m.Loot(); err != nil || len(all) != 1 || all[0].Name != "Hero" || len(all[0].Records) != 1 || all[0].Records[0].Amount != 3 {
+		t.Errorf("loot = %+v, %v; want the stored one", all, err)
 	}
 }
 
@@ -227,6 +240,51 @@ func TestCharactersDuringServerSwitch(t *testing.T) {
 			t.Fatalf("characters = %q, %v; want %q", got, err, want)
 		}
 	}
+}
+
+func TestLootOfAllServers(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	write := func(region, content string) {
+		t.Helper()
+		writeFameHistory(t, root, region, "{}")
+		if err := os.WriteFile(filepath.Join(root, "albion-lens", region, lootFile), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("UserData-EUROPE", `{"characters": {
+		"Hero":  [{"item": "T4_RUNE", "last": "2026-12-01T00:00:00Z"}, {"item": "T4_RUNE", "last": "2026-12-20T00:00:00Z"}],
+		"Ann":   [{"item": "T4_RUNE", "last": "2026-12-20T00:00:00Z"}],
+		"Empty": []}}`)
+	write("UserData-AMERICA", `{"characters": {"Alt": [{"item": "T4_SOUL", "last": "2026-12-10T00:00:00Z"}]}}`)
+	write("UserData-ASIA", "{bad")
+
+	h := handlers.NewAlbionHandler()
+	paths := newPersistPaths("", nil)
+	check := func(want ...string) {
+		t.Helper()
+		all, err := paths.lootOf(h)
+		if err == nil || !strings.Contains(err.Error(), "Asia") {
+			t.Errorf("error = %v, want one that names Asia", err)
+		}
+		var got []string
+		for _, c := range all {
+			got = append(got, describe([]Character{{Name: c.Name, Server: c.Server, Current: c.Current}})...)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("characters = %q, want %q", got, want)
+		}
+	}
+	paths.region = "nowhere" // the game is closed
+	check("Ann Europe", "Hero Europe", "Alt Americas")
+
+	paths.region = "UserData-AMERICA"
+	if err := h.LoadLoot(filepath.Join(root, "albion-lens", "UserData-AMERICA", lootFile)); err != nil {
+		t.Fatal(err)
+	}
+	h.SetLocalPlayer("Alt")
+	write("UserData-AMERICA", "{}") // must not be read
+	check("Alt Americas current", "Ann Europe", "Hero Europe")
 }
 
 func TestGatheringOfAllServers(t *testing.T) {

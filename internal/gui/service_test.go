@@ -89,6 +89,8 @@ type fakeSession struct {
 	charactersErr error
 	gathering     []session.CharacterGathering
 	gatheringErr  error
+	loot          []session.CharacterLoot
+	lootErr       error
 	lastPlay      time.Time
 	challenge     *gamedata.Challenge
 	factionDaily  []int64
@@ -134,7 +136,9 @@ func (f *fakeSession) StartPlaySession() error {
 func (f *fakeSession) Gathering() ([]session.CharacterGathering, error) {
 	return f.gathering, f.gatheringErr
 }
-func (f *fakeSession) ItemName(unique string) string { return "item " + unique }
+func (f *fakeSession) Loot() ([]session.CharacterLoot, error) { return f.loot, f.lootErr }
+func (f *fakeSession) SourceName(from string) string          { return "source " + from }
+func (f *fakeSession) ItemName(unique string) string          { return "item " + unique }
 func (f *fakeSession) LastPlaySession() (time.Time, bool) {
 	return f.lastPlay, !f.lastPlay.IsZero()
 }
@@ -1167,6 +1171,8 @@ func (nilSourceSession) Source() Source                                   { retu
 func (nilSourceSession) StartPlaySession() error                          { return nil }
 func (nilSourceSession) GameFolder() string                               { return "" }
 func (nilSourceSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
+func (nilSourceSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
+func (nilSourceSession) SourceName(from string) string                    { return from }
 func (nilSourceSession) ItemName(string) string                           { return "" }
 func (nilSourceSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
 func (nilSourceSession) Characters() ([]session.Character, error) {
@@ -1669,6 +1675,8 @@ func (s *closingSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }
 func (*closingSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
+func (*closingSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
+func (*closingSession) SourceName(from string) string                    { return from }
 func (*closingSession) ItemName(string) string                           { return "" }
 func (*closingSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
 func (s *closingSession) Characters() ([]session.Character, error) {
@@ -1750,6 +1758,8 @@ func (s *stopEnqueueSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 	return gamedata.Challenge{}, false
 }
 func (*stopEnqueueSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
+func (*stopEnqueueSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
+func (*stopEnqueueSession) SourceName(from string) string                    { return from }
 func (*stopEnqueueSession) ItemName(string) string                           { return "" }
 func (*stopEnqueueSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
 func (s *stopEnqueueSession) Characters() ([]session.Character, error) {

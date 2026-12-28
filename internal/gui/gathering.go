@@ -146,9 +146,8 @@ func toGroupDTOs(records []handlers.Gathering, id func(handlers.Gathering) strin
 func toTotalsDTO(records []handlers.Gathering) GatheringTotalsDTO {
 	var t GatheringTotalsDTO
 	var value int64
-	var active time.Duration
-	var start, end time.Time
-	for i, g := range records {
+	var active activeTime
+	for _, g := range records {
 		t.Harvests += g.Harvests
 		t.Amount += g.Amount
 		t.Bonus += g.Bonus
@@ -157,15 +156,28 @@ func toTotalsDTO(records []handlers.Gathering) GatheringTotalsDTO {
 		if g.Value == 0 {
 			t.Unvalued += g.Amount
 		}
-		// Records of several resources overlap, and their time counts once.
-		if i == 0 || g.First.Sub(end) >= handlers.GatheringGap {
-			active += end.Sub(start)
-			start, end = g.First, g.Last
-		} else if g.Last.After(end) {
-			end = g.Last
-		}
+		active.add(g.First, g.Last, handlers.GatheringGap)
 	}
 	t.Value = value / 10000
-	t.ActiveMs = (active + end.Sub(start)).Milliseconds()
+	t.ActiveMs = active.total().Milliseconds()
 	return t
 }
+
+// activeTime adds up the time of records, in the order they began. Records of
+// several items overlap, and their time counts once.
+type activeTime struct {
+	sum        time.Duration
+	start, end time.Time
+}
+
+// add counts a record, and the time since the one before when it is less than gap.
+func (a *activeTime) add(first, last time.Time, gap time.Duration) {
+	if a.start.IsZero() || first.Sub(a.end) >= gap {
+		a.sum += a.end.Sub(a.start)
+		a.start, a.end = first, last
+	} else if last.After(a.end) {
+		a.end = last
+	}
+}
+
+func (a *activeTime) total() time.Duration { return a.sum + a.end.Sub(a.start) }

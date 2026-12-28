@@ -91,6 +91,46 @@ func (p *persistPaths) gathering(h *handlers.AlbionHandler) ([]CharacterGatherin
 	return all, err
 }
 
+// CharacterLoot is what one character took, as frontends show it.
+type CharacterLoot struct {
+	Name   string
+	Server serverdetect.ServerLocation
+	// Current marks the character being played.
+	Current bool
+	Records []handlers.Loot // in the order they began
+}
+
+// Loot returns what every character of all servers took from bags and chests: the
+// current one first, then the last that took something. Errors are as in Characters.
+func (m *Manager) Loot() ([]CharacterLoot, error) {
+	m.mu.RLock()
+	svc, paths := m.svc, m.paths
+	m.mu.RUnlock()
+	if svc == nil || paths == nil {
+		return nil, nil
+	}
+	h := svc.Handler()
+	if h == nil {
+		return nil, nil
+	}
+	return paths.lootOf(h)
+}
+
+func (p *persistPaths) lootOf(h *handlers.AlbionHandler) ([]CharacterLoot, error) {
+	found, err := readServers(p, h, lootFile, h.LootHistory, handlers.ReadLoot)
+	all := make([]CharacterLoot, 0, len(found))
+	for _, c := range found {
+		if len(c.data) > 0 {
+			all = append(all, CharacterLoot{Name: c.name, Server: c.server, Current: c.current, Records: c.data})
+		}
+	}
+	last := func(c CharacterLoot) time.Time { return c.Records[len(c.Records)-1].Last }
+	slices.SortFunc(all, func(a, b CharacterLoot) int {
+		return cmp.Or(currentFirst(a.Current, b.Current), last(b).Compare(last(a)), cmp.Compare(a.Name, b.Name))
+	})
+	return all, err
+}
+
 func currentFirst(a, b bool) int {
 	switch {
 	case a == b:
