@@ -50,14 +50,14 @@ func (f *gatheringHistory) add(name string, g Gathering) {
 	now := g.First
 	g.Last, g.Harvests = now, 1
 	records := f.characters[name]
-	// Resources take turns on a map, so the record may not be the last one.
-	for i := len(records) - 1; i >= 0; i-- {
+	// Resources take turns on a map, so the record may not be the last one. Each
+	// day has its own records, for the totals by day.
+	for i := len(records) - 1; i >= 0 && sameDay(records[i].First, now); i-- {
 		r := &records[i]
 		if r.Item != g.Item || r.Map != g.Map {
 			continue
 		}
-		// Each day has its own records, for the totals by day.
-		if pause := now.Sub(r.Last); pause < 0 || pause >= gatheringGap || !sameDay(r.First, now) {
+		if pause := now.Sub(r.Last); pause < 0 || pause >= gatheringGap {
 			break
 		}
 		r.Last = now

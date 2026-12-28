@@ -67,15 +67,17 @@ func TestGatheringIsJoined(t *testing.T) {
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // just before the pause is too long
 	pause := at(4*time.Second + 2*gatheringGap - 1)
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	end := at(5*time.Second + 2*gatheringGap)
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // goes on with the newest one
 	enterMap(h, int32(77), "9999")
 	harvest(h, byte(77), int16(979), byte(1), nil, nil)
 	harvest(h, byte(77), int16(5), byte(2), nil, nil) // not in the game's files
 	checkGathering(t, h,
 		Gathering{Item: "T5_ROCK", Map: "3205", First: start, Last: last, Harvests: 3, Amount: 9, Bonus: 3, Premium: 1},
 		Gathering{Item: "T6_WOOD", Map: "3205", First: start.Add(2 * time.Second), Last: start.Add(2 * time.Second), Harvests: 1, Amount: 1},
-		Gathering{Item: "T5_ROCK", Map: "3205", First: pause, Last: pause, Harvests: 1, Amount: 1},
-		Gathering{Item: "T5_ROCK", Map: "9999", First: pause, Last: pause, Harvests: 1, Amount: 1},
-		Gathering{Item: "#5", Map: "9999", First: pause, Last: pause, Harvests: 1, Amount: 2},
+		Gathering{Item: "T5_ROCK", Map: "3205", First: pause, Last: end, Harvests: 2, Amount: 2},
+		Gathering{Item: "T5_ROCK", Map: "9999", First: end, Last: end, Harvests: 1, Amount: 1},
+		Gathering{Item: "#5", Map: "9999", First: end, Last: end, Harvests: 1, Amount: 2},
 	)
 }
 
@@ -157,7 +159,9 @@ func TestGatheringIsSaved(t *testing.T) {
 	}
 	want := h.GatheringHistory()["Hero"]
 	h.ResetPersistedState()
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // may be anyone on the other server
 	checkGathering(t, h)
+	enterMap(h, gatherer, "3205")
 	if err := h.LoadGathering(path); err != nil {
 		t.Fatal(err)
 	}
@@ -188,5 +192,44 @@ func TestGatheringIsSaved(t *testing.T) {
 	}
 	if got := h.GatheringHistory(); !reflect.DeepEqual(got, before) {
 		t.Errorf("a corrupt file changed the history to %+v", got)
+	}
+}
+
+// The object is only known together with a player and its map.
+func TestGatheringNeedsTheCurrentMap(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(77), 8: "9999"}) // without a name
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	harvest(h, int32(77), int16(979), byte(1), nil, nil)
+	checkGathering(t, h)
+}
+
+// Each capture device has its own goroutine. Needs the race detector.
+func TestGatheringDuringMapChanges(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 2000 {
+			enterMap(h, int32(1), "3205")
+			enterMap(h, int32(2), "9999")
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		harvest(h, int32(1), int16(979), byte(1), nil, nil)
+		harvest(h, int32(2), int16(952), byte(1), nil, nil)
+	}
+	maps := map[string]string{"T5_ROCK": "3205", "T6_WOOD": "9999"}
+	for _, g := range h.GatheringHistory()["Hero"] {
+		if g.Map != maps[g.Item] {
+			t.Errorf("%s was kept with the map %s", g.Item, g.Map)
+		}
 	}
 }
