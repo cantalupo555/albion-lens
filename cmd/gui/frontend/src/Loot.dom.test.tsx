@@ -216,3 +216,65 @@ it("tells when the source is not known", async () => {
   await open(data);
   expect(table("loot-items")[1]?.[4]).toBe("Unknown");
 });
+
+const search = (value: string) => {
+  const input = document.querySelector('input[type="search"]') as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  flush();
+};
+const pickTier = (value: string) => {
+  const select = [...document.querySelectorAll("select")].at(-1) as HTMLSelectElement;
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+};
+const found = () => ({
+  items: table("loot-items")
+    .slice(1)
+    .map((row) => row[0]?.replace("name of ", "")),
+  status: document.querySelector('[role="status"]')?.textContent,
+});
+
+it("searches by item, quality, source and map, and by tier", async () => {
+  await open(read());
+  const all = ["T4_SOUL", "T4_RUNE", "T5_SPEAR", "T1_TOME"];
+  expect(found()).toEqual({ items: all, status: "" });
+  search("  RÚNE ");
+  expect(found()).toEqual({ items: ["T4_RUNE"], status: "Found 10 items, 105 silver" });
+  search("random solo_chest"); // words of two columns
+  expect(found()).toEqual({
+    items: ["T5_SPEAR", "T1_TOME"],
+    status: "Found 13 items, 11,949 silver",
+  });
+  search("normal");
+  expect(found()).toEqual({ items: ["T5_SPEAR"], status: "Found 1 item, 11,949 silver" });
+  search("solo_chest");
+  pickTier("1");
+  expect(found()).toEqual({ items: ["T1_TOME"], status: "Found 12 items, unknown value" });
+  pickTier("4");
+  expect(found()).toEqual({ items: [], status: "Nothing found" });
+  search("");
+  expect(found()).toEqual({
+    items: ["T4_SOUL", "T4_RUNE"],
+    status: "Found 12 items, 263 silver",
+  });
+  pickTier("");
+  expect(found()).toEqual({ items: all, status: "" });
+});
+
+it("keeps the search when the period changes and new loot comes", async () => {
+  await open(read());
+  search("rune");
+  press("All");
+  expect(found().items).toEqual(Array(5).fill("T4_RUNE"));
+  const next = read();
+  const record = next.characters[0]?.records[1];
+  if (record) {
+    record.amount = 11;
+  }
+  api.getLoot.mockResolvedValue(next);
+  await settle(REFRESH_MS);
+  expect(table("loot-items")[1]?.[2]).toBe("11");
+  expect((document.querySelector('input[type="search"]') as HTMLInputElement).value).toBe("rune");
+});

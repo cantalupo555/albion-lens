@@ -32,7 +32,34 @@ function valuePerHour(t: LootTotalsDTO) {
 
 const recordKey = (r: LootRecordDTO) => [r.first, r.item, r.quality, r.from, r.map].join("\n");
 
+const TIERS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Every word must be in the item, its quality, the source or the map. */
+function matches(r: LootRecordDTO, words: string[], tier: string) {
+  const text = fold(
+    [r.item_name, QUALITIES[r.quality - 1] ?? "", r.from_name, r.map_name].join("\n"),
+  );
+  return (!tier || r.item.startsWith(`T${tier}_`)) && words.every((word) => text.includes(word));
+}
+
 function LootTable(props: { records: LootRecordDTO[]; total: number }) {
+  const [search, setSearch] = createSignal("");
+  const [tier, setTier] = createSignal("");
+  const words = createMemo(() => fold(search()).split(/\s+/).filter(Boolean));
+  const filtering = () => words().length > 0 || tier() !== "";
+  const shown = createMemo(() => props.records.filter((r) => matches(r, words(), tier())));
+  const found = () => {
+    const amount = shown().reduce((total, r) => total + r.amount, 0);
+    if (amount === 0) {
+      return "Nothing found";
+    }
+    const value = shown().some((r) => r.valued)
+      ? `${formatInt(shown().reduce((total, r) => total + r.value, 0))} silver`
+      : "unknown value";
+    return `Found ${formatInt(amount)} ${amount === 1 ? "item" : "items"}, ${value}`;
+  };
   return (
     <section aria-labelledby="loot-items" class="mt-6">
       <h3 id="loot-items" class="section-title">
@@ -44,6 +71,28 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
           have all of them.
         </p>
       </Show>
+      <div class="mt-3 flex flex-wrap items-center gap-3 text-xs text-mist">
+        <input
+          type="search"
+          aria-label="Search the loot"
+          placeholder="Item, source or map"
+          class="w-64 rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
+          onInput={(e) => setSearch(e.currentTarget.value)}
+        />
+        <label class="flex items-center gap-2">
+          Tier
+          <select
+            class="rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
+            onChange={(e) => setTier(e.currentTarget.value)}
+          >
+            <option value="">All</option>
+            <For each={TIERS}>{(t) => <option value={String(t)}>T{t}</option>}</For>
+          </select>
+        </label>
+        <p role="status">
+          <Show when={filtering()}>{found()}</Show>
+        </p>
+      </div>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
       <section tabindex="0" aria-labelledby="loot-items" class="scroll-list max-h-[60vh]">
         <table class="data-table">
@@ -63,7 +112,7 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
             </tr>
           </thead>
           <tbody>
-            <For each={props.records} keyed={recordKey}>
+            <For each={shown()} keyed={recordKey}>
               {(r) => (
                 <tr>
                   <td>
