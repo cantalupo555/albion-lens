@@ -465,6 +465,7 @@ type AlbionHandler struct {
 	ranks        atomic.Pointer[[]gamedata.Rank]
 	factionDaily atomic.Pointer[[]int64]
 	standings    atomic.Pointer[map[string][]gamedata.Rank]
+	sources      atomic.Pointer[map[string]string]
 
 	// Discovery mode tracking
 	discoveredEvents map[int16]*DiscoveredEvent
@@ -856,6 +857,7 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	h.ranks.Store(&data.Ranks)
 	h.factionDaily.Store(&data.FactionDaily)
 	h.standings.Store(&data.Standings)
+	h.sources.Store(&data.Sources)
 }
 
 // Challenge returns the goals of the challenge that is on at now. It reports

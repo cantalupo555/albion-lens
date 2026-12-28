@@ -105,6 +105,23 @@ func TestLootTakeAll(t *testing.T) {
 	checkLoot(t, h, want...)
 }
 
+func TestSourceName(t *testing.T) {
+	h := NewAlbionHandler()
+	if got := h.SourceName(mobName); got != mobName {
+		t.Errorf("without the game = %q", got)
+	}
+	h.sources.Store(&map[string]string{mobName: "Keeper", "SOLO_CHEST": "Common Chest"})
+	for from, want := range map[string]string{
+		mobName: "Keeper", "@mob_keeper": "Keeper", "SOLO_CHEST": "Common Chest",
+		"Solo_Chest": "Solo_Chest", // could be a player
+		"@MOB_NEW":   "@MOB_NEW", "Hero": "Hero", "": "",
+	} {
+		if got := h.SourceName(from); got != want {
+			t.Errorf("name of %q = %q, want %q", from, got, want)
+		}
+	}
+}
+
 func TestLootOneByOne(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)

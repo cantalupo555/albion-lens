@@ -3,6 +3,7 @@ package handlers
 import (
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -260,6 +261,21 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
 		Amount: amount, Value: amount * stack.value,
 	})
+}
+
+// SourceName returns the name that players know for the From of a Loot, or From
+// itself when the game has none, as for a player.
+func (h *AlbionHandler) SourceName(from string) string {
+	if sources := h.sources.Load(); sources != nil {
+		key := from
+		if strings.HasPrefix(from, "@") {
+			key = strings.ToUpper(from) // like all localization keys
+		}
+		if name, ok := (*sources)[key]; ok {
+			return name
+		}
+	}
+	return from
 }
 
 // SplitLoot makes the next items start new records, for a new play session.
