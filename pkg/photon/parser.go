@@ -53,8 +53,9 @@ type Parser struct {
 	stopCleanup      chan struct{}  // Signal to stop cleanup goroutine
 	closeOnce        sync.Once      // Ensures Close is idempotent
 	wg               sync.WaitGroup // Tracks cleanupLoop goroutine
-	paramPool        sync.Pool      // Per-call lazy parameter tables
-	Stats            *Stats         // Parser statistics
+	recent           *recentCommands
+	paramPool        sync.Pool // Per-call lazy parameter tables
+	Stats            *Stats    // Parser statistics
 }
 
 // maxPooledParameters bounds the capacity kept in the parameter pool. A
@@ -137,6 +138,7 @@ func NewParser(handler PhotonHandler) *Parser {
 		handler:          handler,
 		pendingFragments: make(map[int32]*fragmentedPacket),
 		stopCleanup:      make(chan struct{}),
+		recent:           newRecentCommands(),
 		Stats:            NewStats(),
 	}
 	p.paramPool.New = func() any {
@@ -244,7 +246,7 @@ func (p *Parser) ParsePacket(payload []byte) error {
 	commandCount, _ := r.ReadByte()
 
 	_ = r.Skip(4) // timestamp (ignored)
-	_ = r.Skip(4) // challenge (ignored)
+	challenge, _ := r.ReadUint32()
 
 	// Check flags
 	isEncrypted := flags == 1
@@ -292,7 +294,7 @@ commandLoop:
 		}
 
 		commandType, _ := r.ReadByte()
-		_ = r.Skip(1) // channelId (ignored)
+		channel, _ := r.ReadByte()
 		_ = r.Skip(1) // commandFlags (ignored)
 		_ = r.Skip(1) // reserved
 
@@ -345,6 +347,10 @@ commandLoop:
 
 		case CommandTypeSendReliable:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
+			if p.recent.repeated(challenge, channel, commandType, sequenceNumber, commandData) {
+				p.Stats.IncrCommandsRepeated()
+				continue
+			}
 			if !p.handleSendReliable(commandData) {
 				malformed = true
 				break commandLoop
@@ -352,6 +358,10 @@ commandLoop:
 
 		case CommandTypeSendFragment:
 			commandData, _ := r.ReadBytesNoCopy(dataLength)
+			if p.recent.repeated(challenge, channel, commandType, sequenceNumber, commandData) {
+				p.Stats.IncrCommandsRepeated()
+				continue
+			}
 			if !p.handleSendFragment(commandData, sequenceNumber) {
 				malformed = true
 				break commandLoop
