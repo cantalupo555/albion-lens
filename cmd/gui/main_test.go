@@ -579,3 +579,18 @@ func TestReleasesStampTheVersion(t *testing.T) {
 		t.Errorf("looks for versions newer than %q", got)
 	}
 }
+
+func TestServiceOptions(t *testing.T) {
+	gametest.Isolate(t)
+	emitter := &appEmitter{}
+	for _, on := range []bool{true, false} {
+		options := serviceOptions([]backend.Option{backend.WithDebug(on)}, on, emitter)
+		if options.Emitter != gui.Emitter(emitter) {
+			t.Error("another emitter")
+		}
+		snap := options.NewSession(func(string, string) {}).Source().Snapshot()
+		if snap.Discovery != on || snap.Debug != on {
+			t.Errorf("discovery %v and debug %v, want %v", snap.Discovery, snap.Debug, on)
+		}
+	}
+}

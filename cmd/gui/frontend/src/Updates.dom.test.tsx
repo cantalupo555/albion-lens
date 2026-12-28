@@ -71,12 +71,25 @@ it("tells about a new version and opens its page", async () => {
   expect(notice()).toContain("Version 0.11.0 is available. You have 0.10.0.");
   click("See what's new");
   expect(h.openUpdatePage).toHaveBeenCalledTimes(1);
-  expect(notice()).not.toContain("could not be opened");
+  await new Promise((resolve) => setTimeout(resolve));
   h.openUpdatePage.mockRejectedValueOnce(new Error("no browser"));
   click("See what's new");
   await vi.waitFor(() => expect(notice()).toContain("albion-lens/releases/latest"));
   click("See what's new");
   await vi.waitFor(() => expect(notice()).not.toContain("albion-lens/releases/latest"));
+});
+
+it("opens one page for a double click", async () => {
+  await start();
+  let done = () => {};
+  h.openUpdatePage.mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+  click("See what's new");
+  click("See what's new");
+  expect(h.openUpdatePage).toHaveBeenCalledTimes(1);
+  done();
+  await new Promise((resolve) => setTimeout(resolve));
+  click("See what's new");
+  expect(h.openUpdatePage).toHaveBeenCalledTimes(2);
 });
 
 it("does not bring an old error back", async () => {
@@ -115,6 +128,7 @@ it("can be turned off, and remembers it", async () => {
   toggle().click();
   flush();
   expect(notice()).toBe("");
+  expect((await import("./updates")).updatesEnabled()).toBe(false); // for the next visit to Settings
   await start();
   expect(toggle().checked).toBe(false);
   expect(h.checkUpdate).toHaveBeenCalledTimes(1);

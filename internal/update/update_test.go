@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -32,8 +33,9 @@ func TestNewer(t *testing.T) {
 		{"1.0.0", "v0.99.99", ""},
 	} {
 		checker := serve(t, tc.current, func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("User-Agent") != "albion-lens" || r.URL.RawQuery != "" {
-				t.Errorf("asked with %q, %q", r.Header.Get("User-Agent"), r.URL.RawQuery)
+			if r.Method != http.MethodGet || r.Header.Get("User-Agent") != "albion-lens" ||
+				r.Header.Get("Accept") != "application/vnd.github+json" || r.URL.RawQuery != "" {
+				t.Errorf("asked with %s %q, %v", r.Method, r.URL.RawQuery, r.Header)
 			}
 			fmt.Fprintf(w, `{"tag_name": %q}`, tc.tag)
 		})
@@ -63,7 +65,6 @@ func TestNewerWithoutAnAnswer(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			fmt.Fprint(w, `{"tag_name":"v9.0.0"}`)
 		},
-		"redirect": func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/other", http.StatusFound) },
 		"not JSON": func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "<html>") },
 		"no tag":   func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{}`) },
 		"preview":  func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"tag_name":"v9.0.0-rc.1"}`) },
@@ -71,16 +72,16 @@ func TestNewerWithoutAnAnswer(t *testing.T) {
 			fmt.Fprintf(w, `{"body":%q,"tag_name":"v9.0.0"}`, strings.Repeat("a", maxBytes))
 		},
 	} {
-		paths := []string{}
+		var asked atomic.Int32
 		checker := serve(t, "0.10.0", func(w http.ResponseWriter, r *http.Request) {
-			paths = append(paths, r.URL.Path)
+			asked.Add(1)
 			answer(w, r)
 		})
 		if got, err := checker.Newer(context.Background()); err == nil || got != "" {
 			t.Errorf("%s: Newer() = %q, %v; want an error", name, got, err)
 		}
-		if len(paths) != 1 {
-			t.Errorf("%s: asked %v", name, paths)
+		if asked.Load() != 1 {
+			t.Errorf("%s: asked %d times", name, asked.Load())
 		}
 	}
 }
@@ -91,5 +92,48 @@ func TestNewerStopsWithItsContext(t *testing.T) {
 	cancel()
 	if _, err := checker.Newer(ctx); !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRedirects(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("another host was asked") }))
+	defer other.Close()
+	var asked atomic.Int32
+	target := ""
+	checker := serve(t, "0.10.0", func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if r.URL.Path == "/renamed" {
+			fmt.Fprint(w, `{"tag_name":"v0.11.0"}`)
+			return
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	})
+	for _, tc := range []struct {
+		target, want string
+		asked        int32
+	}{
+		{"/renamed", "0.11.0", 2}, // as after a change of the project's name
+		{other.URL, "", 1},
+		{"/again", "", 1 + maxRedirects},
+	} {
+		target = tc.target
+		asked.Store(0)
+		got, err := checker.Newer(context.Background())
+		if got != tc.want || (err == nil) != (tc.want != "") || asked.Load() != tc.asked {
+			t.Errorf("redirect to %s: %q, %v after %d requests", tc.target, got, err, asked.Load())
+		}
+	}
+}
+
+func TestStayOnHostKeepsTheEncryption(t *testing.T) {
+	secure, plain := httptest.NewRequest("GET", "https://a.test/1", nil), httptest.NewRequest("GET", "http://a.test/2", nil)
+	if stayOnHost(plain, []*http.Request{secure}) == nil {
+		t.Error("left https")
+	}
+}
+
+func TestAsksTheOfficialRepository(t *testing.T) {
+	if got := New("0.10.0").service; got != "https://api.github.com/repos/cantalupo555/albion-lens/releases/latest" {
+		t.Errorf("asks %s", got)
 	}
 }

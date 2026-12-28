@@ -17,12 +17,20 @@ export default function UpdateNotice() {
 function Notice(props: { update: UpdateDTO }) {
   const [failed, setFailed] = createSignal(false);
 
+  let opening = false;
+
   const open = async () => {
+    if (opening) {
+      return; // a double click would open two pages
+    }
+    opening = true;
     setFailed(false);
     try {
       await openUpdatePage();
     } catch {
       setFailed(true);
+    } finally {
+      opening = false;
     }
   };
 

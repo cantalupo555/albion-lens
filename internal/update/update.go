@@ -17,9 +17,11 @@ import (
 const Page = "https://github.com/cantalupo555/albion-lens/releases/latest"
 
 const (
-	service  = "https://api.github.com/repos/cantalupo555/albion-lens/releases/latest"
-	timeout  = 10 * time.Second
-	maxBytes = 1 << 20 // the answer has about 30 KB
+	service = "https://api.github.com/repos/cantalupo555/albion-lens/releases/latest"
+	timeout = 10 * time.Second
+
+	maxRedirects = 3
+	maxBytes     = 1 << 20 // the answer has about 30 KB
 )
 
 // versionFormat matches the versions of releases. Previews such as 1.0.0-rc.1
@@ -40,11 +42,20 @@ func New(current string) *Checker {
 		current: current,
 		service: service,
 		client: &http.Client{
-			Timeout: timeout,
-			// The app must not contact any other address.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Timeout:       timeout,
+			CheckRedirect: stayOnHost,
 		},
 	}
+}
+
+// stayOnHost follows a redirect only within the same service, as after a change
+// of the project's name. The app must not contact any other.
+func stayOnHost(next *http.Request, before []*http.Request) error {
+	first := before[0].URL
+	if len(before) > maxRedirects || next.URL.Scheme != first.Scheme || next.URL.Host != first.Host {
+		return http.ErrUseLastResponse
+	}
+	return nil
 }
 
 // Current is the running version, empty in a build that is not a release.
