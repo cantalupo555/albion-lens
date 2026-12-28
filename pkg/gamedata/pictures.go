@@ -257,7 +257,7 @@ func readSheet(file io.ReaderAt, script asset, others map[int64]asset, sprites m
 		if in.failed {
 			return
 		}
-		if x >= 0 && y >= 0 && w > 0 && h > 0 && w <= maxPicture && h <= maxPicture && x <= width-w && y <= height-h {
+		if name != "" && x >= 0 && y >= 0 && w > 0 && h > 0 && w <= maxPicture && h <= maxPicture && x <= width-w && y <= height-h {
 			found[name] = sprite{
 				sheet: pixels, side: image.Pt(int(width), int(height)),
 				x: int(x), y: int(y), width: int(w), height: int(h),

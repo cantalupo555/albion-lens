@@ -168,6 +168,8 @@ func (f *fakeSession) ChooseGameFolder(folder string) error {
 	return f.folderErr
 }
 
+func (f *fakeSession) GameFolder() string { return f.folder }
+
 func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
 
 func (f *fakeSession) ExportDiscoveredEvents(dir string) (string, error) {
@@ -1163,6 +1165,7 @@ func (nilSourceSession) Start() error                                     { retu
 func (nilSourceSession) Stop()                                            {}
 func (nilSourceSession) Source() Source                                   { return nil }
 func (nilSourceSession) StartPlaySession() error                          { return nil }
+func (nilSourceSession) GameFolder() string                               { return "" }
 func (nilSourceSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (nilSourceSession) ItemName(string) string                           { return "" }
 func (nilSourceSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
@@ -1653,6 +1656,7 @@ func (s *closingSession) Stop() {
 }
 func (s *closingSession) Source() Source          { return s.src }
 func (s *closingSession) StartPlaySession() error { return nil }
+func (s *closingSession) GameFolder() string      { return "" }
 func (s *closingSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
 	return handlers.Rank{}, false
 }
@@ -1733,6 +1737,7 @@ func (s *stopEnqueueSession) Stop() {
 }
 func (s *stopEnqueueSession) Source() Source          { return s.src }
 func (s *stopEnqueueSession) StartPlaySession() error { return nil }
+func (s *stopEnqueueSession) GameFolder() string      { return "" }
 func (s *stopEnqueueSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
 	return handlers.Rank{}, false
 }
@@ -2449,7 +2454,7 @@ func TestServiceGameFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(svc.Stop)
-	sess.src.setSnap(Snapshot{GameData: GameDataDTO{Folder: "/game"}})
+	sess.folder = "/game"
 	notify()("warning", "kept")
 	if got := svc.GameFolder(); got != "/game" {
 		t.Errorf("folder = %q", got)

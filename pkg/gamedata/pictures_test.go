@@ -5,8 +5,10 @@ import (
 	"errors"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,8 +79,8 @@ func TestPictures(t *testing.T) {
 
 func TestPicturesFollowTheGame(t *testing.T) {
 	// Only what changes may tell the files apart.
-	setTimes := func(folder string, version int) {
-		for file, hours := range map[string]int{assetsFile: version, pixelsFile: 0} {
+	setTimes := func(folder string, assets, pixels int) {
+		for file, hours := range map[string]int{assetsFile: assets, pixelsFile: pixels} {
 			at := time.Date(2026, 1, 1, hours, 0, 0, 0, time.UTC)
 			if err := os.Chtimes(filepath.Join(folder, "..", "..", file), at, at); err != nil {
 				t.Fatal(err)
@@ -87,22 +89,47 @@ func TestPicturesFollowTheGame(t *testing.T) {
 	}
 	var pictures Pictures
 	first := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}})
-	setTimes(first, 0)
+	setTimes(first, 0, 0)
 	if _, err := pictures.PNG(first, "COIN"); err != nil {
 		t.Fatal(err)
 	}
 	// An update of the game moves the pictures.
 	moved := [4]int32{3, 1, 2, 2}
 	gametest.WritePictures(t, first, gametest.Sheet{Pictures: places{"COIN": moved}})
-	setTimes(first, 1)
+	setTimes(first, 1, 0)
 	data, err := pictures.PNG(first, "COIN")
 	if err != nil {
 		t.Fatal(err)
 	}
 	checkPicture(t, data, 0, moved)
+	// So does an update that changes only the pixels, by their time or size.
+	for i, change := range []func(){
+		func() { setTimes(first, 1, 1) },
+		func() {
+			pixels, err := os.OpenFile(filepath.Join(first, "..", "..", pixelsFile), os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pixels.WriteString("more"); err != nil {
+				t.Fatal(err)
+			}
+			if err := pixels.Close(); err != nil {
+				t.Fatal(err)
+			}
+			setTimes(first, 1, 1)
+		},
+	} {
+		place := [4]int32{int32(i), 3, 2, 2}
+		gametest.WritePictures(t, first, gametest.Sheet{Pictures: places{"COIN": place}})
+		change()
+		if data, err = pictures.PNG(first, "COIN"); err != nil {
+			t.Fatal(err)
+		}
+		checkPicture(t, data, 0, place)
+	}
 	// The user chose another folder.
 	second := pictureFolder(t, gametest.Sheet{Pictures: places{"BONE": {0, 0, 2, 2}}})
-	setTimes(second, 1)
+	setTimes(second, 1, 1)
 	if _, err := pictures.PNG(second, "BONE"); err != nil {
 		t.Error(err)
 	}
@@ -126,13 +153,47 @@ func TestPicturesLeaveOutWhatTheyCannotRead(t *testing.T) {
 	} {
 		folder := pictureFolder(t, good, bad)
 		var pictures Pictures
-		if data, err := pictures.PNG(folder, "BAD"); err == nil {
-			t.Errorf("%s: got %d bytes", name, len(data))
+		want := ErrNoPicture
+		if name == "far away" {
+			want = io.EOF // only the pixels tell
+		}
+		if data, err := pictures.PNG(folder, "BAD"); !errors.Is(err, want) {
+			t.Errorf("%s: got %d bytes, %v", name, len(data), err)
 		}
 		if _, err := pictures.PNG(folder, "COIN"); err != nil {
 			t.Errorf("%s: the good sheet was lost: %v", name, err)
 		}
 	}
+}
+
+// A sheet with a nameless picture must not give it to every item without another.
+func TestPicturesWithoutAName(t *testing.T) {
+	folder := pictureFolder(t, gametest.Sheet{Pictures: places{"": {0, 0, 1, 1}, "COIN": {2, 0, 1, 1}}})
+	var pictures Pictures
+	if _, err := pictures.PNG(folder, "NOTHING"); !errors.Is(err, ErrNoPicture) {
+		t.Errorf("got %v", err)
+	}
+	data, err := pictures.PNG(folder, "COIN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPicture(t, data, 0, [4]int32{2, 0, 1, 1})
+}
+
+// The page asks for many icons at once. The race detector does the checking.
+func TestPicturesAtTheSameTime(t *testing.T) {
+	sheet := gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}}
+	folders := []string{pictureFolder(t, sheet), pictureFolder(t, sheet)}
+	var pictures Pictures
+	var group sync.WaitGroup
+	for i := range 20 {
+		group.Go(func() {
+			if _, err := pictures.PNG(folders[i%2], "COIN"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
 }
 
 func TestPicturesByTheNameTheGameUses(t *testing.T) {

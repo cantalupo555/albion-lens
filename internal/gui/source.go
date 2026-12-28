@@ -47,6 +47,9 @@ type SessionHandle interface {
 	StartPlaySession() error
 	// ChooseGameFolder reads the game's data from folder and remembers it.
 	ChooseGameFolder(folder string) error
+	// GameFolder returns the folder with the data of the game in use, or nothing
+	// without one.
+	GameFolder() string
 	// Characters returns the fame history of every character.
 	Characters() ([]session.Character, error)
 	// Gathering returns what every character gathered.
@@ -102,6 +105,7 @@ func (h managerHandle) StartPlaySession() error { return h.mgr.StartPlaySession(
 func (h managerHandle) ChooseGameFolder(folder string) error {
 	return h.mgr.Service().ChooseGameFolder(folder)
 }
+func (h managerHandle) GameFolder() string                               { return h.mgr.Service().GameData().Folder }
 func (h managerHandle) Characters() ([]session.Character, error)         { return h.mgr.Characters() }
 func (h managerHandle) Gathering() ([]session.CharacterGathering, error) { return h.mgr.Gathering() }
 func (h managerHandle) ItemName(unique string) string {

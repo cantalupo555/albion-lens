@@ -420,3 +420,35 @@ func TestGetPrefersTheService(t *testing.T) {
 		_, _ = store.Get(t.Context(), "T4_BAG")
 	}
 }
+
+func TestGetLimitsWhatItReadsFromTheGame(t *testing.T) {
+	folder := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		var running atomic.Int32
+		release := make(chan struct{})
+		store := newStore(folder, "http://icons.test/")
+		store.client.Transport = transport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+		})
+		store.game = func(string) ([]byte, error) {
+			running.Add(1)
+			defer running.Add(-1)
+			<-release
+			return []byte(png), nil
+		}
+		var group sync.WaitGroup
+		for i := range 3 * maxDownloads {
+			group.Go(func() {
+				if _, err := store.Get(t.Context(), "COIN_"+string(rune('A'+i))); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		synctest.Wait()
+		if got := running.Load(); got != maxDownloads {
+			t.Errorf("%d at the same time, want %d", got, maxDownloads)
+		}
+		close(release)
+		group.Wait()
+	})
+}

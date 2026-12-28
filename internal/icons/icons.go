@@ -28,7 +28,7 @@ const Path = "/icons/"
 const (
 	service      = "https://render.albiononline.com/v1/item/"
 	size         = "64"
-	maxDownloads = 4
+	maxDownloads = 4       // and icons read from the game
 	maxBytes     = 1 << 20 // an icon has about 8 KB
 	timeout      = 10 * time.Second
 	retryAfter   = time.Minute // so that being offline does not mean endless requests
@@ -120,7 +120,7 @@ func (s *Store) load(name string) ([]byte, error) {
 	icon, err := s.fromService(name)
 	if errors.Is(err, ErrUnknown) && s.game != nil {
 		// Asked again each time: the game may not have been found yet.
-		if picture, gameErr := s.game(name); gameErr == nil {
+		if picture, gameErr := s.fromGame(name); gameErr == nil {
 			icon, err = picture, nil
 		}
 	}
@@ -143,6 +143,12 @@ func (s *Store) fromService(name string) ([]byte, error) {
 		s.remember(name, err)
 	}
 	return icon, err
+}
+
+func (s *Store) fromGame(name string) ([]byte, error) {
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
+	return s.game(name)
 }
 
 func (s *Store) failed(name string) error {
