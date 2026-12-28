@@ -147,6 +147,16 @@ func TestSourceName(t *testing.T) {
 	}
 }
 
+func TestMapDisplay(t *testing.T) {
+	for index, want := range map[string]string{
+		"@RANDOMDUNGEON@5a3fa": "Random Dungeon", "4000": ClusterDisplay("4000"), "9999-X": "9999-X", "": "",
+	} {
+		if got := MapDisplay(index); got != want {
+			t.Errorf("map %q = %q, want %q", index, got, want)
+		}
+	}
+}
+
 func TestLootOneByOne(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)

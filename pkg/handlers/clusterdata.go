@@ -79,6 +79,12 @@ func ClusterName(index string) string {
 	return index
 }
 
+// MapDisplay is like ClusterDisplay, and also names the maps that are made for each
+// visit, such as a dungeon, whose index is a new one every time.
+func MapDisplay(index string) string {
+	return ZoneInfo{MapType: ParseMapType(index), ClusterIndex: index}.DisplayString()
+}
+
 // ClusterDisplay returns a formatted string with the map name, tier, and area
 // type for display in the UI. For cities only the name is shown; for open-world
 // zones the tier and area type are appended (e.g. "Battlebrae Grassland · T7 · Black").
