@@ -52,8 +52,8 @@ var factionLands = map[Faction]string{
 	FactionCaerleon:     "Caerleon",
 }
 
-// FactionRank is the rank of a character in its faction. Next is empty, and
-// NextAt 0, for the highest one.
+// FactionRank is the rank of a character in its faction. NextAt is 0 for the
+// highest one. Next is also empty when the game has no title for the next one.
 type FactionRank struct {
 	Title  string
 	Next   string
@@ -62,7 +62,8 @@ type FactionRank struct {
 
 // FactionRank returns the rank that a standing gives, which is in
 // ten-thousandths as in the history. It reports false when the installed game
-// did not tell the ranks.
+// did not tell the ranks, or has no title for this one: a lower title would be
+// wrong.
 func (h *AlbionHandler) FactionRank(faction Faction, standing int64) (FactionRank, bool) {
 	ranks := h.ranks.Load()
 	if ranks == nil {

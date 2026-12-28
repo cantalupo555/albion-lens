@@ -197,6 +197,17 @@ func TestFactionRank(t *testing.T) {
 			}
 		}
 	}
+	missing := []gamedata.Rank{
+		{Standing: 0, Titles: titles("First")}, {Standing: 1400000, Titles: map[string]string{"Mountain": "Second"}},
+		{Standing: 2000000, Titles: titles("Third")},
+	}
+	h.ranks.Store(&missing)
+	if got, ok := h.FactionRank(FactionCaerleon, 0); !ok || got != (FactionRank{Title: "First of Caerleon", NextAt: 1400000}) {
+		t.Errorf("rank before one without a title = %+v, %v", got, ok)
+	}
+	if got, ok := h.FactionRank(FactionCaerleon, 14007247388); ok {
+		t.Errorf("rank without a title = %+v", got)
+	}
 	if got, ok := h.FactionRank("", 14007247388); ok {
 		t.Errorf("rank without a faction = %+v", got)
 	}

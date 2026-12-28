@@ -241,6 +241,22 @@ func TestProgressShowsOnlyTheCurrentFaction(t *testing.T) {
 	}
 }
 
+func TestGetProgressWithoutRanks(t *testing.T) {
+	sess := newFakeSession(new([]string))
+	sess.characters = []session.Character{{Name: "Hero", CharacterFame: handlers.CharacterFame{
+		Faction: handlers.FactionThetford,
+		Points:  map[handlers.PointKind]handlers.PointsHistory{handlers.FactionThetford.Standing(): {Total: new(int64(5))}},
+	}}}
+	svc, _, _ := newTestService(t, sess)
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Stop()
+	if progress, err := svc.GetProgress(); err != nil || progress.Characters[0].Rank != nil {
+		t.Errorf("rank = %+v, %v; want none", progress.Characters[0].Rank, err)
+	}
+}
+
 func TestGetProgressWithoutGoals(t *testing.T) {
 	svc, _, _ := newTestService(t, newFakeSession(new([]string)))
 	if err := svc.Start(); err != nil {

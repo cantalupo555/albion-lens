@@ -37,8 +37,8 @@ type CharacterDTO struct {
 	Points map[handlers.PointKind]PointsDTO `json:"points"`
 }
 
-// RankDTO is a rank in a faction. For the highest one, Next is empty and NextAt
-// is 0.
+// RankDTO is a rank in a faction. NextAt is 0 for the highest one. Next is also
+// empty when the game has no title for the next one.
 type RankDTO struct {
 	Title  string `json:"title"`
 	Next   string `json:"next"`

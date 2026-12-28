@@ -556,6 +556,11 @@ it("shows the points and the standing of the faction", async () => {
   expect(text()).toContain(
     "1,400,724 / 2,000,000+4.72 todayFort Sterling · Paladin\nNext: Paragon",
   );
+  // The goal stays whole, and the next rank has its own line.
+  const classOf = (tag: string, start: string) =>
+    [...document.querySelectorAll(tag)].find((e) => e.textContent?.startsWith(start))?.className;
+  expect(classOf("span", "/ 2,000,000")).toContain("whitespace-nowrap");
+  expect(classOf("p", "Fort Sterling · Paladin")).toContain("whitespace-pre-line");
   await ranked("Archon on the Mountain", "", 0);
   expect(text()).toContain(
     "1,400,724+4.72 todayFort Sterling · Archon on the Mountain\nHighest rank",

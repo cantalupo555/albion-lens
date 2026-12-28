@@ -279,7 +279,7 @@ export interface CharacterDTO {
   points: Partial<Record<PointKind, PointsDTO>>;
 }
 
-/** For the highest rank, next is empty and next_at is 0. */
+/** next_at is 0 for the highest rank. next is also empty when the game has no title for it. */
 export interface RankDTO {
   title: string;
   next: string;
