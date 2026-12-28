@@ -1,0 +1,324 @@
+package handlers
+
+import (
+	"bytes"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/internal/storage"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+// LootGap is how long a character may go without taking an item from the same kind
+// of source on a map before the next one starts another record.
+const LootGap = 10 * time.Minute
+
+// Loot is one item that a character took from bags or chests of one kind on one
+// map, without a long pause.
+type Loot struct {
+	Item string `json:"item"` // unique name, or "#979" when it is not known
+	// Quality goes from 1, normal, to 5, masterpiece. It is 0 for items without one.
+	Quality int64     `json:"quality,omitempty"`
+	From    string    `json:"from,omitempty"` // as the game sends it: a mob, a chest or a player
+	Map     string    `json:"map"`            // cluster index, empty when it is not known
+	First   time.Time `json:"first"`
+	Last    time.Time `json:"last"`
+	Amount  int64     `json:"amount"`
+	// Value is the game's estimate for Amount at the time, in ten-thousandths of
+	// silver, 0 when it is not known.
+	Value int64 `json:"value,omitempty"`
+}
+
+// lootHistory has what each character of one server took, in the order it began.
+type lootHistory struct {
+	mu         sync.Mutex
+	characters map[string][]Loot
+	// newFrom keeps older records as they are, so that each play session has its
+	// own.
+	newFrom time.Time
+}
+
+// lootFile is the on-disk form.
+type lootFile struct {
+	Characters map[string][]Loot `json:"characters"`
+}
+
+// add books one stack. l has its values, and First is when it was taken.
+func (f *lootHistory) add(name string, l Loot) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := l.First
+	l.Last = now
+	records := f.characters[name]
+	for i := len(records) - 1; i >= 0 && sameDay(records[i].First, now); i-- {
+		r := &records[i]
+		if r.Item != l.Item || r.Quality != l.Quality || r.From != l.From || r.Map != l.Map {
+			continue
+		}
+		if pause := now.Sub(r.Last); pause < 0 || pause >= LootGap || r.First.Before(f.newFrom) {
+			break
+		}
+		r.Last = now
+		r.Amount += l.Amount
+		r.Value += l.Value
+		return
+	}
+	if f.characters == nil {
+		f.characters = make(map[string][]Loot)
+	}
+	f.characters[name] = append(records, l)
+}
+
+// snapshot returns a copy that shares nothing with the history.
+func (f *lootHistory) snapshot() map[string][]Loot {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	characters := maps.Clone(f.characters)
+	for name, records := range characters {
+		characters[name] = slices.Clone(records)
+	}
+	return characters
+}
+
+func (f *lootHistory) replace(characters map[string][]Loot, now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.characters, f.newFrom = characters, now
+}
+
+// itemStack is a stack of items that the game described.
+type itemStack struct {
+	item, amount, quality, value int64 // value is of one, in ten-thousandths of silver
+}
+
+// openBag is a bag or chest that the player has open.
+type openBag struct {
+	id     []byte
+	from   string
+	slots  []int64         // the stack in each slot, 0 when it is empty
+	wanted map[int64]int64 // how many of each stack the player asked for
+}
+
+// lootTracker follows how the player empties bags and chests. The numbers of
+// objects are only good on one map. The caller holds fameMu.
+type lootTracker struct {
+	sources map[int64]string    // bags and chests on the map, by object
+	stacks  map[int64]itemStack // by object
+	bag     *openBag
+}
+
+func (t *lootTracker) addSource(params photon.Params) {
+	if t.sources == nil {
+		t.sources = make(map[int64]string)
+	}
+	t.sources[number(params, 0)] = getString(params, 3)
+}
+
+// handleLootSource keeps who or what left a bag, or which chest it is.
+func (h *AlbionHandler) handleLootSource(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.looting.addSource(params)
+}
+
+// handleItemStack keeps a stack of items: [0] is its object, [1] the item, [2] how
+// many and [4] the value of one. Equipment has its quality in [7], where other
+// kinds have something else.
+func (h *AlbionHandler) handleItemStack(params photon.Params, equipment bool) {
+	s := itemStack{item: number(params, 1), amount: number(params, 2), value: max(0, number(params, 4))}
+	if equipment {
+		s.quality = number(params, 7)
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if h.looting.stacks == nil {
+		h.looting.stacks = make(map[int64]itemStack)
+	}
+	h.looting.stacks[number(params, 0)] = s
+}
+
+// handleOpenContainer starts to follow a bag or chest. [0] is its object, [1] its id
+// and [3] what is in each slot. The bank and the player's own bags come here too,
+// and have no source.
+func (h *AlbionHandler) handleOpenContainer(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	from, ok := h.looting.sources[number(params, 0)]
+	id := getBytes(params, 1)
+	// What the player dropped is not loot when it is picked up again.
+	if !ok || len(id) == 0 || from == h.GetLocalPlayer() {
+		return
+	}
+	h.looting.bag = &openBag{id: id, from: from, slots: numbers(params, 3), wanted: make(map[int64]int64)}
+}
+
+// handleCloseContainer has the id of the container in [0].
+func (h *AlbionHandler) handleCloseContainer(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if bag := h.looting.bag; bag != nil && bytes.Equal(bag.id, getBytes(params, 0)) {
+		h.looting.bag = nil
+	}
+}
+
+// handleMoveItem is the player's request to move the stack in slot [0] of the
+// container [1] to the container [4].
+func (h *AlbionHandler) handleMoveItem(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	bag, slot := h.looting.bag, number(params, 0)
+	if bag == nil || !bytes.Equal(bag.id, getBytes(params, 1)) || bytes.Equal(bag.id, getBytes(params, 4)) ||
+		slot < 0 || slot >= int64(len(bag.slots)) {
+		return
+	}
+	object := bag.slots[slot]
+	bag.wanted[object] = h.looting.stacks[object].amount
+}
+
+// handleMoveItems is the player's request to take many stacks from the container
+// [0]: [4] has the stacks and [5] how many of each.
+func (h *AlbionHandler) handleMoveItems(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	bag := h.looting.bag
+	if bag == nil || !bytes.Equal(bag.id, getBytes(params, 0)) {
+		return
+	}
+	amounts := numbers(params, 5)
+	for i, object := range numbers(params, 4) {
+		if i < len(amounts) && slices.Contains(bag.slots, object) {
+			bag.wanted[object] = amounts[i]
+		}
+	}
+}
+
+// handleContainerState has what is left in each slot, in [0], of the container [2].
+// It answers a request for many stacks.
+func (h *AlbionHandler) handleContainerState(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	bag := h.looting.bag
+	if bag == nil || !bytes.Equal(bag.id, getBytes(params, 2)) {
+		return
+	}
+	left := numbers(params, 0)
+	for _, object := range slices.Clone(bag.slots) {
+		if !slices.Contains(left, object) {
+			h.takeLocked(object)
+		}
+	}
+	bag.slots = left
+	clear(bag.wanted) // the server refused these, as when the bag is full
+}
+
+// handlePutItem tells that the stack [0] is now in the container [2]. It answers a
+// request for one stack.
+func (h *AlbionHandler) handlePutItem(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if bag := h.looting.bag; bag != nil && !bytes.Equal(bag.id, getBytes(params, 2)) {
+		h.takeLocked(number(params, 0))
+	}
+}
+
+// handleDeleteItem tells that the stack [0] is gone. This also answers a request for
+// one stack, when it joins another in the player's bag.
+func (h *AlbionHandler) handleDeleteItem(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if h.looting.bag != nil {
+		h.takeLocked(number(params, 0))
+	}
+}
+
+// takeLocked books a stack that left the open bag, when the player asked for it.
+// Someone else may empty the same bag. The caller holds fameMu.
+func (h *AlbionHandler) takeLocked(object int64) {
+	bag := h.looting.bag
+	amount, ok := bag.wanted[object]
+	if !ok {
+		return
+	}
+	delete(bag.wanted, object)
+	if i := slices.Index(bag.slots, object); i >= 0 {
+		bag.slots[i] = 0
+	}
+	stack, name := h.looting.stacks[object], h.GetLocalPlayer()
+	if name == "" || amount <= 0 {
+		return
+	}
+	h.loot.add(name, Loot{
+		Item: h.uniqueName(stack.item), Quality: stack.quality, From: bag.from,
+		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
+		Amount: amount, Value: amount * stack.value,
+	})
+}
+
+// SplitLoot makes the next items start new records, for a new play session.
+func (h *AlbionHandler) SplitLoot() {
+	h.loot.mu.Lock()
+	defer h.loot.mu.Unlock()
+	h.loot.newFrom = h.nowFunc()
+}
+
+// LootHistory returns a copy of what each character of the active server took from
+// bags and chests, by name and in the order it began.
+func (h *AlbionHandler) LootHistory() map[string][]Loot {
+	return h.loot.snapshot()
+}
+
+// SaveLoot writes what was taken to path.
+func (h *AlbionHandler) SaveLoot(path string) error {
+	return storage.Save(path, lootFile{Characters: h.loot.snapshot()})
+}
+
+// LoadLoot restores what was taken from path. A missing file is an empty history. A
+// file that cannot be read is kept aside, as in LoadFameHistory.
+func (h *AlbionHandler) LoadLoot(path string) error {
+	f, err := storage.Load[lootFile](path)
+	if err != nil {
+		return h.keepAside(path, err)
+	}
+	h.loot.replace(f.Characters, h.nowFunc())
+	return nil
+}
+
+// getBytes returns a copy, since the parameter is only good during the call.
+func getBytes(params photon.Params, key byte) []byte {
+	if params == nil {
+		return nil
+	}
+	v, _ := params.GetAny(key)
+	b, _ := v.([]byte)
+	return slices.Clone(b)
+}
+
+// numbers reads a list of whole numbers, which the game sends in the smallest type
+// that holds all of them.
+func numbers(params photon.Params, key byte) []int64 {
+	if params == nil {
+		return nil
+	}
+	v, _ := params.GetAny(key)
+	switch v := v.(type) {
+	case []byte:
+		return toNumbers(v)
+	case []int16:
+		return toNumbers(v)
+	case []int32:
+		return toNumbers(v)
+	case []int64:
+		return slices.Clone(v)
+	}
+	return nil
+}
+
+func toNumbers[T byte | int16 | int32](list []T) []int64 {
+	out := make([]int64, len(list))
+	for i, n := range list {
+		out[i] = int64(n)
+	}
+	return out
+}

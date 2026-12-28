@@ -429,6 +429,9 @@ type AlbionHandler struct {
 
 	// What each character gathered, persisted to disk too.
 	gathering gatheringHistory
+	loot      lootHistory
+	// looting follows the open bag, under fameMu.
+	looting lootTracker
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
@@ -887,6 +890,12 @@ func resolveOperationCode(headerCode byte, parameters photon.Params) int {
 // OnRequest handles operation requests (client -> server)
 func (h *AlbionHandler) OnRequest(operationCode byte, parameters photon.Params) {
 	// Requests are not logged to avoid polluting TUI output
+	switch resolveOperationCode(operationCode, parameters) {
+	case events.OperationInventoryMoveItem:
+		h.handleMoveItem(parameters)
+	case events.OperationInventoryMoveItems:
+		h.handleMoveItems(parameters)
+	}
 }
 
 // OnResponse handles operation responses (server -> client)
@@ -979,6 +988,28 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventNewSimpleItem:
 		h.handleItemValue(parameters)
+		h.handleItemStack(parameters, false)
+
+	case events.EventNewFurnitureItem, events.EventNewJournalItem:
+		h.handleItemStack(parameters, false)
+
+	case events.EventNewEquipmentItem:
+		h.handleItemStack(parameters, true)
+
+	case events.EventAttachItemContainer:
+		h.handleOpenContainer(parameters)
+
+	case events.EventDetachItemContainer:
+		h.handleCloseContainer(parameters)
+
+	case events.EventInventoryState:
+		h.handleContainerState(parameters)
+
+	case events.EventInventoryPutItem:
+		h.handlePutItem(parameters)
+
+	case events.EventInventoryDeleteItem:
+		h.handleDeleteItem(parameters)
 
 	case events.EventHarvestFinished:
 		h.handleHarvest(parameters)
@@ -1005,7 +1036,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		handled = true
 
 	case events.EventNewLoot:
-		h.handleNewLoot(parameters)
+		h.handleLootSource(parameters)
 		handled = true
 
 	case events.EventKilledPlayer:
@@ -1040,6 +1071,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		handled = true
 
 	case events.EventNewLootChest:
+		h.handleLootSource(parameters)
 		h.handleNewLootChest(parameters)
 		handled = true
 
@@ -1299,6 +1331,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	defer h.fameMu.Unlock()
 	h.fameHistory.replace(nil)
 	h.gathering.replace(nil, h.nowFunc())
+	h.loot.replace(nil, h.nowFunc())
 	clear(h.itemValues) // each server has its own market
 	h.localObject = 0
 
@@ -1686,11 +1719,6 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 			LootedFrom: lootedFrom,
 		})
 	}
-}
-
-// handleNewLoot handles new loot available events (debug only, no callback)
-func (h *AlbionHandler) handleNewLoot(params photon.Params) {
-	// New loot events are informational only
 }
 
 // handleKilledPlayer handles player kill events.

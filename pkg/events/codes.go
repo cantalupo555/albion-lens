@@ -749,6 +749,16 @@ const (
 	// parameters[2] (Username). Used to identify the local player.
 	OperationJoin = 2
 
+	// OperationInventoryMoveItem is the client request to move one stack of items:
+	// parameters[0] is the slot and parameters[1] the container that it leaves,
+	// and parameters[3] and parameters[4] those that it goes to.
+	OperationInventoryMoveItem = 30
+
+	// OperationInventoryMoveItems is the client request to move many stacks, as
+	// with "Take all": parameters[0] is the container that they leave,
+	// parameters[4] has the stacks and parameters[5] how many of each.
+	OperationInventoryMoveItems = 39
+
 	// OperationChangeCluster is the server response sent on every zone/cluster
 	// transition. Its parameters carry the new map identity, notably
 	// parameters[0] (cluster string, parsed to derive MapType). Used to track
