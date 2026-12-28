@@ -5,6 +5,7 @@ import {
   getProgress,
   type PointKind,
   type ProgressDTO,
+  type RankDTO,
 } from "../api";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
@@ -26,6 +27,7 @@ import {
   type MetricId,
   PERIODS,
   parseChoice,
+  STANDINGS,
   series,
   sinceDay,
   summarize,
@@ -202,6 +204,15 @@ function TypeCards(props: { character: CharacterDTO }) {
   );
 }
 
+const formatPoints = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
+
+function nextRank(rank: RankDTO) {
+  if (!rank.next_at) {
+    return "\nHighest rank";
+  }
+  return rank.next && `\nNext: ${rank.next}`;
+}
+
 function PointCards(props: {
   character: CharacterDTO;
   goals: ChallengeDTO | null;
@@ -241,10 +252,8 @@ function PointCards(props: {
     if (!now) {
       return faction();
     }
-    const next = now.next && `\nNext: ${now.next}`;
-    return `${faction()} · ${now.title}${now.next_at ? next : "\nHighest rank"}`;
+    return `${faction()} · ${now.title}${nextRank(now)}`;
   };
-  const amount = (n: number | null | undefined) => (n == null ? "–" : formatAmount(n));
   return (
     <section aria-labelledby="points" class="mt-6">
       <h3 id="points" class="section-title">
@@ -253,36 +262,70 @@ function PointCards(props: {
       <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
         <TypeCard
           label="Might"
-          value={amount(since() ? might().reduce((sum, d) => sum + d.gained, 0) : null)}
+          value={formatPoints(since() ? might().reduce((sum, d) => sum + d.gained, 0) : null)}
           today={today("might")}
           note={since() ? `Gained since ${formatDay(since() ?? "")}` : "Defeat a mob to see it."}
         />
         <TypeCard
           label="Favor"
-          value={amount(favor()?.total)}
+          value={formatPoints(favor()?.total)}
           today={today("favor")}
           note={favor()?.total == null ? "Change maps in the game to see it." : "What you have now"}
         />
         <TypeCard
           label="Challenge"
-          value={amount(challenge()?.total)}
+          value={formatPoints(challenge()?.total)}
           goal={challenge() && props.goals?.total}
           today={today("challenge")}
           note={dailyNote()}
         />
         <TypeCard
           label="Faction Points"
-          value={amount(props.character.points.faction_points?.total)}
+          value={formatPoints(props.character.points.faction_points?.total)}
           today={today("faction_points")}
           note={factionNote()}
         />
         <TypeCard
           label="Faction Standing"
-          value={amount(props.character.points.faction_standing?.total)}
+          value={formatPoints(props.character.points.faction_standing?.total)}
           goal={props.character.rank?.next_at}
           today={today("faction_standing")}
           note={rank()}
         />
+      </div>
+    </section>
+  );
+}
+
+function StandingCards(props: { character: CharacterDTO }) {
+  return (
+    <section aria-labelledby="standings" class="mt-6">
+      <h3 id="standings" class="section-title">
+        Standings
+      </h3>
+      <div class="mt-2 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <For each={STANDINGS}>
+          {(kind) => {
+            const total = () => props.character.points[kind]?.total;
+            const rank = () => props.character.standing_ranks[kind];
+            const note = () => {
+              const now = rank();
+              if (now) {
+                return now.title + nextRank(now);
+              }
+              return total() == null ? "Change maps in the game to see it." : "";
+            };
+            return (
+              <TypeCard
+                label={METRICS.find((m) => m.id === kind)?.label ?? kind}
+                value={formatPoints(total())}
+                goal={rank()?.next_at}
+                today={gainToday(props.character, kind, localDate(new Date()))}
+                note={note()}
+              />
+            );
+          }}
+        </For>
       </div>
     </section>
   );
@@ -465,6 +508,7 @@ export default function Progress() {
               goals={progress()?.challenge ?? null}
               factionDaily={progress()?.faction_daily ?? []}
             />
+            <StandingCards character={c()} />
             <section aria-labelledby="progress-by-day" class="mt-6">
               <h3 id="progress-by-day" class="section-title">
                 By day

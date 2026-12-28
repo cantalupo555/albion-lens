@@ -275,6 +275,8 @@ export interface CharacterDTO {
   faction: string;
   /** The rank in the faction. null when the standing or the ranks are not known. */
   rank: RankDTO | null;
+  /** Ranks of the standings outside the factions. One is missing when it is not known. */
+  standing_ranks: Partial<Record<PointKind, RankDTO>>;
   /** Only the kinds that were seen, and only those of the current faction. */
   points: Partial<Record<PointKind, PointsDTO>>;
 }
@@ -286,7 +288,12 @@ export interface RankDTO {
   next_at: number;
 }
 
-export type PointKind = "might" | "favor" | "challenge" | "faction_points" | "faction_standing";
+export type PointKind =
+  "might" | "favor" | "challenge" | "faction_points" | "faction_standing" | StandingKind;
+
+/** The standings outside the factions. */
+export type StandingKind =
+  "standing_brecilien" | "standing_smugglers" | "standing_antiquarian" | "standing_dragons";
 
 /** One kind of points. Unlike fame, points have fractions. */
 export interface PointsDTO {

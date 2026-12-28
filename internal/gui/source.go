@@ -54,7 +54,9 @@ type SessionHandle interface {
 	Challenge(now time.Time) (gamedata.Challenge, bool)
 	// FactionRank returns the rank that a standing gives in a faction, or false
 	// when the ranks are not known.
-	FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool)
+	FactionRank(faction handlers.Faction, standing int64) (handlers.Rank, bool)
+	// StandingRank is like FactionRank, for one of handlers.Standings.
+	StandingRank(kind handlers.PointKind, standing int64) (handlers.Rank, bool)
 	// FactionDaily returns the faction points of one day that give a reward each,
 	// or nothing when they are not known.
 	FactionDaily() []int64
@@ -101,12 +103,19 @@ func (h managerHandle) Challenge(now time.Time) (gamedata.Challenge, bool) {
 	}
 	return handler.Challenge(now)
 }
-func (h managerHandle) FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool) {
+func (h managerHandle) FactionRank(faction handlers.Faction, standing int64) (handlers.Rank, bool) {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {
-		return handlers.FactionRank{}, false
+		return handlers.Rank{}, false
 	}
 	return handler.FactionRank(faction, standing)
+}
+func (h managerHandle) StandingRank(kind handlers.PointKind, standing int64) (handlers.Rank, bool) {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return handlers.Rank{}, false
+	}
+	return handler.StandingRank(kind, standing)
 }
 func (h managerHandle) FactionDaily() []int64 {
 	handler := h.mgr.Service().Handler()

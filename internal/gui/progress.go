@@ -32,13 +32,16 @@ type CharacterDTO struct {
 	Faction string `json:"faction"`
 	// Rank is null when the standing or the ranks of the game are not known.
 	Rank *RankDTO `json:"rank"`
+	// StandingRanks has the ranks of the standings outside the factions. One is
+	// missing when the standing or the ranks of the game are not known.
+	StandingRanks map[handlers.PointKind]RankDTO `json:"standing_ranks"`
 	// Points has the kinds that were seen, such as Might. Of the factions, it
 	// has only the current one.
 	Points map[handlers.PointKind]PointsDTO `json:"points"`
 }
 
-// RankDTO is a rank in a faction. NextAt is 0 for the highest one. Next is also
-// empty when the game has no title for the next one.
+// RankDTO is the rank that a standing gives. NextAt is 0 for the highest one.
+// Next is also empty when the game has no title for the next one.
 type RankDTO struct {
 	Title  string `json:"title"`
 	Next   string `json:"next"`
@@ -152,12 +155,19 @@ func (s *Service) GetProgress() (ProgressDTO, error) {
 	characters, err := sess.Characters()
 	progress := toProgressDTO(characters, err)
 	for i, c := range characters {
+		for _, kind := range handlers.Standings {
+			if total := c.Points[kind].Total; total != nil {
+				if rank, ok := sess.StandingRank(kind, *total); ok {
+					progress.Characters[i].StandingRanks[kind] = toRankDTO(rank)
+				}
+			}
+		}
 		standing := c.Points[c.Faction.Standing()].Total
 		if standing == nil {
 			continue
 		}
 		if rank, ok := sess.FactionRank(c.Faction, *standing); ok {
-			progress.Characters[i].Rank = &RankDTO{Title: rank.Title, Next: rank.Next, NextAt: rank.NextAt}
+			progress.Characters[i].Rank = new(toRankDTO(rank))
 		}
 	}
 	if goals, ok := sess.Challenge(time.Now()); ok {
@@ -165,6 +175,10 @@ func (s *Service) GetProgress() (ProgressDTO, error) {
 	}
 	progress.FactionDaily = append(progress.FactionDaily, sess.FactionDaily()...)
 	return progress, nil
+}
+
+func toRankDTO(rank handlers.Rank) RankDTO {
+	return RankDTO{Title: rank.Title, Next: rank.Next, NextAt: rank.NextAt}
 }
 
 func toProgressDTO(characters []session.Character, err error) ProgressDTO {
@@ -184,6 +198,8 @@ func toProgressDTO(characters []session.Character, err error) ProgressDTO {
 			Profiles:   make([]FameProfileDTO, 0, len(c.Profiles)),
 			Faction:    factionCities[c.Faction],
 			Points:     toPointsDTO(c.Points, c.Faction),
+
+			StandingRanks: make(map[handlers.PointKind]RankDTO), // filled by GetProgress
 		}
 		if types := c.CurrentTypes(); types != nil {
 			dto.Types = toTypesDTO(types)
@@ -248,6 +264,9 @@ func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory, faction h
 		handlers.PointsMight:     handlers.PointsMight,
 		handlers.PointsFavor:     handlers.PointsFavor,
 		handlers.PointsChallenge: handlers.PointsChallenge,
+	}
+	for _, kind := range handlers.Standings {
+		names[kind] = kind
 	}
 	if faction != "" {
 		names[faction.Points()], names[faction.Standing()] = pointsFaction, pointsStanding

@@ -23,8 +23,12 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 	sess.charactersErr = errors.New("Asia: cannot read")
 	sess.challenge = &gamedata.Challenge{Month: 12, Daily: 1200, Total: 600000}
 	sess.factionDaily = []int64{1250, 2500, 5000}
-	sess.ranks = map[rankKey]handlers.FactionRank{
+	sess.ranks = map[rankKey]handlers.Rank{
 		{handlers.FactionFortSterling, 14007247388}: {Title: "Paladin", Next: "Paragon", NextAt: 2000000},
+	}
+	sess.standingRanks = map[handlers.PointKind]handlers.Rank{
+		handlers.StandingBrecilien: {Title: "Honored", Next: "Esteemed"},
+		handlers.StandingDragons:   {Title: "Novice"}, // never seen
 	}
 	sess.characters = []session.Character{
 		{
@@ -45,6 +49,10 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 						"2026-12-27": {Total: new(int64(14007247388)), Gained: 47289},
 					}},
 					handlers.FactionLymhurst.Points(): {Since: at, Total: new(int64(175010000))}, // not shown
+					handlers.StandingBrecilien: {Since: at, Total: new(int64(13236133323)), Days: map[string]handlers.PointsDay{
+						"2026-12-27": {Total: new(int64(13236133323)), Gained: 110000},
+					}},
+					handlers.StandingSmugglers: {Since: at, Total: new(int64(242428675))}, // no rank known
 					handlers.PointsMight: {Since: at, Days: map[string]handlers.PointsDay{
 						"2026-12-27": {Gained: 234921}, "2026-12-25": {Gained: 17596},
 					}},

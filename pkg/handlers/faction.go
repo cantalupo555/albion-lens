@@ -53,9 +53,9 @@ var factionLands = map[Faction]string{
 	FactionCaerleon:     "Caerleon",
 }
 
-// FactionRank is the rank of a character in its faction. NextAt is 0 for the
-// highest one. Next is also empty when the game has no title for the next one.
-type FactionRank struct {
+// Rank is the rank that a standing gives. NextAt is 0 for the highest one. Next
+// is also empty when the game has no title for the next one.
+type Rank struct {
 	Title  string
 	Next   string
 	NextAt int64 // standing, in whole points
@@ -65,14 +65,18 @@ type FactionRank struct {
 // ten-thousandths as in the history. It reports false when the installed game
 // did not tell the ranks, or has no title for this one: a lower title would be
 // wrong.
-func (h *AlbionHandler) FactionRank(faction Faction, standing int64) (FactionRank, bool) {
-	ranks := h.ranks.Load()
-	if ranks == nil {
-		return FactionRank{}, false
+func (h *AlbionHandler) FactionRank(faction Faction, standing int64) (Rank, bool) {
+	if ranks := h.ranks.Load(); ranks != nil {
+		return rankAt(*ranks, factionLands[faction], standing)
 	}
+	return Rank{}, false
+}
+
+// rankAt finds the rank of a standing by the title that the ranks have for name.
+func rankAt(ranks []gamedata.Rank, name string, standing int64) (Rank, bool) {
 	var current, next *gamedata.Rank
-	for i := range *ranks {
-		rank := &(*ranks)[i]
+	for i := range ranks {
+		rank := &ranks[i]
 		if rank.Standing <= standing/10000 {
 			if current == nil || rank.Standing > current.Standing {
 				current = rank
@@ -81,13 +85,12 @@ func (h *AlbionHandler) FactionRank(faction Faction, standing int64) (FactionRan
 			next = rank
 		}
 	}
-	land := factionLands[faction]
-	if current == nil || current.Titles[land] == "" {
-		return FactionRank{}, false
+	if current == nil || current.Titles[name] == "" {
+		return Rank{}, false
 	}
-	rank := FactionRank{Title: current.Titles[land]}
+	rank := Rank{Title: current.Titles[name]}
 	if next != nil {
-		rank.Next, rank.NextAt = next.Titles[land], next.Standing
+		rank.Next, rank.NextAt = next.Titles[name], next.Standing
 	}
 	return rank, true
 }
