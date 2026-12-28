@@ -48,6 +48,12 @@ func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64) {
 	}
 }
 
+// ReportLateSilver reports silver that waited too long for its source. Without
+// it, the last silver before the game goes quiet would never be reported.
+func (h *AlbionHandler) ReportLateSilver() {
+	h.handleSilverSource(events.EventUnused, nil)
+}
+
 // handleSilverSource gives the waiting silver its source: [0] is who took it
 // and [2] the object it came from. A bag is used by the player, so both are the
 // same. Silver whose source does not come is reported without one.

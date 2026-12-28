@@ -61,24 +61,42 @@ func TestSilverSource(t *testing.T) {
 	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(340030), 2: int32(340030), 3: int32(340000000)})
 	checkSilver(t, got, "Other 34000 from a silver bag")
 
+	// The game sends a small ID in a single byte.
+	grabSilver(h, 109, "Hero", 920000)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: byte(109), 2: byte(128)})
+	checkSilver(t, got, "Hero 92 from the ground")
+
 	// Only once, and without the silver there is nothing to report.
 	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(340030), 2: int32(340030)})
 	checkSilver(t, got)
-	if total := h.GetTotalSilver(); total != 138 {
-		t.Errorf("silver = %d, want 138", total)
+	if total := h.GetTotalSilver(); total != 230 {
+		t.Errorf("silver = %d, want 230", total)
 	}
+
+	// A source told with the silver is right, and there is nothing to wait for.
+	sendEvent(h, events.EventOtherGrabbedLoot, photon.MapParams{0: int32(109), 1: "Mob", 2: "Hero", 3: true, 5: int32(920000)})
+	checkSilver(t, got, "Hero 92 from Mob")
 }
 
 func TestSilverWithoutSource(t *testing.T) {
 	h, now, got := silverHandler()
 	// The source did not come, and any later event shows that.
 	grabSilver(h, 109, "Hero", 1383375)
-	*now = now.Add(silverWait - 1)
+	*now = now.Add(99 * time.Millisecond)
 	sendEvent(h, events.EventLeave, photon.MapParams{0: int32(5)})
+	h.ReportLateSilver()
 	checkSilver(t, got)
-	*now = now.Add(1)
+	*now = now.Add(time.Millisecond)
 	sendEvent(h, events.EventLeave, photon.MapParams{0: int32(5)})
 	checkSilver(t, got, "Hero 138")
+
+	// The game went quiet.
+	grabSilver(h, 109, "Hero", 1383375)
+	*now = now.Add(100 * time.Millisecond)
+	h.ReportLateSilver()
+	checkSilver(t, got, "Hero 138")
+	h.ReportLateSilver()
+	checkSilver(t, got)
 
 	// The next silver came first.
 	grabSilver(h, 109, "Hero", 1383375)
@@ -119,13 +137,19 @@ func TestTotalsSince(t *testing.T) {
 	}
 	since("2026-12-27")
 
-	for name, c := range map[string]struct{ file, before, after string }{
+	files := map[string]struct{ file, before, after string }{
 		"empty": {`{}`, "", "2027-12-27"},
 		"all days": {`{"fame": 3, "silver": 2, "respec": 5, "respec_silver": 7, "kills": 4, "deaths": 6, "loot": 8, "daily": {
 			"2026-12-26": {"fame": 1, "silver": 2, "kills": 4, "deaths": 6}, "2026-12-25": {"fame": 2, "respec": 5, "respec_silver": 7, "loot": 8}}}`, "2026-12-25", "2026-12-25"},
 		"lost days": {`{"fame": 9, "daily": {"2026-12-26": {"fame": 1}}}`, "", ""},
 		"no days":   {`{"loot": 9}`, "", ""},
-	} {
+	}
+	for _, field := range []string{"fame", "silver", "respec", "respec_silver", "kills", "deaths", "loot"} {
+		files["lost "+field] = struct{ file, before, after string }{
+			fmt.Sprintf(`{%q: 9, "daily": {"2026-12-26": {%q: 1}}}`, field, field), "", "",
+		}
+	}
+	for name, c := range files {
 		if err := os.WriteFile(path, []byte(c.file), 0o644); err != nil {
 			t.Fatal(err)
 		}
