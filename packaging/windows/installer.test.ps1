@@ -141,6 +141,25 @@ try {
 Assert-Installed 'old GUI in use' $NewerTui $NewerGui
 'ok (old GUI in use)'
 
+# When it never lets go, Setup insists for 10 seconds and finishes without removing it.
+Copy-Item $Gui "$app\$oldGui"
+$open = [IO.File]::Open("$app\$oldGui", 'Open', 'Read', 'Read')
+try {
+  $time = [Diagnostics.Stopwatch]::StartNew()
+  Invoke-Silently $NewerSetup @('/NOCLOSEAPPLICATIONS')
+  Assert ($time.Elapsed.TotalSeconds -ge 10) "old GUI never free: Setup took only $($time.Elapsed.TotalSeconds) seconds"
+} finally {
+  $open.Close()
+}
+$tries = @(Select-String -Path $log -Pattern 'Old GUI: in use' -SimpleMatch).Count
+Assert ($tries -eq 20) "old GUI never free: Setup tried $tries times"
+Assert (@(Select-String -Path $log -Pattern 'Old GUI: could not be deleted' -SimpleMatch).Count -eq 1) 'old GUI never free: the log does not say so'
+Assert (Test-Path "$app\$oldGui") 'old GUI never free: it is gone, so this proved nothing'
+# The next installation removes it.
+Invoke-Silently $NewerSetup @()
+Assert-Installed 'after the old GUI was free' $NewerTui $NewerGui
+'ok (old GUI never free)'
+
 # Installing again without the options must undo them.
 Invoke-Silently $NewerSetup @('/TASKS=""')
 Assert-Installed 'no options' $NewerTui $NewerGui -WithoutOptions
