@@ -26,6 +26,7 @@ var (
 	challengesFile   = "personalseasons.bin"
 	factionsFile     = "factionwarfare.bin"
 	standingsFile    = "standings.bin"
+	chestsFile       = "lootchests.bin"
 	dataFiles        = []string{itemsFile, mobsFile, localizationFile, worldFile}
 )
 
@@ -271,21 +272,48 @@ func readTexts(folder string, texts map[string]string) error {
 	})
 }
 
-func readMobs(folder string) ([]Mob, error) {
+// readMobs also returns the localization key of each mob that leaves loot, by what
+// the game sends for it. That is the key itself, which many mobs share.
+func readMobs(folder string) ([]Mob, map[string]string, error) {
 	var mobs []Mob
+	sources := make(map[string]string)
 	err := parseFile(folder, mobsFile, func(decoder *xml.Decoder) error {
 		return eachElement(decoder, func(depth int, element xml.StartElement) {
 			if depth != 2 || element.Name.Local != "Mob" {
 				return
 			}
 			tier, _ := strconv.Atoi(attribute(element, "tier"))
-			mobs = append(mobs, Mob{UniqueName: attribute(element, "uniquename"), Tier: tier})
+			mob := Mob{UniqueName: attribute(element, "uniquename"), Tier: tier}
+			mobs = append(mobs, mob)
+			key := strings.ToUpper(attribute(element, "namelocatag"))
+			if key == "" {
+				key = "@MOB_" + strings.ToUpper(mob.UniqueName)
+			}
+			sources[key] = key
 		})
 	})
 	if err == nil && len(mobs) == 0 {
 		err = fmt.Errorf("%s: no mobs", mobsFile)
 	}
-	return mobs, err
+	return mobs, sources, err
+}
+
+// readChests returns the localization key of each chest by its unique name. It
+// leaves out what it cannot read, like readChallenges.
+func readChests(folder string) map[string]string {
+	chests := make(map[string]string)
+	err := parseFile(folder, chestsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			name := attribute(element, "uniquename")
+			if depth == 2 && element.Name.Local == "LootChest" && name != "" {
+				chests[name] = strings.ToUpper(attribute(element, "namelocatag"))
+			}
+		})
+	})
+	if err != nil {
+		return nil
+	}
+	return chests
 }
 
 // zoneFile matches the zones whose file name tells the area and tier, such as

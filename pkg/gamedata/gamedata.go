@@ -5,6 +5,7 @@ package gamedata
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -68,13 +69,16 @@ type Data struct {
 	// Standings has the ranks of the standings outside the factions, by the name
 	// the game gives them, such as mistcity. It is empty when it does not tell.
 	Standings map[string][]Rank `json:"standings"`
+	// Sources has the English name of what leaves loot, by what the game sends for
+	// it: @MOB_KEEPER_GIANT for a mob, and the unique name for a chest.
+	Sources map[string]string `json:"sources"`
 }
 
 // ErrNotFound means that no folder has the game's data files.
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 6
+const cacheVersion = 7
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -235,7 +239,7 @@ func stampFiles(folder string) ([]fileStamp, error) {
 		}
 		stamps = append(stamps, fileStamp{Size: info.Size(), Modified: info.ModTime()})
 	}
-	for _, name := range []string{challengesFile, factionsFile, standingsFile} {
+	for _, name := range []string{challengesFile, factionsFile, standingsFile, chestsFile} {
 		var stamp fileStamp // the app works without this file
 		if info, err := os.Stat(filepath.Join(folder, name)); err == nil {
 			stamp = fileStamp{Size: info.Size(), Modified: info.ModTime()}
@@ -253,6 +257,12 @@ func extract(folder string) (*Data, error) {
 		if err != nil {
 			return err
 		}
+		mobs, sources, err := readMobs(folder)
+		if err != nil {
+			return err
+		}
+		data.Mobs = mobs
+		maps.Copy(sources, readChests(folder))
 		ranks := readRanks(folder)
 		standings := readStandings(folder)
 		texts := make(map[string]string, len(names))
@@ -267,8 +277,17 @@ func extract(folder string) (*Data, error) {
 				rank.want(texts)
 			}
 		}
+		for _, key := range sources {
+			wantText(texts, key)
+		}
 		if err := readTexts(folder, texts); err != nil {
 			return err
+		}
+		data.Sources = make(map[string]string, len(sources))
+		for source, key := range sources {
+			if text := texts[key]; text != "" {
+				data.Sources[source] = text
+			}
 		}
 		for i, name := range names {
 			items[i].Name = name.in(texts)
@@ -285,7 +304,6 @@ func extract(folder string) (*Data, error) {
 		}
 		return nil
 	})
-	group.Go(func() (err error) { data.Mobs, err = readMobs(folder); return err })
 	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })
 	group.Go(func() error { data.Challenges = readChallenges(folder); return nil })
 	group.Go(func() error { data.FactionDaily = readFactionDaily(folder); return nil })

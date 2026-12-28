@@ -34,7 +34,7 @@ const (
 	Mobs = `<?xml version="1.0"?>
 <Mobs>
   <Mob uniquename="T5_MOB_KEEPER" tier="5"><Loot><Mob uniquename="NESTED" /></Loot></Mob>
-  <Mob uniquename="T4_MOB_RD_UNDEAD" tier="4" />
+  <Mob uniquename="T4_MOB_RD_UNDEAD" tier="4" namelocatag="@mob_undead" />
 </Mobs>`
 	Localization = `<?xml version="1.0"?>
 <tmx><body>
@@ -52,6 +52,9 @@ const (
   <tu tuid="@MISTCITY_1"><tuv xml:lang="EN-US"><seg>Neutral</seg></tuv></tu>
   <tu tuid="@MISTCITY_2"><tuv xml:lang="EN-US"><seg>Accepted</seg></tuv></tu>
   <tu tuid="@DRAGONS_1"><tuv xml:lang="EN-US"><seg>Novice</seg></tuv></tu>
+  <tu tuid="@MOB_T5_MOB_KEEPER"><tuv xml:lang="EN-US"><seg>Keeper</seg></tuv></tu>
+  <tu tuid="@MOB_UNDEAD"><tuv xml:lang="EN-US"><seg>Undead Archer</seg></tuv></tu>
+  <tu tuid="@LOOTCHEST_NAME_STANDARD"><tuv xml:lang="EN-US"><seg>Common Chest</seg></tuv></tu>
   <tu tuid="@LEVEL_3"><tuv xml:lang="EN-US"><seg>3</seg></tuv></tu>
   <tu tuid="@ITEMS_T4_ARTEFACT_BOW"><tuv xml:lang="EN-US"><seg>Carved Bone</seg></tuv></tu>
 </body></tmx>`
@@ -112,6 +115,15 @@ const (
   <standing type="dragons" max="10000000"><rank minstanding="0" title="@DRAGONS_1" /><rank minstanding="50000" title="@DRAGONS_UNKNOWN" /></standing>
   <standing><rank minstanding="7" title="@DRAGONS_1" /></standing>
 </standings>`
+	Chests = `<?xml version="1.0"?>
+<LootChests>
+  <RareStateMappings><RareState name="standard" rarity="0" /></RareStateMappings>
+  <LootChest uniquename="KEEPER_SOLO_CHEST_STANDARD" namelocatag="@lootchest_name_standard"><LootChest uniquename="NESTED" namelocatag="@LEVEL_3" /></LootChest>
+  <LootChest uniquename="KEEPER_SOLO_CHEST_NAMELESS" namelocatag="@LOOTCHEST_UNKNOWN" />
+  <LootChest uniquename="KEEPER_SOLO_CHEST_OLD" />
+  <LootChest namelocatag="@LOOTCHEST_NAME_STANDARD" />
+  <LootChestSpawnpointPersonal uniquename="SPAWN" namelocatag="@LEVEL_3" />
+</LootChests>`
 )
 
 // Write puts the game's files in folder, encrypted as the game does. Changes
@@ -119,7 +131,7 @@ const (
 func Write(t testing.TB, folder string, changes map[string]string) {
 	t.Helper()
 	for name, content := range map[string]string{
-		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges, "factionwarfare": Factions, "standings": Standings,
+		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges, "factionwarfare": Factions, "standings": Standings, "lootchests": Chests,
 	} {
 		if change, ok := changes[name]; ok {
 			content = change
