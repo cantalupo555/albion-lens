@@ -119,7 +119,12 @@ $reader = Start-Job -ArgumentList "$app\$oldGui", $log {
   $open = [IO.File]::Open($file, 'Open', 'Read', 'Read')
   'reading'
   for ($i = 0; $i -lt 240; $i++) {
-    if (Select-String -Path $log -Pattern 'Old GUI: in use' -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { 'asked'; break }
+    # Setup creates the log only after some time, and an error here would reach the test.
+    try {
+      $stream = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite, Delete')
+      try { $text = (New-Object IO.StreamReader $stream).ReadToEnd() } finally { $stream.Close() }
+    } catch { $text = '' }
+    if ($text.Contains('Old GUI: in use')) { 'asked'; break }
     Start-Sleep -Milliseconds 250
   }
   $open.Close()
