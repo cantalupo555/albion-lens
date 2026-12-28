@@ -139,7 +139,7 @@ func TestFactionWithoutValues(t *testing.T) {
 		joinWithFaction(h, unknown, []int64{1, 2, 3, 4, 5, 6}, nil)
 	}
 	sendStanding(h, byte(7), int32(10), int64(20))
-	for _, standings := range []any{nil, "text", []int64{}, []int64{1, 2, 3}} {
+	for _, standings := range []any{nil, "text", []int64{}, []int64{1, 2, 3}, []any{int32(1), int32(2), int32(3), nil}} {
 		joinWithFaction(h, byte(4), standings, nil)
 	}
 	checkPoints(t, h, nil)

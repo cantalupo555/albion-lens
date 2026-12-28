@@ -105,6 +105,7 @@ func (h *AlbionHandler) recordJoinFaction(name string, params photon.Params) {
 	if standings.Kind() != reflect.Slice || int64(standings.Len()) < n {
 		return
 	}
-	total := toInt64(standings.Index(int(n - 1)).Interface())
-	h.fameHistory.recordPoints(name, faction.Standing(), 0, &total, h.nowFunc())
+	if total := standings.Index(int(n - 1)).Interface(); total != nil {
+		h.fameHistory.recordPoints(name, faction.Standing(), 0, new(toInt64(total)), h.nowFunc())
+	}
 }
