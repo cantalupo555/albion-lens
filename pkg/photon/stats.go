@@ -30,7 +30,10 @@ type Stats struct {
 	// MessagesSignatureRejected counts reliable payloads dropped for a
 	// signature other than 0xF3 (encrypted handshake or corrupt data).
 	MessagesSignatureRejected uint64
-	EventsDropped             uint64 // Events dropped due to full channels
+	// CommandsRepeated counts reliable commands left out because the sender had
+	// already sent them.
+	CommandsRepeated uint64
+	EventsDropped    uint64 // Events dropped due to full channels
 
 	// Buffer Metrics
 	// BufferPeakDisplay is the peak buffer usage from the last snapshot interval.
@@ -109,6 +112,11 @@ func (s *Stats) IncrMessagesSignatureRejected() {
 	atomic.AddUint64(&s.MessagesSignatureRejected, 1)
 }
 
+// IncrCommandsRepeated increments the repeated-commands counter.
+func (s *Stats) IncrCommandsRepeated() {
+	atomic.AddUint64(&s.CommandsRepeated, 1)
+}
+
 // IncrPacketsWithCRC increments the CRC packets counter.
 func (s *Stats) IncrPacketsWithCRC() {
 	atomic.AddUint64(&s.PacketsWithCRC, 1)
@@ -176,6 +184,11 @@ func (s *Stats) GetPacketsProcessed() uint64 {
 // GetPacketsEncrypted returns the encrypted packets count.
 func (s *Stats) GetPacketsEncrypted() uint64 {
 	return atomic.LoadUint64(&s.PacketsEncrypted)
+}
+
+// GetCommandsRepeated returns the repeated-commands count.
+func (s *Stats) GetCommandsRepeated() uint64 {
+	return atomic.LoadUint64(&s.CommandsRepeated)
 }
 
 // GetMessagesSignatureRejected returns the rejected-signature count.
@@ -292,6 +305,7 @@ func (s *Stats) Reset() {
 	atomic.StoreUint64(&s.PacketsProcessed, 0)
 	atomic.StoreUint64(&s.PacketsEncrypted, 0)
 	atomic.StoreUint64(&s.MessagesSignatureRejected, 0)
+	atomic.StoreUint64(&s.CommandsRepeated, 0)
 	atomic.StoreUint64(&s.PacketsWithCRC, 0)
 	atomic.StoreUint64(&s.PacketsMalformed, 0)
 	atomic.StoreUint64(&s.FragmentsReceived, 0)
