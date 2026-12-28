@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/internal/storage"
@@ -38,57 +39,115 @@ func (m *Manager) Characters() ([]Character, error) {
 	return paths.characters(h)
 }
 
-// characters reads the active region from h and the others from disk. The
-// lock keeps a region switch from moving one between the two.
 func (p *persistPaths) characters(h *handlers.AlbionHandler) ([]Character, error) {
+	found, err := readServers(p, h, fameHistoryFile, h.FameHistory, handlers.ReadFameHistory)
+	all := make([]Character, 0, len(found))
+	for _, c := range found {
+		all = append(all, Character{Name: c.name, Server: c.server, Current: c.current, CharacterFame: c.data})
+	}
+	slices.SortFunc(all, func(a, b Character) int {
+		return cmp.Or(currentFirst(a.Current, b.Current), b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Name, b.Name))
+	})
+	return all, err
+}
+
+// CharacterGathering is what one character gathered, as frontends show it.
+type CharacterGathering struct {
+	Name   string
+	Server serverdetect.ServerLocation
+	// Current marks the character being played.
+	Current bool
+	Records []handlers.Gathering // in the order they began
+}
+
+// Gathering returns what every character of all servers gathered: the current
+// one first, then the last that gathered. Errors are as in Characters.
+func (m *Manager) Gathering() ([]CharacterGathering, error) {
+	m.mu.RLock()
+	svc, paths := m.svc, m.paths
+	m.mu.RUnlock()
+	if svc == nil || paths == nil {
+		return nil, nil
+	}
+	h := svc.Handler()
+	if h == nil {
+		return nil, nil
+	}
+	return paths.gathering(h)
+}
+
+func (p *persistPaths) gathering(h *handlers.AlbionHandler) ([]CharacterGathering, error) {
+	found, err := readServers(p, h, gatheringFile, h.GatheringHistory, handlers.ReadGathering)
+	all := make([]CharacterGathering, 0, len(found))
+	for _, c := range found {
+		if len(c.data) > 0 {
+			all = append(all, CharacterGathering{Name: c.name, Server: c.server, Current: c.current, Records: c.data})
+		}
+	}
+	last := func(c CharacterGathering) time.Time { return c.Records[len(c.Records)-1].Last }
+	slices.SortFunc(all, func(a, b CharacterGathering) int {
+		return cmp.Or(currentFirst(a.Current, b.Current), last(b).Compare(last(a)), cmp.Compare(a.Name, b.Name))
+	})
+	return all, err
+}
+
+func currentFirst(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return -1
+	}
+	return 1
+}
+
+// stored is the history of one character, of any kind.
+type stored[T any] struct {
+	name    string
+	server  serverdetect.ServerLocation
+	current bool
+	data    T
+}
+
+// readServers takes the active region from live and reads the file of the others
+// from disk. The lock keeps a region switch from moving one between the two.
+func readServers[T any](p *persistPaths, h *handlers.AlbionHandler, file string,
+	live func() map[string]T, read func(path string) (map[string]T, error),
+) ([]stored[T], error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	var all []Character
+	var all []stored[T]
 	var errs []error
 	player := h.GetLocalPlayer()
 	for _, server := range playSessionServers {
 		region := server.DirName()
 		active := region == p.region
-		var histories map[string]handlers.CharacterFame
+		var histories map[string]T
 		switch {
 		case active:
-			histories = h.FameHistory()
+			histories = live()
 		case p.enabled:
 			root, err := storage.DataDir()
 			if err == nil {
 				// The region directory is not created: see playHistory.path.
-				histories, err = handlers.ReadFameHistory(filepath.Join(root, region, fameHistoryFile))
+				histories, err = read(filepath.Join(root, region, file))
 			}
 			if err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", server, err))
 				continue
 			}
 		}
-		for name, fame := range histories {
-			all = append(all, Character{
-				Name:          name,
-				Server:        server,
-				Current:       active && name == player,
-				CharacterFame: fame,
-			})
+		for name, data := range histories {
+			all = append(all, stored[T]{name: name, server: server, current: active && name == player, data: data})
 		}
 	}
 	// The first confirmed server got a copy of what was stored before it was
 	// known, so the same character may be there twice.
-	all = slices.DeleteFunc(all, func(c Character) bool {
-		return !c.Server.IsKnown() && !c.Current && slices.ContainsFunc(all, func(o Character) bool {
-			return o.Server.IsKnown() && o.Name == c.Name
+	all = slices.DeleteFunc(all, func(c stored[T]) bool {
+		return !c.server.IsKnown() && !c.current && slices.ContainsFunc(all, func(o stored[T]) bool {
+			return o.server.IsKnown() && o.name == c.name
 		})
-	})
-	slices.SortFunc(all, func(a, b Character) int {
-		if a.Current != b.Current {
-			if a.Current {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Name, b.Name))
 	})
 	return all, errors.Join(errs...)
 }

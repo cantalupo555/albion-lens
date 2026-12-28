@@ -1,0 +1,486 @@
+{
+  "characters": [
+    {
+      "name": "Hero",
+      "server": "Europe",
+      "current": true,
+      "since": "2026-10-01T09:00:00Z",
+      "periods": {
+        "session": {
+          "harvests": 5,
+          "amount": 6,
+          "bonus": 0,
+          "premium": 0,
+          "value": 787,
+          "unvalued": 5,
+          "active_ms": 360000,
+          "resources": [
+            {
+              "id": "T6_WOOD",
+              "name": "name of T6_WOOD",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 0,
+              "active_ms": 60000
+            },
+            {
+              "id": "#5",
+              "name": "name of #5",
+              "harvests": 4,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 0,
+              "unvalued": 5,
+              "active_ms": 300000
+            }
+          ],
+          "maps": [
+            {
+              "id": "9999-X",
+              "name": "9999-X",
+              "harvests": 5,
+              "amount": 6,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 5,
+              "active_ms": 360000
+            }
+          ]
+        },
+        "today": {
+          "harvests": 10,
+          "amount": 17,
+          "bonus": 3,
+          "premium": 1,
+          "value": 3247,
+          "unvalued": 5,
+          "active_ms": 1260000,
+          "resources": [
+            {
+              "id": "T6_WOOD",
+              "name": "name of T6_WOOD",
+              "harvests": 3,
+              "amount": 3,
+              "bonus": 0,
+              "premium": 0,
+              "value": 2361,
+              "unvalued": 0,
+              "active_ms": 180000
+            },
+            {
+              "id": "T5_ROCK",
+              "name": "name of T5_ROCK",
+              "harvests": 3,
+              "amount": 9,
+              "bonus": 3,
+              "premium": 1,
+              "value": 885,
+              "unvalued": 0,
+              "active_ms": 360000
+            },
+            {
+              "id": "#5",
+              "name": "name of #5",
+              "harvests": 4,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 0,
+              "unvalued": 5,
+              "active_ms": 300000
+            }
+          ],
+          "maps": [
+            {
+              "id": "4000",
+              "name": "4000",
+              "harvests": 5,
+              "amount": 11,
+              "bonus": 3,
+              "premium": 1,
+              "value": 2460,
+              "unvalued": 0,
+              "active_ms": 360000
+            },
+            {
+              "id": "9999-X",
+              "name": "9999-X",
+              "harvests": 5,
+              "amount": 6,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 5,
+              "active_ms": 360000
+            }
+          ]
+        },
+        "week": {
+          "harvests": 11,
+          "amount": 18,
+          "bonus": 3,
+          "premium": 1,
+          "value": 4034,
+          "unvalued": 5,
+          "active_ms": 1260000,
+          "resources": [
+            {
+              "id": "T6_WOOD",
+              "name": "name of T6_WOOD",
+              "harvests": 4,
+              "amount": 4,
+              "bonus": 0,
+              "premium": 0,
+              "value": 3148,
+              "unvalued": 0,
+              "active_ms": 180000
+            },
+            {
+              "id": "T5_ROCK",
+              "name": "name of T5_ROCK",
+              "harvests": 3,
+              "amount": 9,
+              "bonus": 3,
+              "premium": 1,
+              "value": 885,
+              "unvalued": 0,
+              "active_ms": 360000
+            },
+            {
+              "id": "#5",
+              "name": "name of #5",
+              "harvests": 4,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 0,
+              "unvalued": 5,
+              "active_ms": 300000
+            }
+          ],
+          "maps": [
+            {
+              "id": "4000",
+              "name": "4000",
+              "harvests": 5,
+              "amount": 11,
+              "bonus": 3,
+              "premium": 1,
+              "value": 2460,
+              "unvalued": 0,
+              "active_ms": 360000
+            },
+            {
+              "id": "9999-X",
+              "name": "9999-X",
+              "harvests": 5,
+              "amount": 6,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 5,
+              "active_ms": 360000
+            },
+            {
+              "id": "",
+              "name": "",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ]
+        },
+        "month": {
+          "harvests": 13,
+          "amount": 20,
+          "bonus": 3,
+          "premium": 1,
+          "value": 4920,
+          "unvalued": 5,
+          "active_ms": 1380000,
+          "resources": [
+            {
+              "id": "T6_WOOD",
+              "name": "name of T6_WOOD",
+              "harvests": 5,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 3936,
+              "unvalued": 0,
+              "active_ms": 240000
+            },
+            {
+              "id": "T5_ROCK",
+              "name": "name of T5_ROCK",
+              "harvests": 4,
+              "amount": 10,
+              "bonus": 3,
+              "premium": 1,
+              "value": 984,
+              "unvalued": 0,
+              "active_ms": 420000
+            },
+            {
+              "id": "#5",
+              "name": "name of #5",
+              "harvests": 4,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 0,
+              "unvalued": 5,
+              "active_ms": 300000
+            }
+          ],
+          "maps": [
+            {
+              "id": "4000",
+              "name": "4000",
+              "harvests": 7,
+              "amount": 13,
+              "bonus": 3,
+              "premium": 1,
+              "value": 3345,
+              "unvalued": 0,
+              "active_ms": 420000
+            },
+            {
+              "id": "9999-X",
+              "name": "9999-X",
+              "harvests": 5,
+              "amount": 6,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 5,
+              "active_ms": 360000
+            },
+            {
+              "id": "",
+              "name": "",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ]
+        },
+        "all": {
+          "harvests": 15,
+          "amount": 28,
+          "bonus": 3,
+          "premium": 1,
+          "value": 5018,
+          "unvalued": 12,
+          "active_ms": 1440000,
+          "resources": [
+            {
+              "id": "T6_WOOD",
+              "name": "name of T6_WOOD",
+              "harvests": 5,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 3936,
+              "unvalued": 0,
+              "active_ms": 240000
+            },
+            {
+              "id": "T5_ROCK",
+              "name": "name of T5_ROCK",
+              "harvests": 5,
+              "amount": 11,
+              "bonus": 3,
+              "premium": 1,
+              "value": 1082,
+              "unvalued": 0,
+              "active_ms": 480000
+            },
+            {
+              "id": "T4_ORE",
+              "name": "name of T4_ORE",
+              "harvests": 1,
+              "amount": 7,
+              "bonus": 0,
+              "premium": 0,
+              "value": 0,
+              "unvalued": 7,
+              "active_ms": 0
+            },
+            {
+              "id": "#5",
+              "name": "name of #5",
+              "harvests": 4,
+              "amount": 5,
+              "bonus": 0,
+              "premium": 0,
+              "value": 0,
+              "unvalued": 5,
+              "active_ms": 300000
+            }
+          ],
+          "maps": [
+            {
+              "id": "4000",
+              "name": "4000",
+              "harvests": 9,
+              "amount": 21,
+              "bonus": 3,
+              "premium": 1,
+              "value": 3444,
+              "unvalued": 7,
+              "active_ms": 480000
+            },
+            {
+              "id": "9999-X",
+              "name": "9999-X",
+              "harvests": 5,
+              "amount": 6,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 5,
+              "active_ms": 360000
+            },
+            {
+              "id": "",
+              "name": "",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 787,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Alt",
+      "server": "Asia",
+      "current": false,
+      "since": "2026-12-01T09:00:00Z",
+      "periods": {
+        "session": {
+          "harvests": 0,
+          "amount": 0,
+          "bonus": 0,
+          "premium": 0,
+          "value": 0,
+          "unvalued": 0,
+          "active_ms": 0,
+          "resources": [],
+          "maps": []
+        },
+        "today": {
+          "harvests": 0,
+          "amount": 0,
+          "bonus": 0,
+          "premium": 0,
+          "value": 0,
+          "unvalued": 0,
+          "active_ms": 0,
+          "resources": [],
+          "maps": []
+        },
+        "week": {
+          "harvests": 0,
+          "amount": 0,
+          "bonus": 0,
+          "premium": 0,
+          "value": 0,
+          "unvalued": 0,
+          "active_ms": 0,
+          "resources": [],
+          "maps": []
+        },
+        "month": {
+          "harvests": 1,
+          "amount": 1,
+          "bonus": 0,
+          "premium": 0,
+          "value": 50,
+          "unvalued": 0,
+          "active_ms": 0,
+          "resources": [
+            {
+              "id": "T4_ORE",
+              "name": "name of T4_ORE",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 50,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ],
+          "maps": [
+            {
+              "id": "4000",
+              "name": "4000",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 50,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ]
+        },
+        "all": {
+          "harvests": 1,
+          "amount": 1,
+          "bonus": 0,
+          "premium": 0,
+          "value": 50,
+          "unvalued": 0,
+          "active_ms": 0,
+          "resources": [
+            {
+              "id": "T4_ORE",
+              "name": "name of T4_ORE",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 50,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ],
+          "maps": [
+            {
+              "id": "4000",
+              "name": "4000",
+              "harvests": 1,
+              "amount": 1,
+              "bonus": 0,
+              "premium": 0,
+              "value": 50,
+              "unvalued": 0,
+              "active_ms": 0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "error": "Americas: cannot read"
+}

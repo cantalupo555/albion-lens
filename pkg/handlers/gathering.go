@@ -11,9 +11,9 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
-// gatheringGap is how long a character may stop gathering a resource on a map
+// GatheringGap is how long a character may stop gathering a resource on a map
 // before the next harvest starts another record.
-const gatheringGap = 10 * time.Minute
+const GatheringGap = 10 * time.Minute
 
 // Gathering is the harvests of one resource on one map, without a long pause.
 type Gathering struct {
@@ -29,6 +29,9 @@ type Gathering struct {
 	Bonus int64 `json:"bonus,omitempty"`
 	// Premium is the part of Amount that Premium added.
 	Premium int64 `json:"premium,omitempty"`
+	// Value is the game's estimate for Amount at the time, in ten-thousandths of
+	// silver, 0 when it is not known.
+	Value int64 `json:"value,omitempty"`
 }
 
 // gatheringHistory has what each character of one server gathered, in the order
@@ -36,6 +39,9 @@ type Gathering struct {
 type gatheringHistory struct {
 	mu         sync.Mutex
 	characters map[string][]Gathering
+	// newFrom keeps older records as they are, so that each play session has its
+	// own.
+	newFrom time.Time
 }
 
 // gatheringFile is the on-disk form.
@@ -57,7 +63,7 @@ func (f *gatheringHistory) add(name string, g Gathering) {
 		if r.Item != g.Item || r.Map != g.Map {
 			continue
 		}
-		if pause := now.Sub(r.Last); pause < 0 || pause >= gatheringGap {
+		if pause := now.Sub(r.Last); pause < 0 || pause >= GatheringGap || r.First.Before(f.newFrom) {
 			break
 		}
 		r.Last = now
@@ -65,6 +71,7 @@ func (f *gatheringHistory) add(name string, g Gathering) {
 		r.Amount += g.Amount
 		r.Bonus += g.Bonus
 		r.Premium += g.Premium
+		r.Value += g.Value
 		return
 	}
 	if f.characters == nil {
@@ -88,10 +95,44 @@ func (f *gatheringHistory) snapshot() map[string][]Gathering {
 	return characters
 }
 
-func (f *gatheringHistory) replace(characters map[string][]Gathering) {
+func (f *gatheringHistory) replace(characters map[string][]Gathering, now time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.characters = characters
+	f.characters, f.newFrom = characters, now
+}
+
+// SplitGathering makes the next harvests start new records, for a new play
+// session.
+func (h *AlbionHandler) SplitGathering() {
+	h.gathering.mu.Lock()
+	defer h.gathering.mu.Unlock()
+	h.gathering.newFrom = h.nowFunc()
+}
+
+// handleItemValue keeps the estimated market value that comes with each stack of
+// items: [1] is the item and [4] the value of one. The stack that a harvest goes
+// to is sent just before the harvest ends.
+func (h *AlbionHandler) handleItemValue(params photon.Params) {
+	item, value := number(params, 1), number(params, 4)
+	if value <= 0 {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if h.itemValues == nil {
+		h.itemValues = make(map[int64]int64)
+	}
+	h.itemValues[item] = value
+}
+
+// ItemName returns the name that players know for the unique name of an item.
+func (h *AlbionHandler) ItemName(unique string) string {
+	if db := h.itemDB.Load(); db != nil {
+		if info, ok := db.GetByUniqueName(unique); ok {
+			return db.GetItemName(info.Index)
+		}
+	}
+	return unique
 }
 
 // setLocalObject keeps the number of the local player on the current map. The
@@ -135,16 +176,16 @@ func (h *AlbionHandler) handleHarvest(params photon.Params) {
 		copy(h.harvestEnds[1:], h.harvestEnds[:])
 		h.harvestEnds[0] = end
 	}
-	id := int(number(params, 4))
+	id := number(params, 4)
 	item := fmt.Sprintf("#%d", id)
 	if db := h.itemDB.Load(); db != nil {
-		if info, ok := db.GetByID(id); ok {
+		if info, ok := db.GetByID(int(id)); ok {
 			item = info.UniqueName
 		}
 	}
 	h.gathering.add(name, Gathering{
 		Item: item, Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
-		Amount: amount, Bonus: bonus, Premium: premium,
+		Amount: amount, Bonus: bonus, Premium: premium, Value: amount * h.itemValues[id],
 	})
 }
 
@@ -159,13 +200,20 @@ func (h *AlbionHandler) SaveGathering(path string) error {
 	return storage.Save(path, gatheringFile{Characters: h.gathering.snapshot()})
 }
 
+// ReadGathering returns what is stored in path, and nothing when there is no such
+// file. Unlike LoadGathering it changes nothing.
+func ReadGathering(path string) (map[string][]Gathering, error) {
+	f, err := storage.Load[gatheringFile](path)
+	return f.Characters, err
+}
+
 // LoadGathering restores what was gathered from path. A missing file is an empty
 // history. A file that cannot be read is kept aside, as in LoadFameHistory.
 func (h *AlbionHandler) LoadGathering(path string) error {
-	f, err := storage.Load[gatheringFile](path)
+	characters, err := ReadGathering(path)
 	if err != nil {
 		return h.keepAside(path, err)
 	}
-	h.gathering.replace(f.Characters)
+	h.gathering.replace(characters, h.nowFunc())
 	return nil
 }

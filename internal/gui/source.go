@@ -49,6 +49,13 @@ type SessionHandle interface {
 	ChooseGameFolder(folder string) error
 	// Characters returns the fame history of every character.
 	Characters() ([]session.Character, error)
+	// Gathering returns what every character gathered.
+	Gathering() ([]session.CharacterGathering, error)
+	// ItemName returns the name that players know for the unique name of an item.
+	ItemName(unique string) string
+	// LastPlaySession returns when the last play session started, or false
+	// without one.
+	LastPlaySession() (time.Time, bool)
 	// Challenge returns the goals of the challenge that is on at now, or false
 	// when they are not known.
 	Challenge(now time.Time) (gamedata.Challenge, bool)
@@ -95,7 +102,22 @@ func (h managerHandle) StartPlaySession() error { return h.mgr.StartPlaySession(
 func (h managerHandle) ChooseGameFolder(folder string) error {
 	return h.mgr.Service().ChooseGameFolder(folder)
 }
-func (h managerHandle) Characters() ([]session.Character, error) { return h.mgr.Characters() }
+func (h managerHandle) Characters() ([]session.Character, error)         { return h.mgr.Characters() }
+func (h managerHandle) Gathering() ([]session.CharacterGathering, error) { return h.mgr.Gathering() }
+func (h managerHandle) ItemName(unique string) string {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return unique
+	}
+	return handler.ItemName(unique)
+}
+func (h managerHandle) LastPlaySession() (time.Time, bool) {
+	last := h.mgr.PlaySessions(1)
+	if len(last) == 0 {
+		return time.Time{}, false
+	}
+	return last[0].StartedAt, true
+}
 func (h managerHandle) Challenge(now time.Time) (gamedata.Challenge, bool) {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {

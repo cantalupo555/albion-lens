@@ -432,6 +432,9 @@ type AlbionHandler struct {
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
+	// itemValues has the last estimated value of each item, by its number, in
+	// ten-thousandths of silver. fameMu guards it.
+	itemValues map[int64]int64
 	// harvestEnds tells the last harvests, the newest first, to count each one
 	// once. fameMu guards it.
 	harvestEnds [8]int64
@@ -974,6 +977,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		h.handleUpdateFame(parameters)
 		handled = true
 
+	case events.EventNewSimpleItem:
+		h.handleItemValue(parameters)
+
 	case events.EventHarvestFinished:
 		h.handleHarvest(parameters)
 		handled = true
@@ -1292,7 +1298,8 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.fameHistory.replace(nil)
-	h.gathering.replace(nil)
+	h.gathering.replace(nil, h.nowFunc())
+	clear(h.itemValues) // each server has its own market
 	h.localObject = 0
 
 	h.stats.apply(TotalStats{

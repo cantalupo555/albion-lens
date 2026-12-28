@@ -371,6 +371,9 @@ func (m *Manager) StartPlaySession() error {
 		return errors.New("session: capture is not running")
 	}
 	m.history.StartNew()
+	if h := m.Service().Handler(); h != nil {
+		h.SplitGathering()
+	}
 	// The session did start; a failed write is retried by the next save.
 	if err := m.history.Save(); err != nil {
 		m.warnf("Warning: could not save the session history: %v", err)

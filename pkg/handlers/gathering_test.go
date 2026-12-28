@@ -63,11 +63,11 @@ func TestGatheringIsJoined(t *testing.T) {
 	harvest(h, int32(gatherer), int16(952), byte(1), nil, nil)
 	at(4 * time.Second)
 	harvest(h, int32(gatherer), int16(979), byte(3), byte(2), byte(1))
-	last := at(4*time.Second + gatheringGap - 1)
+	last := at(4*time.Second + GatheringGap - 1)
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // just before the pause is too long
-	pause := at(4*time.Second + 2*gatheringGap - 1)
+	pause := at(4*time.Second + 2*GatheringGap - 1)
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
-	end := at(5*time.Second + 2*gatheringGap)
+	end := at(5*time.Second + 2*GatheringGap)
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // goes on with the newest one
 	enterMap(h, int32(77), "9999")
 	harvest(h, byte(77), int16(979), byte(1), nil, nil)
@@ -161,13 +161,14 @@ func TestGatheringIsSaved(t *testing.T) {
 	h.ResetPersistedState()
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // may be anyone on the other server
 	checkGathering(t, h)
+	now = now.Add(time.Second)
 	enterMap(h, gatherer, "3205")
 	if err := h.LoadGathering(path); err != nil {
 		t.Fatal(err)
 	}
 	checkGathering(t, h, want...)
-	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // goes on with the record
-	want[0].Harvests, want[0].Amount = 2, 4
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // another run, so another record
+	want = append(want, Gathering{Item: "T5_ROCK", Map: "3205", First: now, Last: now, Harvests: 1, Amount: 1})
 	checkGathering(t, h, want...)
 
 	got := h.GatheringHistory()
@@ -192,6 +193,59 @@ func TestGatheringIsSaved(t *testing.T) {
 	}
 	if got := h.GatheringHistory(); !reflect.DeepEqual(got, before) {
 		t.Errorf("a corrupt file changed the history to %+v", got)
+	}
+}
+
+// In the recording the stack arrives just before the harvest that it grew from.
+func TestGatheringValue(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	stack := func(item, value any) {
+		sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: int32(113271), 1: item, 2: byte(4), 4: value})
+	}
+	harvest(h, int32(gatherer), int16(979), byte(1), byte(1), nil) // no value yet
+	stack(int16(979), int32(984244))
+	stack(int16(952), int32(7872000))
+	harvest(h, int32(gatherer), int16(979), byte(2), byte(1), nil)
+	stack(int16(979), nil) // the game did not tell: keep the last one
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	stack(int16(979), int32(1000000))
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	rock := Gathering{Item: "T5_ROCK", Map: "3205", First: now, Last: now, Harvests: 4, Amount: 7, Bonus: 2, Value: 4*984244 + 1000000}
+	checkGathering(t, h, rock)
+
+	h.ResetPersistedState() // another server
+	enterMap(h, gatherer, "3205")
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	checkGathering(t, h, Gathering{Item: "T5_ROCK", Map: "3205", First: now, Last: now, Harvests: 1, Amount: 1})
+}
+
+func TestGatheringOfANewSession(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	now = now.Add(time.Second)
+	h.SplitGathering()
+	split := now
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	now = now.Add(time.Second)
+	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
+	checkGathering(t, h,
+		Gathering{Item: "T5_ROCK", Map: "3205", First: fameDay1, Last: fameDay1, Harvests: 1, Amount: 1},
+		Gathering{Item: "T5_ROCK", Map: "3205", First: split, Last: now, Harvests: 2, Amount: 2})
+}
+
+func TestItemName(t *testing.T) {
+	h := NewAlbionHandler()
+	if got := h.ItemName("T5_ROCK"); got != "T5_ROCK" {
+		t.Errorf("without the game's files = %q", got)
+	}
+	h.LoadGameData(&gamedata.Data{Items: []gamedata.Item{{Index: 961, UniqueName: "T5_WOOD_LEVEL2@2", Name: "Rare Cedar Logs"}}})
+	if got := h.ItemName("T5_WOOD_LEVEL2@2"); got != "T5.2 Rare Cedar Logs" {
+		t.Errorf("name = %q", got)
+	}
+	if got := h.ItemName("#5"); got != "#5" {
+		t.Errorf("unknown item = %q", got)
 	}
 }
 

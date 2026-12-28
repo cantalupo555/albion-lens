@@ -8,8 +8,9 @@ import type { CharacterDTO, ProgressDTO } from "./api";
 const api = vi.hoisted(() => ({ getProgress: vi.fn() }));
 vi.mock("./api", () => api);
 
+import { REFRESH_MS } from "./history";
 import { applySnapshot, emptySnapshot } from "./store";
-import Progress, { REFRESH_MS } from "./views/Progress";
+import Progress from "./views/Progress";
 
 const profile = (date: string, pve: number) => ({
   date,
