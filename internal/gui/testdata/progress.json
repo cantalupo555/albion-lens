@@ -93,6 +93,13 @@
         "next": "Paragon",
         "next_at": 2000000
       },
+      "standing_ranks": {
+        "standing_brecilien": {
+          "title": "Honored",
+          "next": "Esteemed",
+          "next_at": 1323613
+        }
+      },
       "points": {
         "challenge": {
           "since": "2026-12-25T10:00:00Z",
@@ -171,6 +178,24 @@
             }
           ],
           "daily": null
+        },
+        "standing_brecilien": {
+          "since": "2026-12-25T10:00:00Z",
+          "total": 1323613.3323,
+          "days": [
+            {
+              "date": "2026-12-27",
+              "total": 1323613.3323,
+              "gained": 11
+            }
+          ],
+          "daily": null
+        },
+        "standing_smugglers": {
+          "since": "2026-12-25T10:00:00Z",
+          "total": 24242.8675,
+          "days": [],
+          "daily": null
         }
       }
     },
@@ -189,6 +214,7 @@
       "respec": null,
       "faction": "",
       "rank": null,
+      "standing_ranks": {},
       "points": {}
     }
   ],

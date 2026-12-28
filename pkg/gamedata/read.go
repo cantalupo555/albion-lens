@@ -25,6 +25,7 @@ var (
 	worldFile        = filepath.Join("cluster", "world.bin")
 	challengesFile   = "personalseasons.bin"
 	factionsFile     = "factionwarfare.bin"
+	standingsFile    = "standings.bin"
 	dataFiles        = []string{itemsFile, mobsFile, localizationFile, worldFile}
 )
 
@@ -380,6 +381,28 @@ func readRanks(folder string) []rankName {
 		return nil
 	}
 	return ranks
+}
+
+// readStandings leaves out what it cannot read, like readChallenges.
+func readStandings(folder string) map[string][]rankName {
+	standings := make(map[string][]rankName)
+	name := ""
+	err := parseFile(folder, standingsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			switch {
+			case depth == 2:
+				name = attribute(element, "type")
+			case name != "" && element.Name.Local == "rank":
+				standing, _ := strconv.ParseInt(attribute(element, "minstanding"), 10, 64)
+				title := attribute(element, "title")
+				standings[name] = append(standings[name], rankName{standing: standing, titles: map[string][2]string{name: {title, title}}})
+			}
+		})
+	})
+	if err != nil {
+		return nil
+	}
+	return standings
 }
 
 // readFactionDaily leaves out what it cannot read, like readChallenges.

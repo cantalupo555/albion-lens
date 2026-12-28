@@ -1,4 +1,11 @@
-import type { CharacterDTO, FameDayDTO, FameProfileDTO, FameTypesDTO, PointKind } from "./api";
+import type {
+  CharacterDTO,
+  FameDayDTO,
+  FameProfileDTO,
+  FameTypesDTO,
+  PointKind,
+  StandingKind,
+} from "./api";
 
 export type FameType = keyof FameTypesDTO;
 
@@ -19,7 +26,19 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "challenge", label: "Challenge" },
   { id: "faction_points", label: "Faction Points" },
   { id: "faction_standing", label: "Faction Standing" },
+  { id: "standing_brecilien", label: "Brecilien Standing" },
+  { id: "standing_smugglers", label: "Smuggler Standing" },
+  { id: "standing_antiquarian", label: "Antiquarian Standing" },
+  { id: "standing_dragons", label: "Draconic Insight" },
   { id: "players_killed", label: "Players killed" },
+];
+
+/** The standings outside the factions, in the order of the game. */
+export const STANDINGS: StandingKind[] = [
+  "standing_brecilien",
+  "standing_smugglers",
+  "standing_antiquarian",
+  "standing_dragons",
 ];
 
 /** How the page groups the metrics to choose from. */
@@ -27,6 +46,7 @@ export const GROUPS: { label: string; ids: MetricId[] }[] = [
   { label: "Fame", ids: ["total", "pvp", "pve", "gathering", "crafting", "fishing"] },
   { label: "ReSpec", ids: ["respec", "respec_silver"] },
   { label: "Points", ids: ["might", "favor", "challenge", "faction_points", "faction_standing"] },
+  { label: "Standings", ids: STANDINGS },
   { label: "Kills", ids: ["players_killed"] },
 ];
 
@@ -227,6 +247,10 @@ function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
     case "challenge":
     case "faction_points":
     case "faction_standing":
+    case "standing_brecilien":
+    case "standing_smugglers":
+    case "standing_antiquarian":
+    case "standing_dragons":
       return pointsByDay(character, metric);
     default:
       return typeByDay(character, metric);
@@ -249,6 +273,10 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
     case "challenge":
     case "faction_points":
     case "faction_standing":
+    case "standing_brecilien":
+    case "standing_smugglers":
+    case "standing_antiquarian":
+    case "standing_dragons":
       return character.points[metric]?.days[0]?.date;
     default:
       return sinceDay(character);

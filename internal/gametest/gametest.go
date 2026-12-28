@@ -49,6 +49,9 @@ const (
   <tu tuid="@RANK_2_FEMALE"><tuv xml:lang="EN-US"><seg>Paladin</seg></tuv></tu>
   <tu tuid="@RANK_3_FEMALE"><tuv xml:lang="EN-US"><seg>Paragon</seg></tuv></tu>
   <tu tuid="@RANK_1_CAERLEON"><tuv xml:lang="EN-US"><seg>Thug</seg></tuv></tu>
+  <tu tuid="@MISTCITY_1"><tuv xml:lang="EN-US"><seg>Neutral</seg></tuv></tu>
+  <tu tuid="@MISTCITY_2"><tuv xml:lang="EN-US"><seg>Accepted</seg></tuv></tu>
+  <tu tuid="@DRAGONS_1"><tuv xml:lang="EN-US"><seg>Novice</seg></tuv></tu>
   <tu tuid="@LEVEL_3"><tuv xml:lang="EN-US"><seg>3</seg></tuv></tu>
   <tu tuid="@ITEMS_T4_ARTEFACT_BOW"><tuv xml:lang="EN-US"><seg>Carved Bone</seg></tuv></tu>
 </body></tmx>`
@@ -101,6 +104,14 @@ const (
     <campaignrewards><rewardtrigger pointrequirement="25000" /></campaignrewards>
   </factioncampaign>
 </factionwarfare>`
+	Standings = `<?xml version="1.0"?>
+<standings>
+  <standing type="mistcity" max="10000000">
+    <rank minstanding="0" title="@MISTCITY_1" /><rank minstanding="50000" title="@mistcity_2" />
+  </standing>
+  <standing type="dragons" max="10000000"><rank minstanding="0" title="@DRAGONS_1" /><rank minstanding="50000" title="@DRAGONS_UNKNOWN" /></standing>
+  <standing><rank minstanding="7" title="@DRAGONS_1" /></standing>
+</standings>`
 )
 
 // Write puts the game's files in folder, encrypted as the game does. Changes
@@ -108,7 +119,7 @@ const (
 func Write(t testing.TB, folder string, changes map[string]string) {
 	t.Helper()
 	for name, content := range map[string]string{
-		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges, "factionwarfare": Factions,
+		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges, "factionwarfare": Factions, "standings": Standings,
 	} {
 		if change, ok := changes[name]; ok {
 			content = change

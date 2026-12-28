@@ -46,11 +46,11 @@ type Challenge struct {
 	Total int64 `json:"t"` // for the whole month
 }
 
-// Rank is one rank of the factions. Its title depends on the faction, which the
-// game names by its land, such as Mountain for Fort Sterling.
+// Rank is one rank of the factions or of another standing. In a faction its title
+// depends on the land that names it, such as Mountain for Fort Sterling.
 type Rank struct {
 	Standing int64             `json:"s"` // the least standing it needs
-	Titles   map[string]string `json:"t"` // English, by faction
+	Titles   map[string]string `json:"t"` // English, by faction or standing
 }
 
 // Data is what the app uses from the game's files.
@@ -65,13 +65,16 @@ type Data struct {
 	// FactionDaily has the faction points of one day that give a reward each,
 	// from the lowest. It is empty when the game does not tell them.
 	FactionDaily []int64 `json:"faction_daily"`
+	// Standings has the ranks of the standings outside the factions, by the name
+	// the game gives them, such as mistcity. It is empty when it does not tell.
+	Standings map[string][]Rank `json:"standings"`
 }
 
 // ErrNotFound means that no folder has the game's data files.
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 5
+const cacheVersion = 6
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -232,7 +235,7 @@ func stampFiles(folder string) ([]fileStamp, error) {
 		}
 		stamps = append(stamps, fileStamp{Size: info.Size(), Modified: info.ModTime()})
 	}
-	for _, name := range []string{challengesFile, factionsFile} {
+	for _, name := range []string{challengesFile, factionsFile, standingsFile} {
 		var stamp fileStamp // the app works without this file
 		if info, err := os.Stat(filepath.Join(folder, name)); err == nil {
 			stamp = fileStamp{Size: info.Size(), Modified: info.ModTime()}
@@ -251,12 +254,18 @@ func extract(folder string) (*Data, error) {
 			return err
 		}
 		ranks := readRanks(folder)
+		standings := readStandings(folder)
 		texts := make(map[string]string, len(names))
 		for _, name := range names {
 			name.want(texts)
 		}
 		for _, rank := range ranks {
 			rank.want(texts)
+		}
+		for _, ranks := range standings {
+			for _, rank := range ranks {
+				rank.want(texts)
+			}
 		}
 		if err := readTexts(folder, texts); err != nil {
 			return err
@@ -267,6 +276,12 @@ func extract(folder string) (*Data, error) {
 		data.Items = items
 		for _, rank := range ranks {
 			data.Ranks = append(data.Ranks, rank.in(texts))
+		}
+		data.Standings = make(map[string][]Rank, len(standings))
+		for name, ranks := range standings {
+			for _, rank := range ranks {
+				data.Standings[name] = append(data.Standings[name], rank.in(texts))
+			}
 		}
 		return nil
 	})

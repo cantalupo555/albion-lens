@@ -84,6 +84,10 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{2000000, map[string]string{"Mountain": "Paragon"}},
 		},
 		FactionDaily: []int64{1250, 2500, 5000},
+		Standings: map[string][]Rank{
+			"mistcity": {{0, map[string]string{"mistcity": "Neutral"}}, {50000, map[string]string{"mistcity": "Accepted"}}},
+			"dragons":  {{0, map[string]string{"dragons": "Novice"}}, {50000, map[string]string{}}},
+		},
 	}
 	if !reflect.DeepEqual(data, want) {
 		t.Errorf("got  %+v\nwant %+v", data, want)
@@ -274,6 +278,33 @@ func TestLoadWithoutRanks(t *testing.T) {
 	}
 	write(gametest.Factions) // as after an update of the game
 	if data, err := Load(folder); err != nil || len(data.Ranks) != 3 || len(data.FactionDaily) != 3 {
+		t.Errorf("the new file was not read: %+v, %v", data, err)
+	}
+}
+
+func TestLoadWithoutStandings(t *testing.T) {
+	gametest.Isolate(t)
+	folder := install(t, t.TempDir())
+	path := filepath.Join(folder, standingsFile)
+	write := func(content string) {
+		other := t.TempDir() // the rest of the game must stay as it was
+		gametest.Write(t, other, map[string]string{"standings": content})
+		if err := os.Rename(filepath.Join(other, standingsFile), path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, change := range map[string]func(){
+		"missing": func() { _ = os.Remove(path) },
+		"cut":     func() { write(`<standings><standing type="mistcity"><rank minstanding="0" title="@MISTCITY_1">`) },
+	} {
+		change()
+		data, err := Load(folder)
+		if err != nil || len(data.Items) == 0 || len(data.Ranks) != 3 || len(data.Standings) != 0 {
+			t.Errorf("%s: %+v, %v", name, data, err)
+		}
+	}
+	write(gametest.Standings) // as after an update of the game
+	if data, err := Load(folder); err != nil || len(data.Standings) != 2 {
 		t.Errorf("the new file was not read: %+v, %v", data, err)
 	}
 }
@@ -610,9 +641,9 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Version 2 had no goals of the challenge, 3 no ranks, and
-	// 4 no daily rewards of the factions.
-	for _, version := range []int{2, 3, 4, cacheVersion - 1, cacheVersion + 1} {
+	// Version 2 had no goals of the challenge, 3 no ranks,
+	// 4 no daily rewards of the factions, and 5 no other standings.
+	for _, version := range []int{2, 3, 4, 5, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}

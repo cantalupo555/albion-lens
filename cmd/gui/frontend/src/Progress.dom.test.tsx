@@ -49,6 +49,7 @@ function hero(more: Partial<CharacterDTO> = {}): CharacterDTO {
     respec: null,
     faction: "",
     rank: null,
+    standing_ranks: {},
     points: {},
     ...more,
   };
@@ -570,7 +571,7 @@ it("shows the points and the standing of the faction", async () => {
     "1,400,724+4.72 todayFort Sterling · Archon on the Mountain\nHighest rank",
   );
   await ranked("Paladin", "", 2000000); // the game has no title for the next one
-  expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayFort Sterling · PaladinBy day");
+  expect(text()).toContain("1,400,724 / 2,000,000+4.72 todayFort Sterling · PaladinStandings");
 
   // A new faction, before its first points.
   await open({ characters: [hero({ faction: "Martlock" })] });
@@ -579,6 +580,40 @@ it("shows the points and the standing of the faction", async () => {
   await open({ characters: [hero()] });
   expect(text()).toContain("Faction Points–Join a faction and change maps to see it.");
   expect(text()).toContain("Faction Standing–Join a faction and change maps to see it.");
+});
+
+it("shows the standings outside the factions", async () => {
+  await open({ characters: [hero()] });
+  const unknown = "–Change maps in the game to see it.";
+  expect(text()).toContain(
+    `StandingsBrecilien Standing${unknown}Smuggler Standing${unknown}Antiquarian Standing${unknown}Draconic Insight${unknown}By day`,
+  );
+  const kind = (total: number, gained: number) => ({
+    since: "",
+    total,
+    days: [{ date: "2026-12-27", total, gained }],
+    daily: null,
+  });
+  const points = {
+    standing_brecilien: kind(1323613.3323, 11),
+    standing_smugglers: kind(10000000, 0),
+    standing_antiquarian: kind(4312.6666, 0),
+    standing_dragons: kind(0, 0),
+  };
+  const standing_ranks = {
+    standing_brecilien: { title: "Honored", next: "Esteemed", next_at: 1800000 },
+    standing_smugglers: { title: "Venerated", next: "", next_at: 0 },
+    standing_dragons: { title: "Novice", next: "", next_at: 50000 }, // no title for the next one
+  };
+  await open({ characters: [hero({ points, standing_ranks })] });
+  expect(text()).toContain(
+    "Brecilien Standing1,323,613 / 1,800,000+11 todayHonored\nNext: Esteemed" +
+      "Smuggler Standing10,000,000Venerated\nHighest rank" +
+      "Antiquarian Standing4,312" +
+      "Draconic Insight0 / 50,000NoviceBy day",
+  );
+  click("Brecilien Standing");
+  expect(charts()).toContain("Brecilien Standing: +11 in 30 days");
 });
 
 it("shows the daily reward of the faction", async () => {
@@ -621,6 +656,13 @@ it("groups what can be shown", async () => {
     ["Fame", "Total fame", "PvP", "PvE", "Gathering", "Crafting", "Fishing"],
     ["ReSpec", "ReSpec", "Silver spent on ReSpec"],
     ["Points", "Might", "Favor", "Challenge", "Faction Points", "Faction Standing"],
+    [
+      "Standings",
+      "Brecilien Standing",
+      "Smuggler Standing",
+      "Antiquarian Standing",
+      "Draconic Insight",
+    ],
     ["Kills", "Players killed"],
   ]);
 });

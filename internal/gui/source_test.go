@@ -185,6 +185,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	if _, ok := handle.FactionRank(handlers.FactionFortSterling, 0); ok {
 		t.Error("a rank before the start")
 	}
+	if _, ok := handle.StandingRank(handlers.StandingBrecilien, 0); ok {
+		t.Error("a rank of Brecilien before the start")
+	}
 	if got := handle.FactionDaily(); got != nil {
 		t.Errorf("daily rewards before the start = %v", got)
 	}
@@ -204,6 +207,9 @@ func TestManagerHandleChoosesTheGameFolder(t *testing.T) {
 	}
 	if got, ok := handle.FactionRank(handlers.FactionFortSterling, 14007247388); !ok || got.Title != "Paladin" || got.Next != "Paragon" {
 		t.Errorf("rank = %+v", got)
+	}
+	if got, ok := handle.StandingRank(handlers.StandingBrecilien, 0); !ok || got.Title != "Neutral" || got.Next != "Accepted" {
+		t.Errorf("rank of Brecilien = %+v", got)
 	}
 	if got := handle.FactionDaily(); !slices.Equal(got, []int64{1250, 2500, 5000}) {
 		t.Errorf("daily rewards = %v", got)

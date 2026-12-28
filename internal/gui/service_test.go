@@ -83,7 +83,8 @@ type rankKey struct {
 }
 
 type fakeSession struct {
-	ranks         map[rankKey]handlers.FactionRank
+	ranks         map[rankKey]handlers.Rank
+	standingRanks map[handlers.PointKind]handlers.Rank
 	characters    []session.Character
 	charactersErr error
 	challenge     *gamedata.Challenge
@@ -140,8 +141,14 @@ func (f *fakeSession) Challenge(now time.Time) (gamedata.Challenge, bool) {
 	return *f.challenge, true
 }
 
-func (f *fakeSession) FactionRank(faction handlers.Faction, standing int64) (handlers.FactionRank, bool) {
+func (f *fakeSession) FactionRank(faction handlers.Faction, standing int64) (handlers.Rank, bool) {
 	rank, ok := f.ranks[rankKey{faction, standing}]
+	return rank, ok
+}
+
+func (f *fakeSession) StandingRank(kind handlers.PointKind, standing int64) (handlers.Rank, bool) {
+	rank, ok := f.standingRanks[kind]
+	rank.NextAt += standing / 10000 // shows which standing was asked for
 	return rank, ok
 }
 
@@ -1150,8 +1157,11 @@ func (nilSourceSession) Characters() ([]session.Character, error) {
 	return nil, nil
 }
 
-func (nilSourceSession) FactionRank(handlers.Faction, int64) (handlers.FactionRank, bool) {
-	return handlers.FactionRank{}, false
+func (nilSourceSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
+	return handlers.Rank{}, false
+}
+func (nilSourceSession) StandingRank(handlers.PointKind, int64) (handlers.Rank, bool) {
+	return handlers.Rank{}, false
 }
 
 func (nilSourceSession) FactionDaily() []int64 { return nil }
@@ -1630,8 +1640,11 @@ func (s *closingSession) Stop() {
 }
 func (s *closingSession) Source() Source          { return s.src }
 func (s *closingSession) StartPlaySession() error { return nil }
-func (s *closingSession) FactionRank(handlers.Faction, int64) (handlers.FactionRank, bool) {
-	return handlers.FactionRank{}, false
+func (s *closingSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
+	return handlers.Rank{}, false
+}
+func (s *closingSession) StandingRank(handlers.PointKind, int64) (handlers.Rank, bool) {
+	return handlers.Rank{}, false
 }
 
 func (s *closingSession) FactionDaily() []int64 { return nil }
@@ -1704,8 +1717,11 @@ func (s *stopEnqueueSession) Stop() {
 }
 func (s *stopEnqueueSession) Source() Source          { return s.src }
 func (s *stopEnqueueSession) StartPlaySession() error { return nil }
-func (s *stopEnqueueSession) FactionRank(handlers.Faction, int64) (handlers.FactionRank, bool) {
-	return handlers.FactionRank{}, false
+func (s *stopEnqueueSession) FactionRank(handlers.Faction, int64) (handlers.Rank, bool) {
+	return handlers.Rank{}, false
+}
+func (s *stopEnqueueSession) StandingRank(handlers.PointKind, int64) (handlers.Rank, bool) {
+	return handlers.Rank{}, false
 }
 
 func (s *stopEnqueueSession) FactionDaily() []int64 { return nil }

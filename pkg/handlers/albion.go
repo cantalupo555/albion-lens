@@ -449,6 +449,7 @@ type AlbionHandler struct {
 	// ranks are those of the factions, from the installed game too.
 	ranks        atomic.Pointer[[]gamedata.Rank]
 	factionDaily atomic.Pointer[[]int64]
+	standings    atomic.Pointer[map[string][]gamedata.Rank]
 
 	// Discovery mode tracking
 	discoveredEvents map[int16]*DiscoveredEvent
@@ -817,8 +818,8 @@ func (h *AlbionHandler) GetTotalLoot() int {
 	return h.stats.lootNow()
 }
 
-// LoadGameData uses the items, mobs, zones, challenge goals and faction ranks of
-// the installed game. It may run while events are being handled.
+// LoadGameData uses the items, mobs, zones, challenge goals and ranks of the
+// installed game. It may run while events are being handled.
 func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	db := items.GetDatabase()
 	db.LoadGame(data.Items)
@@ -834,6 +835,7 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	h.challenges.Store(&data.Challenges)
 	h.ranks.Store(&data.Ranks)
 	h.factionDaily.Store(&data.FactionDaily)
+	h.standings.Store(&data.Standings)
 }
 
 // Challenge returns the goals of the challenge that is on at now. It reports

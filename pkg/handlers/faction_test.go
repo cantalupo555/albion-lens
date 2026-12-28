@@ -188,7 +188,7 @@ func TestFactionRank(t *testing.T) {
 			{20000000000, "Third", "", 0},
 			{75000000000, "Third", "", 0},
 		} {
-			want := FactionRank{Title: c.title + " of " + city, NextAt: c.nextAt}
+			want := Rank{Title: c.title + " of " + city, NextAt: c.nextAt}
 			if c.next != "" {
 				want.Next = c.next + " of " + city
 			}
@@ -202,7 +202,7 @@ func TestFactionRank(t *testing.T) {
 		{Standing: 2000000, Titles: titles("Third")},
 	}
 	h.ranks.Store(&missing)
-	if got, ok := h.FactionRank(FactionCaerleon, 0); !ok || got != (FactionRank{Title: "First of Caerleon", NextAt: 1400000}) {
+	if got, ok := h.FactionRank(FactionCaerleon, 0); !ok || got != (Rank{Title: "First of Caerleon", NextAt: 1400000}) {
 		t.Errorf("rank before one without a title = %+v, %v", got, ok)
 	}
 	if got, ok := h.FactionRank(FactionCaerleon, 14007247388); ok {
