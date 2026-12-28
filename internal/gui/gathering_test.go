@@ -3,7 +3,9 @@ package gui
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +57,33 @@ func TestGatheringMatchesFixture(t *testing.T) {
 	}
 	if characters[0].Records[1].Item != "T4_ORE" {
 		t.Error("the records were sorted in place")
+	}
+}
+
+// A dungeon has another index at each visit, which tells nothing to the player.
+func TestGatheringByKindOfMap(t *testing.T) {
+	var records []handlers.Gathering
+	for i, index := range []string{"@RANDOMDUNGEON@1a", "@MISTS@2b", "@RANDOMDUNGEON@3c", "@MISTSDUNGEON@4d", "@ISLAND@5e", "@HIDEOUT@4000@6f", "9999-X", ""} {
+		records = append(records, handlers.Gathering{Item: "T5_ROCK", Map: index, Amount: 1, Value: int64(100-i) * 10000})
+	}
+	same := func(name string) string { return name }
+	var got []string
+	for _, group := range toPeriodDTO(records, same).Maps {
+		got = append(got, fmt.Sprintf("%s:%s:%d", group.ID, group.Name, group.Amount))
+	}
+	var want []string
+	for _, kind := range []handlers.MapType{
+		handlers.MapTypeRandomDungeon, handlers.MapTypeMists, handlers.MapTypeMistsDungeon, handlers.MapTypeIsland, handlers.MapTypeHideout,
+	} {
+		amount := 1
+		if kind == handlers.MapTypeRandomDungeon {
+			amount = 2
+		}
+		want = append(want, fmt.Sprintf("%s:%s:%d", kind, kind, amount))
+	}
+	want = append(want, "9999-X:9999-X:1", "::1")
+	if !slices.Equal(got, want) {
+		t.Errorf("maps = %q, want %q", got, want)
 	}
 }
 
