@@ -120,6 +120,15 @@ describe("api runtime wrappers", () => {
     ]);
   });
 
+  it("passes on what the update calls answer", async () => {
+    h.nextValue = { version: "0.11.0", current: "0.10.0" };
+    await expect(checkUpdate()).resolves.toEqual({ version: "0.11.0", current: "0.10.0" });
+    h.nextError = new Error("boom");
+    await expect(checkUpdate()).rejects.toThrow("boom");
+    h.nextError = new Error("boom");
+    await expect(openUpdatePage()).rejects.toThrow("boom");
+  });
+
   it("chooseGameFolder propagates ByName rejection", async () => {
     h.nextError = new Error("boom");
     await expect(chooseGameFolder()).rejects.toThrow("boom");

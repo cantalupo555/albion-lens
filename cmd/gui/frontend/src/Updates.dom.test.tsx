@@ -75,6 +75,20 @@ it("tells about a new version and opens its page", async () => {
   h.openUpdatePage.mockRejectedValueOnce(new Error("no browser"));
   click("See what's new");
   await vi.waitFor(() => expect(notice()).toContain("albion-lens/releases/latest"));
+  click("See what's new");
+  await vi.waitFor(() => expect(notice()).not.toContain("albion-lens/releases/latest"));
+});
+
+it("does not bring an old error back", async () => {
+  await start();
+  h.openUpdatePage.mockRejectedValueOnce(new Error("no browser"));
+  click("See what's new");
+  await vi.waitFor(() => expect(notice()).toContain("could not be opened"));
+  click("Later");
+  toggle().click();
+  toggle().click();
+  await vi.waitFor(() => expect(notice()).toContain("0.11.0"));
+  expect(notice()).not.toContain("could not be opened");
 });
 
 it("hides the notice until the next start", async () => {
@@ -121,6 +135,22 @@ it("drops an answer that arrives after it was turned off", async () => {
   answer(NEWER);
   await new Promise((resolve) => setTimeout(resolve));
   flush();
+  expect(notice()).toBe("");
+});
+
+it("keeps the answer to the last question", async () => {
+  h.checkUpdate.mockResolvedValue(null);
+  await start();
+  const answers: ((update: UpdateDTO | null) => void)[] = [];
+  h.checkUpdate.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+  for (let i = 0; i < 4; i++) {
+    toggle().click(); // off, on, off, on
+  }
+  answers[1](null);
+  answers[0](NEWER);
+  await new Promise((resolve) => setTimeout(resolve));
+  flush();
+  expect(answers).toHaveLength(2);
   expect(notice()).toBe("");
 });
 

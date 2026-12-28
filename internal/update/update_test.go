@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,9 @@ func TestNewer(t *testing.T) {
 		})
 		if got, err := checker.Newer(context.Background()); err != nil || got != tc.want {
 			t.Errorf("Newer() of %s with %s = %q, %v; want %q", tc.current, tc.tag, got, err, tc.want)
+		}
+		if checker.Current() != tc.current {
+			t.Errorf("Current() = %q, want %q", checker.Current(), tc.current)
 		}
 	}
 }
@@ -78,5 +82,14 @@ func TestNewerWithoutAnAnswer(t *testing.T) {
 		if len(paths) != 1 {
 			t.Errorf("%s: asked %v", name, paths)
 		}
+	}
+}
+
+func TestNewerStopsWithItsContext(t *testing.T) {
+	checker := serve(t, "0.10.0", func(http.ResponseWriter, *http.Request) { t.Error("asked") })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := checker.Newer(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v", err)
 	}
 }

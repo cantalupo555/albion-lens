@@ -220,6 +220,13 @@ describe("App wiring", () => {
     expect(h.offs.slice(offsBefore)).toEqual(["snapshot", "events", "log"]);
   });
 
+  it("shows the notice of a new version", async () => {
+    const { createComponent, renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    await (await import("./updates")).lookForUpdate();
+    expect(renderToString(() => createComponent(App, {}))).toContain("0.11.0");
+  });
+
   it("keeps the top bar on every page, in a column that long names cannot widen", async () => {
     const { createComponent } = await import("@solidjs/web");
     const { renderToString } = await import("@solidjs/web");

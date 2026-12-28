@@ -7,13 +7,20 @@ import (
 	"testing"
 )
 
+type contextKey struct{}
+
 type fakeUpdates struct {
 	version string
 	err     error
 }
 
-func (fakeUpdates) Current() string                         { return "0.10.0" }
-func (f fakeUpdates) Newer(context.Context) (string, error) { return f.version, f.err }
+func (fakeUpdates) Current() string { return "0.10.0" }
+func (f fakeUpdates) Newer(ctx context.Context) (string, error) {
+	if ctx.Value(contextKey{}) == nil {
+		return "", errors.New("not the context of the call")
+	}
+	return f.version, f.err
+}
 
 func TestCheckUpdate(t *testing.T) {
 	offline := errors.New("offline")
@@ -28,7 +35,7 @@ func TestCheckUpdate(t *testing.T) {
 		{"offline", fakeUpdates{err: offline}, "null", offline},
 		{"nothing to ask", nil, "null", nil},
 	} {
-		got, err := NewService(ServiceOptions{Updates: tc.updates}).CheckUpdate(context.Background())
+		got, err := NewService(ServiceOptions{Updates: tc.updates}).CheckUpdate(context.WithValue(context.Background(), contextKey{}, true))
 		sent, _ := json.Marshal(got)
 		if string(sent) != tc.want || !errors.Is(err, tc.err) {
 			t.Errorf("%s: %s, %v; want %s, %v", tc.name, sent, err, tc.want, tc.err)

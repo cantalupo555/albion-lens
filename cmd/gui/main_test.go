@@ -573,4 +573,9 @@ func TestReleasesStampTheVersion(t *testing.T) {
 	if appVersion != "" {
 		t.Errorf("version %q in a build that is not a release", appVersion)
 	}
+	defer func() { appVersion = "" }()
+	appVersion = "1.2.3"
+	if got := serviceOptions(nil, false, nil).Updates.Current(); got != "1.2.3" {
+		t.Errorf("looks for versions newer than %q", got)
+	}
 }
