@@ -150,14 +150,24 @@ func TestManagerCharacters(t *testing.T) {
 	if all, err := m.Gathering(); len(all) != 0 || err != nil {
 		t.Errorf("gathering before Start = %v, %v; want nothing", all, err)
 	}
+	if all, err := m.Loot(); len(all) != 0 || err != nil {
+		t.Errorf("loot before Start = %v, %v; want nothing", all, err)
+	}
 	if all, err := m.Characters(); len(all) != 0 || err != nil {
 		t.Errorf("before Start = %v, %v; want nothing", all, err)
 	}
 	writeFameHistory(t, root, "UserData-ASIA", `{"characters": {"Hero": {"total": 7}}}`)
+	loot := filepath.Join(root, "albion-lens", "UserData-ASIA", lootFile)
+	if err := os.WriteFile(loot, []byte(`{"characters": {"Hero": [{"item": "T4_RUNE", "amount": 3}]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	m.startService = func() error {
 		// The files are ready before the handler is.
 		if all, err := m.Characters(); len(all) != 0 || err != nil {
 			t.Errorf("while starting = %v, %v; want nothing", all, err)
+		}
+		if all, err := m.Loot(); len(all) != 0 || err != nil {
+			t.Errorf("loot while starting = %v, %v; want nothing", all, err)
 		}
 		_ = m.Service().Start() // may fail without capture rights; the handler is what matters
 		return nil
@@ -175,6 +185,9 @@ func TestManagerCharacters(t *testing.T) {
 	}
 	if all, err := m.Gathering(); len(all) != 0 || err != nil {
 		t.Errorf("gathering = %v, %v; want nothing", all, err)
+	}
+	if all, err := m.Loot(); err != nil || len(all) != 1 || all[0].Name != "Hero" || len(all[0].Records) != 1 || all[0].Records[0].Amount != 3 {
+		t.Errorf("loot = %+v, %v; want the stored one", all, err)
 	}
 }
 

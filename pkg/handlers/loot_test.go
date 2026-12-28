@@ -148,8 +148,10 @@ func TestSourceName(t *testing.T) {
 }
 
 func TestMapDisplay(t *testing.T) {
+	withZones(t)
 	for index, want := range map[string]string{
-		"@RANDOMDUNGEON@5a3fa": "Random Dungeon", "4000": ClusterDisplay("4000"), "9999-X": "9999-X", "": "",
+		"@RANDOMDUNGEON@5a3fa": "Random Dungeon", "4000": "Fort Sterling",
+		"3348": "Battlebrae Grassland · T7 · Black", "9999-X": "9999-X", "": "",
 	} {
 		if got := MapDisplay(index); got != want {
 			t.Errorf("map %q = %q, want %q", index, got, want)
@@ -563,6 +565,12 @@ func TestLootIsSaved(t *testing.T) {
 
 	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := ReadLoot(path); err == nil {
+		t.Errorf("read %+v from a corrupt file", got)
+	}
+	if kept, err := os.ReadFile(path); err != nil || string(kept) != "{bad" {
+		t.Errorf("reading changed the file to %q, %v", kept, err)
 	}
 	before := h.LootHistory()
 	if err := h.LoadLoot(path); err == nil || !strings.Contains(err.Error(), ".corrupt-") {

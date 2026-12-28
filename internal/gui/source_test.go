@@ -247,14 +247,19 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "fame-history.json"), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"gathering.json", "loot.json"} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(filepath.Join(dir, "gathering.json"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if region == "UserData-ASIA" {
+			content = `{"characters": {"Hero": [{"item": "T4_RUNE", "amount": 3}]}}`
+		}
+		if err := os.WriteFile(filepath.Join(dir, "loot.json"), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 	var handle SessionHandle
 	var got []session.Character
+	var loot []session.CharacterLoot
 	var err, gatheringErr, lootErr error
 	var name, source string
 	handle = NewManagerHandle(session.New(session.Options{
@@ -264,7 +269,7 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 			if strings.Contains(message, "could not load persisted state") {
 				got, err = handle.Characters()
 				_, gatheringErr = handle.Gathering()
-				_, lootErr = handle.Loot()
+				loot, lootErr = handle.Loot()
 				handle.(managerHandle).mgr.Service().Handler().LoadGameData(&gamedata.Data{
 					Sources: map[string]string{"@MOB": "Keeper"},
 				})
@@ -286,8 +291,14 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 	if gatheringErr == nil || name == "" {
 		t.Errorf("gathering: %v, item name %q; want an error and a name", gatheringErr, name)
 	}
-	if lootErr == nil || source != "Keeper" {
-		t.Errorf("loot: %v, source %q; want an error and a name", lootErr, source)
+	if lootErr == nil || !strings.Contains(lootErr.Error(), "Europe") {
+		t.Errorf("loot error = %v, want one that names Europe", lootErr)
+	}
+	if len(loot) != 1 || loot[0].Name != "Hero" || len(loot[0].Records) != 1 || loot[0].Records[0].Amount != 3 {
+		t.Errorf("loot = %+v, want the one of Hero", loot)
+	}
+	if source != "Keeper" {
+		t.Errorf("source = %q", source)
 	}
 	if len(got) != 1 || got[0].Name != "Hero" || got[0].Total != 7 {
 		t.Errorf("characters = %+v, want Hero with 7", got)

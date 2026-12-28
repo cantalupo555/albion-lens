@@ -120,3 +120,20 @@ func TestLootTotals(t *testing.T) {
 		t.Errorf("best = %+v", got.Best)
 	}
 }
+
+// The periods end now, and not when the last play session began.
+func TestLootPeriodsAfterAnOldPlaySession(t *testing.T) {
+	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.Local)
+	var records []handlers.Loot
+	for _, daysAgo := range []int{40, 20, 3, 0} {
+		at := now.AddDate(0, 0, -daysAgo)
+		records = append(records, handlers.Loot{Item: "T4_RUNE", First: at, Last: at, Amount: 1})
+	}
+	same := func(name string) string { return name }
+	characters := []session.CharacterLoot{{Name: "Hero", Records: records}}
+	p := toLootDTO(characters, nil, now, now.AddDate(0, 0, -21), true, same, same).Characters[0].Periods
+	got := [5]int{p.Session.Records, p.Today.Records, p.Week.Records, p.Month.Records, p.All.Records}
+	if want := [5]int{3, 1, 2, 3, 4}; got != want {
+		t.Errorf("records = %v, want %v", got, want)
+	}
+}
