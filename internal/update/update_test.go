@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func serve(t *testing.T, current string, answer http.HandlerFunc) *Checker {
@@ -129,6 +130,12 @@ func TestStayOnHostKeepsTheEncryption(t *testing.T) {
 	secure, plain := httptest.NewRequest("GET", "https://a.test/1", nil), httptest.NewRequest("GET", "http://a.test/2", nil)
 	if stayOnHost(plain, []*http.Request{secure}) == nil {
 		t.Error("left https")
+	}
+}
+
+func TestGivesUpWithoutAnAnswer(t *testing.T) {
+	if got := New("0.10.0").client.Timeout; got != 10*time.Second {
+		t.Errorf("waits %v", got)
 	}
 }
 

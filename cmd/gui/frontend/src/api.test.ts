@@ -12,7 +12,7 @@ vi.mock("@wailsio/runtime", () => ({
     ByName: (...args: unknown[]) => {
       h.byNameCalls.push(args);
       if (h.nextError) return Promise.reject(h.nextError);
-      return Promise.resolve(h.nextValue ?? {});
+      return Promise.resolve(h.nextValue === undefined ? {} : h.nextValue);
     },
   },
   Events: {
@@ -121,6 +121,8 @@ describe("api runtime wrappers", () => {
   });
 
   it("passes on what the update calls answer", async () => {
+    h.nextValue = null;
+    await expect(checkUpdate()).resolves.toBeNull();
     h.nextValue = { version: "0.11.0", current: "0.10.0" };
     await expect(checkUpdate()).resolves.toEqual({ version: "0.11.0", current: "0.10.0" });
     h.nextError = new Error("boom");

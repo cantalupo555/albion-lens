@@ -593,4 +593,19 @@ func TestServiceOptions(t *testing.T) {
 			t.Errorf("discovery %v and debug %v, want %v", snap.Discovery, snap.Debug, on)
 		}
 	}
+
+	// A history that cannot be read gives a warning, before the capture fails.
+	path := filepath.Join(os.Getenv("XDG_DATA_HOME"), "albion-lens", "fame-history.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []string
+	options := serviceOptions([]backend.Option{backend.WithDevice("albion-lens-no-such-device")}, false, emitter)
+	_ = options.NewSession(func(_, message string) { warnings = append(warnings, message) }).Start()
+	if !strings.Contains(strings.Join(warnings, "\n"), "could not load persisted state") {
+		t.Errorf("warnings = %q", warnings)
+	}
 }

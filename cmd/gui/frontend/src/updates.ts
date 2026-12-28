@@ -5,7 +5,8 @@ import { loadUpdatesPreference, saveUpdatesPreference } from "./settingsStorage"
 const [enabled, setEnabled] = createSignal(loadUpdatesPreference());
 const [found, setFound] = createSignal<UpdateDTO | null>(null);
 
-// Read right after a change, when the signal may still have the old value.
+// The same as enabled, to be read right after a change: Solid 2 gives the old
+// value of a signal until the next flush.
 let wanted = loadUpdatesPreference();
 
 // Counts the changes, so that an answer to an older question is dropped.
