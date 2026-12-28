@@ -199,9 +199,23 @@ func TestLootOfNobody(t *testing.T) {
 			h.OnRequest(events.OperationInventoryMoveItems, photon.MapParams{4: []int32{11}, 5: []byte{1}})
 			sendEvent(h, events.EventInventoryState, photon.MapParams{0: []byte{0}})
 		},
+		"another server": func(h *AlbionHandler) {
+			takeAll(h, []byte{1, 1}, 11, 12)
+			h.ResetPersistedState()
+			containerState(h, bagID, []byte{0, 0})
+		},
+		"a list that cannot be read": func(h *AlbionHandler) {
+			takeAll(h, []byte{1, 1}, 11, 12)
+			containerState(h, bagID, nil)
+		},
+		"stacks without their message": func(h *AlbionHandler) {
+			openContainer(h, 10, 21, 22)
+			takeAll(h, []byte{1, 1}, 21, 22)
+			containerState(h, bagID, []byte{0, 0})
+		},
 		"bad messages": func(h *AlbionHandler) {
 			takeAll(h, []byte{0}, 11, 12) // none of one, and no amount of the other
-			containerState(h, bagID, nil)
+			containerState(h, bagID, []byte{0, 0})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -215,6 +229,38 @@ func TestLootOfNobody(t *testing.T) {
 			checkLoot(t, h)
 		})
 	}
+}
+
+// The app may start in the middle of a map, when the character has no name yet.
+func TestLootWithoutACharacter(t *testing.T) {
+	h := NewAlbionHandler()
+	dropBag(h, 10, mobName)
+	describeStack(h, 11, 190, 1, nil)
+	openContainer(h, 10, 11)
+	takeAll(h, []byte{1}, 11)
+	containerState(h, bagID, []byte{0})
+	if got := h.LootHistory(); len(got) != 0 {
+		t.Errorf("loot = %+v, want none", got)
+	}
+}
+
+func TestLootFromTwoOpenBags(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 10, mobName)
+	describeStack(h, 11, 190, 1, int32(-5)) // no value
+	openContainer(h, 10, 11)
+	takeAll(h, []byte{1}, 11)
+	dropBag(h, 20, "OTHER")
+	describeStack(h, 21, 202, 1, nil)
+	sendEvent(h, events.EventAttachItemContainer, photon.MapParams{0: int32(20), 1: []byte("another bag"), 3: []int32{21}})
+	containerState(h, bagID, []byte{0})
+	sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+	moveOne(h, nil, []byte("another bag"), ownID)
+	putStack(h, 21, ownID)
+	checkLoot(t, h,
+		Loot{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 1},
+		Loot{Item: "#202", From: "OTHER", Map: "3205", First: now, Last: now, Amount: 1})
 }
 
 // Another container that closes or opens does not end the open bag.
@@ -276,6 +322,27 @@ func TestLootRecords(t *testing.T) {
 	}
 }
 
+// Only the last record of an item can go on.
+func TestLootRecordsInTurns(t *testing.T) {
+	var f lootHistory
+	start := time.Date(2026, 12, 28, 12, 0, 0, 0, time.Local)
+	add := func(item string, after time.Duration) {
+		f.add("Hero", Loot{Item: item, First: start.Add(after), Amount: 1})
+	}
+	add("A", 0)
+	add("A", LootGap)
+	add("B", LootGap+time.Minute)
+	add("A", LootGap+2*time.Minute) // joins the second
+	add("A", 5*time.Minute)         // the clock went back
+	var got []int64
+	for _, l := range f.snapshot()["Hero"] {
+		got = append(got, l.Amount)
+	}
+	if want := []int64{1, 2, 1, 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("amounts = %v, want %v", got, want)
+	}
+}
+
 func TestLootIsSaved(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)
@@ -292,6 +359,9 @@ func TestLootIsSaved(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "loot.json")
 	if err := h.SaveLoot(path); err != nil {
 		t.Fatal(err)
+	}
+	if err := h.SaveLoot(filepath.Join(path, "loot.json")); err == nil {
+		t.Error("saving under a file must fail")
 	}
 	h.ResetPersistedState()
 	checkLoot(t, h)
@@ -340,7 +410,7 @@ func TestNumbers(t *testing.T) {
 	if got := numbers(photon.MapParams{3: "text"}, 3); got != nil {
 		t.Errorf("text = %v", got)
 	}
-	if numbers(nil, 3) != nil || getBytes(nil, 3) != nil {
+	if numbers(nil, 3) != nil || getID(nil, 3) != "" {
 		t.Error("no parameters must give nothing")
 	}
 }

@@ -36,6 +36,7 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 	// Seed in-memory state with a fame event so there is something to persist.
 	seedFame(t, h, 1234)
 	seedGathering(h)
+	seedLoot(h)
 
 	paths := newPersistPaths("", nil) // legacy / Unknown region
 	if !paths.Enabled() {
@@ -74,6 +75,9 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 	if got := h.GatheringHistory()["Hero"]; len(got) != 1 {
 		t.Errorf("gathering after migrate-and-reload = %+v, want one record", got)
 	}
+	if got := h.LootHistory()["Hero"]; len(got) != 1 {
+		t.Errorf("loot after migrate-and-reload = %+v, want one record", got)
+	}
 
 	// Switch to Europe. Europe must start EMPTY: the migration marker should
 	// prevent the original legacy snapshot from being copied again.
@@ -85,6 +89,9 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 	}
 	if got := h.GatheringHistory(); len(got) != 0 {
 		t.Errorf("Europe gathering = %+v, want none", got)
+	}
+	if got := h.LootHistory(); len(got) != 0 {
+		t.Errorf("Europe loot = %+v, want none", got)
 	}
 }
 

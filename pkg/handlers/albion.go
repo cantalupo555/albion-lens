@@ -1334,6 +1334,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.loot.replace(nil, h.nowFunc())
 	clear(h.itemValues) // each server has its own market
 	h.localObject = 0
+	h.looting = lootTracker{}
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},

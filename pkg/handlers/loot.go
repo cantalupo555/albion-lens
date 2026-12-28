@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"bytes"
 	"maps"
 	"slices"
 	"sync"
@@ -95,7 +94,6 @@ type itemStack struct {
 
 // openBag is a bag or chest that the player has open.
 type openBag struct {
-	id     []byte
 	from   string
 	slots  []int64         // the stack in each slot, 0 when it is empty
 	wanted map[int64]int64 // how many of each stack the player asked for
@@ -106,7 +104,7 @@ type openBag struct {
 type lootTracker struct {
 	sources map[int64]string    // bags and chests on the map, by object
 	stacks  map[int64]itemStack // by object
-	bag     *openBag
+	bags    map[string]*openBag // open ones, by the id of the container
 }
 
 func (t *lootTracker) addSource(params photon.Params) {
@@ -146,21 +144,22 @@ func (h *AlbionHandler) handleOpenContainer(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	from, ok := h.looting.sources[number(params, 0)]
-	id := getBytes(params, 1)
+	id := getID(params, 1)
 	// What the player dropped is not loot when it is picked up again.
-	if !ok || len(id) == 0 || from == h.GetLocalPlayer() {
+	if !ok || id == "" || from == h.GetLocalPlayer() {
 		return
 	}
-	h.looting.bag = &openBag{id: id, from: from, slots: numbers(params, 3), wanted: make(map[int64]int64)}
+	if h.looting.bags == nil {
+		h.looting.bags = make(map[string]*openBag)
+	}
+	h.looting.bags[id] = &openBag{from: from, slots: numbers(params, 3), wanted: make(map[int64]int64)}
 }
 
 // handleCloseContainer has the id of the container in [0].
 func (h *AlbionHandler) handleCloseContainer(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if bag := h.looting.bag; bag != nil && bytes.Equal(bag.id, getBytes(params, 0)) {
-		h.looting.bag = nil
-	}
+	delete(h.looting.bags, getID(params, 0))
 }
 
 // handleMoveItem is the player's request to move the stack in slot [0] of the
@@ -168,9 +167,9 @@ func (h *AlbionHandler) handleCloseContainer(params photon.Params) {
 func (h *AlbionHandler) handleMoveItem(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	bag, slot := h.looting.bag, number(params, 0)
-	if bag == nil || !bytes.Equal(bag.id, getBytes(params, 1)) || bytes.Equal(bag.id, getBytes(params, 4)) ||
-		slot < 0 || slot >= int64(len(bag.slots)) {
+	id, slot := getID(params, 1), number(params, 0)
+	bag := h.looting.bags[id]
+	if bag == nil || id == getID(params, 4) || slot < 0 || slot >= int64(len(bag.slots)) {
 		return
 	}
 	object := bag.slots[slot]
@@ -182,8 +181,8 @@ func (h *AlbionHandler) handleMoveItem(params photon.Params) {
 func (h *AlbionHandler) handleMoveItems(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	bag := h.looting.bag
-	if bag == nil || !bytes.Equal(bag.id, getBytes(params, 0)) {
+	bag := h.looting.bags[getID(params, 0)]
+	if bag == nil {
 		return
 	}
 	amounts := numbers(params, 5)
@@ -199,14 +198,13 @@ func (h *AlbionHandler) handleMoveItems(params photon.Params) {
 func (h *AlbionHandler) handleContainerState(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	bag := h.looting.bag
-	if bag == nil || !bytes.Equal(bag.id, getBytes(params, 2)) {
+	bag, left := h.looting.bags[getID(params, 2)], numbers(params, 0)
+	if bag == nil || left == nil { // a list that cannot be read is not an empty bag
 		return
 	}
-	left := numbers(params, 0)
 	for _, object := range slices.Clone(bag.slots) {
 		if !slices.Contains(left, object) {
-			h.takeLocked(object)
+			h.takeLocked(bag, object)
 		}
 	}
 	bag.slots = left
@@ -218,8 +216,11 @@ func (h *AlbionHandler) handleContainerState(params photon.Params) {
 func (h *AlbionHandler) handlePutItem(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if bag := h.looting.bag; bag != nil && !bytes.Equal(bag.id, getBytes(params, 2)) {
-		h.takeLocked(number(params, 0))
+	to := getID(params, 2)
+	for id, bag := range h.looting.bags {
+		if id != to {
+			h.takeLocked(bag, number(params, 0))
+		}
 	}
 }
 
@@ -228,15 +229,14 @@ func (h *AlbionHandler) handlePutItem(params photon.Params) {
 func (h *AlbionHandler) handleDeleteItem(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if h.looting.bag != nil {
-		h.takeLocked(number(params, 0))
+	for _, bag := range h.looting.bags {
+		h.takeLocked(bag, number(params, 0))
 	}
 }
 
-// takeLocked books a stack that left the open bag, when the player asked for it.
+// takeLocked books a stack that left an open bag, when the player asked for it.
 // Someone else may empty the same bag. The caller holds fameMu.
-func (h *AlbionHandler) takeLocked(object int64) {
-	bag := h.looting.bag
+func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 	amount, ok := bag.wanted[object]
 	if !ok {
 		return
@@ -245,8 +245,9 @@ func (h *AlbionHandler) takeLocked(object int64) {
 	if i := slices.Index(bag.slots, object); i >= 0 {
 		bag.slots[i] = 0
 	}
-	stack, name := h.looting.stacks[object], h.GetLocalPlayer()
-	if name == "" || amount <= 0 {
+	stack, known := h.looting.stacks[object] // its message may not have arrived
+	name := h.GetLocalPlayer()
+	if !known || name == "" || amount <= 0 {
 		return
 	}
 	h.loot.add(name, Loot{
@@ -285,18 +286,18 @@ func (h *AlbionHandler) LoadLoot(path string) error {
 	return nil
 }
 
-// getBytes returns a copy, since the parameter is only good during the call.
-func getBytes(params photon.Params, key byte) []byte {
+// getID reads the id of a container, which the game sends as bytes.
+func getID(params photon.Params, key byte) string {
 	if params == nil {
-		return nil
+		return ""
 	}
 	v, _ := params.GetAny(key)
 	b, _ := v.([]byte)
-	return slices.Clone(b)
+	return string(b)
 }
 
 // numbers reads a list of whole numbers, which the game sends in the smallest type
-// that holds all of them.
+// that holds all of them. It returns nil when there is no such list.
 func numbers(params photon.Params, key byte) []int64 {
 	if params == nil {
 		return nil
