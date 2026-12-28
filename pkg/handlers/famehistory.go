@@ -225,20 +225,21 @@ func (f *fameHistory) extendFirst(name string, n int64) {
 	f.characters[name] = c
 }
 
-// addType gives a type to n of the fame gained on the day of at.
-func (f *fameHistory) addType(name string, at time.Time, kind fameType, n int64) {
+// addType gives a type to n of the fame gained on the day of at. It returns how
+// much of n got the type.
+func (f *fameHistory) addType(name string, at time.Time, kind fameType, n int64) int64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, known := f.characters[name]
 	if !known {
-		return
+		return 0
 	}
 	day := at.Format("2006-01-02")
 	d := c.Days[day]
 	// A profile read before the event may have booked part of it as away.
 	n = min(n, d.Gained-d.PvE-d.Gathering-d.Crafting-d.Fishing)
 	if n <= 0 {
-		return
+		return 0
 	}
 	var types FameTypes
 	current := c.CurrentTypes()
@@ -261,10 +262,32 @@ func (f *fameHistory) addType(name string, at time.Time, kind fameType, n int64)
 	case fameFishing:
 		d.Fishing += n // the profile has no field for it
 	default:
-		return
+		return 0
 	}
 	types.Accounted += n
 	if current != nil {
+		c.Types, d.Types = &types, &types
+	}
+	c.Days[day] = d
+	f.characters[name] = c
+	return n
+}
+
+// removePvE takes back what addType booked as PvE on the day of at.
+func (f *fameHistory) removePvE(name string, at time.Time, n int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, known := f.characters[name]
+	if !known {
+		return
+	}
+	day := at.Format("2006-01-02")
+	d := c.Days[day]
+	d.PvE -= n
+	if current := c.CurrentTypes(); current != nil {
+		types := *current
+		types.PvE -= n
+		types.Accounted -= n
 		c.Types, d.Types = &types, &types
 	}
 	c.Days[day] = d
