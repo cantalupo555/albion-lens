@@ -634,16 +634,18 @@ func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 		}
 	}
 
-	// A corrupt fame history alone is enough for an error.
-	fresh := newPersistPaths("", func(string, string, ...any) {})
-	if err := fresh.Save(handlers.NewAlbionHandler()); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "albion-lens", fameHistoryFile), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := fresh.Load(h); err == nil {
-		t.Error("expected error from load with a corrupt fame history, got nil")
+	// One corrupt history alone is enough for an error.
+	for _, name := range []string{fameHistoryFile, gatheringFile} {
+		fresh := newPersistPaths("", func(string, string, ...any) {})
+		if err := fresh.Save(handlers.NewAlbionHandler()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "albion-lens", name), []byte("{bad"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := fresh.Load(h); err == nil {
+			t.Errorf("expected error from load with only %s corrupt, got nil", name)
+		}
 	}
 }
 
@@ -753,16 +755,22 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 
 // TestPersistPathsSaveReportsFameHistoryFailure checks that a failure of the
 // last file alone is not reported as a successful save.
-func TestPersistPathsSaveReportsFameHistoryFailure(t *testing.T) {
+func TestPersistPathsSaveReportsHistoryFailure(t *testing.T) {
+	for _, name := range []string{fameHistoryFile, gatheringFile} {
+		t.Run(name, func(t *testing.T) { testSaveFailure(t, name) })
+	}
+}
+
+func testSaveFailure(t *testing.T, name string) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)
 	paths := newPersistPaths("", nil)
 	// A directory in the file's place cannot be replaced by the save.
-	if err := os.MkdirAll(filepath.Join(root, "albion-lens", fameHistoryFile, "x"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "albion-lens", name, "x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := paths.Save(handlers.NewAlbionHandler()); err == nil {
-		t.Error("save succeeded although the fame history could not be written")
+		t.Errorf("save succeeded although %s could not be written", name)
 	}
 	if _, err := os.Stat(filepath.Join(root, "albion-lens", killDeathLogFile)); err != nil {
 		t.Errorf("the other files were not saved: %v", err)

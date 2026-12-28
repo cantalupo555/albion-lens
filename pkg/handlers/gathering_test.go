@@ -79,6 +79,15 @@ func TestGatheringIsJoined(t *testing.T) {
 	)
 }
 
+func TestGatheringIgnoresNegativeAmounts(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	harvest(h, int32(gatherer), int16(979), int16(-1), byte(2), byte(3))
+	harvest(h, int32(gatherer), int16(979), byte(4), int16(-1), byte(1))
+	harvest(h, int32(gatherer), int16(979), byte(5), byte(1), int16(-1))
+	checkGathering(t, h, Gathering{Item: "T5_ROCK", Map: "3205", First: now, Last: now, Harvests: 3, Amount: 16, Bonus: 3, Premium: 4})
+}
+
 func TestGatheringByDay(t *testing.T) {
 	now := time.Date(2026, 12, 27, 23, 59, 0, 0, time.Local)
 	h := gatheringHandler(&now)
@@ -108,6 +117,7 @@ func TestGatheringOfOthers(t *testing.T) {
 	harvest(h, int32(gatherer+1), int16(979), byte(1), nil, nil)
 	harvest(h, nil, int16(979), byte(1), nil, nil)
 	harvest(h, int32(gatherer), int16(979), byte(0), nil, nil)
+	harvest(h, int32(gatherer), int16(979), int16(-1), int16(-1), int16(-1))
 	h.OnEvent(byte(events.EventHarvestFinished), nil)
 	enterMap(h, int32(77), "9999")
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil) // the number of the last map
@@ -122,12 +132,15 @@ func TestGatheringAfterALateStart(t *testing.T) {
 	harvest(h, nil, int16(979), byte(1), nil, nil)
 	checkGathering(t, h)
 	sendEvent(h, events.EventUpdateFame, photon.MapParams{0: int32(gatherer), 1: int64(14028473127181), 2: int32(652500), 3: int32(202500)})
-	sendEvent(h, events.EventUpdateFame, photon.MapParams{1: int64(14028473127181)}) // names no one
+	sendEvent(h, events.EventUpdateFame, photon.MapParams{1: int64(14028474000000), 2: int32(870000)}) // names no one
+	// The total is lower than ours, so it is about someone else.
+	sendEvent(h, events.EventUpdateFame, photon.MapParams{0: int32(gatherer + 1), 1: int64(9000000000000), 2: int32(652500)})
+	harvest(h, int32(gatherer+1), int16(979), byte(2), nil, nil)
 	harvest(h, int32(gatherer), int16(979), byte(1), nil, nil)
 	checkGathering(t, h, Gathering{Item: "#979", First: now, Last: now, Harvests: 1, Amount: 1}) // without the game's files
 
 	unknown := NewAlbionHandler()
-	sendEvent(unknown, events.EventUpdateFame, photon.MapParams{0: int32(gatherer), 1: int64(14028473127181)})
+	sendEvent(unknown, events.EventUpdateFame, photon.MapParams{0: int32(gatherer), 1: int64(14028473127181), 2: int32(652500)})
 	harvest(unknown, int32(gatherer), int16(979), byte(1), nil, nil)
 	if got := unknown.GatheringHistory(); len(got) != 0 {
 		t.Errorf("history without a character = %+v", got)

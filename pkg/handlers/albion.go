@@ -890,9 +890,6 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			h.SetLocalPlayer(name)
 			h.handleJoinReSpec(name, parameters)
 			h.handleJoinPoints(name, parameters)
-			h.fameMu.Lock()
-			h.setLocalObject(parameters)
-			h.fameMu.Unlock()
 			h.updateBalance(parameters, 33, 34)
 		} else {
 			h.debugNotify("OpJoin response had no player name", nil)
@@ -908,6 +905,13 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 				ClusterIndex: mapIndex,
 				MapType:      ParseMapType(mapIndex),
 			})
+		}
+		// Only now, so that another device's harvest on the new map cannot be
+		// kept with the old one.
+		if getString(parameters, 2) != "" {
+			h.fameMu.Lock()
+			h.setLocalObject(parameters)
+			h.fameMu.Unlock()
 		}
 
 		// Debug: surface the full OpJoin map identity for live confirmation.
@@ -1489,13 +1493,13 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 
 	now := h.nowFunc()
 	h.fameMu.Lock()
-	h.setLocalObject(params)
 	from, to := h.followFameLocked(total, reported, now)
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
 	gained := to/10000 - from/10000
-	if to > from {
+	if to > from { // the event is about this character
 		h.lastGrowth = now
+		h.setLocalObject(params)
 	} else {
 		h.mealFameLocked(total, reported, now)
 	}
