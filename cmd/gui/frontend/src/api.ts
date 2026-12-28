@@ -330,3 +330,23 @@ export const METHOD_GET_PROGRESS =
 export function getProgress(): Promise<ProgressDTO> {
   return Call.ByName(METHOD_GET_PROGRESS) as Promise<ProgressDTO>;
 }
+
+/** A release newer than the running version. */
+export interface UpdateDTO {
+  version: string;
+  current: string;
+}
+
+export const METHOD_CHECK_UPDATE =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.CheckUpdate";
+export const METHOD_OPEN_UPDATE_PAGE =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.OpenUpdatePage";
+
+/** null when the running version is the newest. */
+export function checkUpdate(): Promise<UpdateDTO | null> {
+  return Call.ByName(METHOD_CHECK_UPDATE) as Promise<UpdateDTO | null>;
+}
+
+export function openUpdatePage(): Promise<void> {
+  return Call.ByName(METHOD_OPEN_UPDATE_PAGE) as Promise<void>;
+}

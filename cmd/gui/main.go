@@ -17,6 +17,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/internal/icons"
 	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/internal/update"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/capture"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -25,6 +26,10 @@ import (
 // linuxAppID identifies the window to Linux desktops. It must equal the base
 // name of the installed .desktop file, or the taskbar shows a generic icon.
 const linuxAppID = "io.github.cantalupo555.albionlens"
+
+// appVersion is stamped by release builds via -ldflags "-X main.appVersion=<version>".
+// Without it the app does not look for new versions.
+var appVersion string
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -236,6 +241,8 @@ func main() {
 		},
 		Emitter:    emitter,
 		PickFolder: func() (string, error) { return pickGameFolder(app, window) },
+		Updates:    update.New(appVersion),
+		OpenURL:    func(url string) error { return app.Browser.OpenURL(url) },
 	})
 
 	app = application.New(appOptions(svc))

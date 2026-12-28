@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -551,5 +552,25 @@ func TestWithoutCancelError(t *testing.T) {
 		if folder, err := withoutCancelError(tc.folder, tc.err); folder != tc.folder || err != tc.wantErr {
 			t.Errorf("%q, %v: got %q, %v", tc.folder, tc.err, folder, err)
 		}
+	}
+}
+
+// Without the version the app never tells about new ones, and nothing else shows it.
+func TestReleasesStampTheVersion(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builds := regexp.MustCompile(`go build -tags production,gui .*`).FindAllString(string(workflow), -1)
+	if len(builds) != 3 {
+		t.Errorf("%d builds of the desktop app, want 3", len(builds))
+	}
+	for _, build := range builds {
+		if !strings.Contains(build, "-X main.appVersion=${{ steps.version.outputs.VERSION }}") {
+			t.Errorf("no version in %s", build)
+		}
+	}
+	if appVersion != "" {
+		t.Errorf("version %q in a build that is not a release", appVersion)
 	}
 }

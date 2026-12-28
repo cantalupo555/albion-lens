@@ -5,6 +5,8 @@ const h = vi.hoisted(() => ({ setDebugCalls: [] as boolean[] }));
 
 vi.mock("./api", () => ({
   chooseGameFolder: async () => {},
+  checkUpdate: async () => null,
+  openUpdatePage: async () => {},
   setDebug: async (b: boolean) => {
     h.setDebugCalls.push(b);
   },
@@ -36,7 +38,8 @@ describe("Settings view", () => {
     const html = renderToString(() => createComponent(Settings, {}));
     expect(html).toContain("Debug");
     expect(html).not.toContain("Discovery"); // on the diagnostics page
-    expect(html).toContain("checked");
+    const start = html.indexOf('id="settings-debug-toggle"');
+    expect(html.slice(start, html.indexOf(">", start))).toContain("checked");
     expect(html).not.toContain('role="alert"');
     expect(h.setDebugCalls).toEqual([]);
   });
@@ -59,7 +62,8 @@ describe("Settings view", () => {
     const html = renderToString(() => createComponent(Settings, {}));
     expect(html).toContain("Debug");
     expect(html).not.toContain("Discovery"); // on the diagnostics page
-    expect(html).not.toContain("checked");
+    const start = html.indexOf('id="settings-debug-toggle"');
+    expect(html.slice(start, html.indexOf(">", start))).not.toContain("checked");
     expect(html).not.toContain('role="alert"');
     expect(h.setDebugCalls).toEqual([]);
   });

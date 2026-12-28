@@ -2,6 +2,7 @@ import { Errored, flush, onCleanup, onSettled, Show } from "solid-js";
 import { getSnapshot, onEvents, onLog, onSnapshot, setDebug } from "./api";
 import Sidebar, { viewLabel } from "./components/Sidebar";
 import TopBar from "./components/TopBar";
+import UpdateNotice from "./components/UpdateNotice";
 import { loadDebugPreference } from "./settingsStorage";
 import {
   activeView,
@@ -10,6 +11,7 @@ import {
   setActiveView,
   startSnapshotSync,
 } from "./store";
+import { lookForUpdate } from "./updates";
 import Dashboard from "./views/Dashboard";
 import DebugFilter from "./views/DebugFilter";
 import Diagnostics, { diagnosticsLabel } from "./views/Diagnostics";
@@ -36,6 +38,7 @@ export default function App() {
     setDebug,
     loadDebugPreference,
   });
+  void lookForUpdate();
 
   // Keyboard view switching (TUI tab parity). Registered in onSettled so
   // SSR rendering never touches window; removed on cleanup. Focus moves
@@ -69,6 +72,7 @@ export default function App() {
           {viewLabel(activeView()) ?? diagnosticsLabel(activeView())}
         </p>
         <TopBar />
+        <UpdateNotice />
         <Show when={loadError()}>
           <p
             role="alert"

@@ -26,11 +26,13 @@ vi.mock("@wailsio/runtime", () => ({
 }));
 
 import {
+  checkUpdate,
   chooseGameFolder,
   getSnapshot,
   onEvents,
   onLog,
   onSnapshot,
+  openUpdatePage,
   setDebug,
   setDebugHidden,
   startPlaySession,
@@ -106,6 +108,15 @@ describe("api runtime wrappers", () => {
     await chooseGameFolder();
     expect(h.byNameCalls).toEqual([
       ["github.com/cantalupo555/albion-lens/internal/gui.Service.ChooseGameFolder"],
+    ]);
+  });
+
+  it("asks about updates with the full FQNs", async () => {
+    await checkUpdate();
+    await openUpdatePage();
+    expect(h.byNameCalls).toEqual([
+      ["github.com/cantalupo555/albion-lens/internal/gui.Service.CheckUpdate"],
+      ["github.com/cantalupo555/albion-lens/internal/gui.Service.OpenUpdatePage"],
     ]);
   });
 
