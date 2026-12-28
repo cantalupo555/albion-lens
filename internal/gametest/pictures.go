@@ -2,6 +2,7 @@ package gametest
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"os"
 	"path/filepath"
@@ -15,9 +16,11 @@ type Sheet struct {
 	Format   int32               // 4, which is RGBA, when zero
 	Shift    int64               // moves its pixels away from where they are
 	Cut      int                 // bytes left out at the end of the description
+	Width    int                 // SheetWidth when zero
+	Height   int                 // SheetHeight when zero
 }
 
-// SheetWidth and SheetHeight are the size of every sheet.
+// SheetWidth and SheetHeight are the usual size of a sheet.
 const (
 	SheetWidth  = 8
 	SheetHeight = 6
@@ -39,10 +42,11 @@ func WritePictures(t testing.TB, folder string, sheets ...Sheet) {
 	}
 	objects := []object{{1, 0, []byte("something else")}, {2, 3, make([]byte, 80)}}
 	for i, sheet := range sheets {
+		width, height := cmp.Or(sheet.Width, SheetWidth), cmp.Or(sheet.Height, SheetHeight)
 		script, material, texture := int64(i*3+10), int64(i*3+11), int64(i*3+12)
 		var body unityFile
 		body.add(int32(0), int64(1), int32(1), int32(1), int64(2202), int32(0))
-		body.add(int32(SheetWidth), int32(SheetHeight), int32(0), material, int32(len(sheet.Pictures)))
+		body.add(int32(width), int32(height), int32(0), material, int32(len(sheet.Pictures)))
 		for name, place := range sheet.Pictures {
 			body.text(name)
 			body.add(place, [14]int32{})
@@ -56,19 +60,15 @@ func WritePictures(t testing.TB, folder string, sheets ...Sheet) {
 		body.add(int32(0), texture, [4]float32{1, 1})
 		objects = append(objects, object{material, 1, body.Bytes()})
 
-		format := sheet.Format
-		if format == 0 {
-			format = 4
-		}
 		body = unityFile{}
 		body.text("ItemAtlas")
-		body.add(int32(0), int32(SheetWidth), int32(SheetHeight), int32(SheetWidth*SheetHeight*4), int32(0), format, [10]int32{})
-		body.add(int64(len(pixels))+sheet.Shift, int32(SheetWidth*SheetHeight*4))
+		body.add(int32(0), int32(width), int32(height), int32(width*height*4), int32(0), cmp.Or(sheet.Format, 4), [10]int32{})
+		body.add(int64(len(pixels))+sheet.Shift, int32(width*height*4))
 		body.text(pixelsFile)
 		objects = append(objects, object{texture, 2, body.Bytes()})
 
-		for y := SheetHeight - 1; y >= 0; y-- { // from the bottom up
-			for x := range SheetWidth {
+		for y := height - 1; y >= 0; y-- { // from the bottom up
+			for x := range width {
 				color := PixelAt(i, x, y)
 				pixels = append(pixels, color[:]...)
 			}

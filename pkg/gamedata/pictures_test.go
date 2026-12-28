@@ -127,12 +127,19 @@ func TestPicturesFollowTheGame(t *testing.T) {
 		}
 		checkPicture(t, data, 0, place)
 	}
-	// The user chose another folder.
-	second := pictureFolder(t, gametest.Sheet{Pictures: places{"BONE": {0, 0, 2, 2}}})
-	setTimes(second, 1, 1)
-	if _, err := pictures.PNG(second, "BONE"); err != nil {
-		t.Error(err)
+	// The user chose another folder, with files of the same time and size.
+	gametest.WritePictures(t, first, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}})
+	setTimes(first, 2, 2)
+	if _, err := pictures.PNG(first, "COIN"); err != nil {
+		t.Fatal(err)
 	}
+	place := [4]int32{5, 2, 2, 2}
+	second := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": place}})
+	setTimes(second, 2, 2)
+	if data, err = pictures.PNG(second, "COIN"); err != nil {
+		t.Fatal(err)
+	}
+	checkPicture(t, data, 0, place)
 	if _, err := pictures.PNG(t.TempDir(), "BONE"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("without the files: %v", err)
 	}
@@ -147,6 +154,8 @@ func TestPicturesLeaveOutWhatTheyCannotRead(t *testing.T) {
 		"too high":   {Pictures: places{"BAD": {0, 5, 2, 2}}},
 		"negative":   {Pictures: places{"BAD": {-1, 0, 2, 2}}},
 		"empty":      {Pictures: places{"BAD": {0, 0, 0, 2}}},
+		"huge":       {Pictures: places{"BAD": {0, 0, maxPicture + 1, 2}}, Width: maxPicture + 1},
+		"huge below": {Pictures: places{"BAD": {0, 0, 2, maxPicture + 1}}, Height: maxPicture + 1},
 		"overflow":   {Pictures: places{"BAD": {1<<31 - 1, 0, 2, 2}}},
 		"far away":   {Pictures: places{"BAD": {0, 0, 2, 2}}, Shift: 1 << 40},
 		"before":     {Pictures: places{"BAD": {0, 0, 2, 2}}, Shift: -1 << 40},
@@ -213,6 +222,13 @@ func TestPicturesByTheNameTheGameUses(t *testing.T) {
 		}
 		checkPicture(t, data, 0, [4]int32{x, 0, 1, 1})
 	}
+	// An update may change only the names.
+	gametest.Write(t, folder, map[string]string{"items": `<items><item uniquename="T4_MORTAR" uisprite="TRASH" /></items>`})
+	data, err := pictures.PNG(folder, "T4_MORTAR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPicture(t, data, 0, [4]int32{0, 0, 1, 1})
 }
 
 // Whatever an update of the game does to the file, the app must go on.
@@ -245,5 +261,19 @@ func TestPicturesOfAnotherLayout(t *testing.T) {
 	}
 	if err := read(whole); err != nil {
 		t.Error(err)
+	}
+	// The reason stays the same when it is asked for again.
+	_ = read(whole[:60])
+	var pictures Pictures
+	for range 2 {
+		if _, err := pictures.PNG(folder, "COIN"); !errors.Is(err, errAssets) {
+			t.Errorf("got %v", err)
+		}
+	}
+	if err := os.WriteFile(path, whole, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pictures.PNG(folder, "COIN"); err != nil {
+		t.Errorf("after an update that can be read: %v", err)
 	}
 }

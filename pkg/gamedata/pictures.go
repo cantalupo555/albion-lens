@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -48,7 +49,7 @@ var (
 type Pictures struct {
 	mu      sync.Mutex
 	folder  string
-	files   [2]fileStamp
+	files   [3]fileStamp
 	sprites map[string]sprite
 	names   map[string]string // of the pictures, for the items that tell it
 	err     error
@@ -82,9 +83,12 @@ func (p *Pictures) PNG(folder, name string) ([]byte, error) {
 
 // find reads the description again only when the game was updated.
 func (p *Pictures) find(folder, name string) (sprite, error) {
-	var files [2]fileStamp
-	for i, file := range []string{assetsFile, pixelsFile} {
-		info, err := os.Stat(filepath.Join(folder, "..", "..", file))
+	var files [3]fileStamp
+	for i, file := range []string{filepath.Join("..", "..", assetsFile), filepath.Join("..", "..", pixelsFile), itemsFile} {
+		info, err := os.Stat(filepath.Join(folder, file))
+		if file == itemsFile && err != nil {
+			continue // it only tells more names
+		}
 		if err != nil {
 			return sprite{}, err
 		}
@@ -92,7 +96,7 @@ func (p *Pictures) find(folder, name string) (sprite, error) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.folder != folder || !p.files[0].equal(files[0]) || !p.files[1].equal(files[1]) {
+	if p.folder != folder || !slices.EqualFunc(p.files[:], files[:], fileStamp.equal) {
 		p.sprites, p.err = readSprites(filepath.Join(folder, "..", "..", assetsFile))
 		p.names = readPictureNames(folder)
 		p.folder, p.files = folder, files
