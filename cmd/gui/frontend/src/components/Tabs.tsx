@@ -10,7 +10,7 @@ export default function Tabs<T extends string>(props: {
 }) {
   const onKeyDown = (e: KeyboardEvent & { currentTarget: HTMLElement }) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (!step) {
+    if (!step || e.altKey || e.ctrlKey || e.metaKey) {
       return;
     }
     e.preventDefault();

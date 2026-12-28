@@ -377,9 +377,10 @@ it("searches what others took", async () => {
 
 it("moves between the tabs with the arrow keys", async () => {
   await open(read());
-  const key = (name: string) => {
+  const key = (name: string, held: KeyboardEventInit = {}) => {
     const list = document.querySelector('[role="tablist"]');
-    const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+    const init = { key: name, bubbles: true, cancelable: true, ...held };
+    const event = new KeyboardEvent("keydown", init);
     list?.dispatchEvent(event);
     flush();
     const on = document.querySelector('[role="tab"][aria-selected="true"]');
@@ -396,6 +397,9 @@ it("moves between the tabs with the arrow keys", async () => {
   expect(key("ArrowRight")).toEqual(others);
   // The other keys keep what they do, such as Enter.
   expect(key("Enter")).toEqual({ ...others, prevented: false });
+  for (const held of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    expect(key("ArrowLeft", held)).toEqual({ ...others, prevented: false });
+  }
   expect(key("ArrowRight")).toEqual(mine);
   expect(key("ArrowLeft")).toEqual(others);
   const panel = document.querySelector('[role="tabpanel"]');
