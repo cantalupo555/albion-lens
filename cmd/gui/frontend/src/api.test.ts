@@ -28,6 +28,9 @@ vi.mock("@wailsio/runtime", () => ({
 import {
   checkUpdate,
   chooseGameFolder,
+  getGathering,
+  getLoot,
+  getProgress,
   getSnapshot,
   onEvents,
   onLog,
@@ -65,6 +68,21 @@ describe("api runtime wrappers", () => {
   it("getSnapshot propagates ByName rejection", async () => {
     h.nextError = new Error("boom");
     await expect(getSnapshot()).rejects.toThrow("boom");
+  });
+
+  it.each([
+    ["GetProgress", getProgress],
+    ["GetGathering", getGathering],
+    ["GetLoot", getLoot],
+  ])("%s is called by its full name, and its answer is passed on", async (method, call) => {
+    const sentinel = { characters: [] };
+    h.nextValue = sentinel;
+    await expect(call()).resolves.toBe(sentinel);
+    expect(h.byNameCalls).toEqual([
+      [`github.com/cantalupo555/albion-lens/internal/gui.Service.${method}`],
+    ]);
+    h.nextError = new Error("boom");
+    await expect(call()).rejects.toThrow("boom");
   });
 
   it("setDebug calls ByName with the FQN and the flag", async () => {

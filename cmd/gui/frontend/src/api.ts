@@ -394,6 +394,62 @@ export interface GatheringDTO {
   error: string;
 }
 
+/** An item with the value of one, in silver. */
+export interface LootBestDTO {
+  name: string;
+  value: number;
+}
+
+/** Sums of the loot of a period. */
+export interface LootTotalsDTO {
+  records: number;
+  amount: number;
+  value: number; // silver, as the game estimated it
+  unvalued: number; // the part of amount without a known value
+  active_ms: number; // without the long pauses
+  best: LootBestDTO | null; // null when no value is known
+}
+
+export type LootPeriods = Record<"session" | "today" | "week" | "month" | "all", LootTotalsDTO>;
+
+/** An item taken from one kind of source on one map, without a long pause. */
+export interface LootRecordDTO {
+  item: string; // unique name
+  item_name: string;
+  quality: number; // 1 to 5, or 0 for items without one
+  from: string; // as the game sends it
+  from_name: string;
+  map: string;
+  map_name: string;
+  first: string;
+  last: string;
+  amount: number;
+  value: number; // silver, for amount
+  valued: boolean;
+}
+
+export interface CharacterLootDTO {
+  name: string;
+  server: string;
+  current: boolean;
+  since: string;
+  periods: LootPeriods;
+  /** The last taken come first, so those of a period are at the start. May be cut. */
+  records: LootRecordDTO[];
+}
+
+/** error tells which histories could not be read; the others are still there. */
+export interface LootDTO {
+  characters: CharacterLootDTO[];
+  error: string;
+}
+
+export const METHOD_GET_LOOT = "github.com/cantalupo555/albion-lens/internal/gui.Service.GetLoot";
+
+export function getLoot(): Promise<LootDTO> {
+  return Call.ByName(METHOD_GET_LOOT) as Promise<LootDTO>;
+}
+
 export const METHOD_GET_GATHERING =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.GetGathering";
 
