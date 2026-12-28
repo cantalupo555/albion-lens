@@ -394,14 +394,17 @@ func TestGetAsksTheGameForWhatTheServiceLacks(t *testing.T) {
 	if _, err := store.Get(t.Context(), "COIN"); !errors.Is(err, ErrUnknown) {
 		t.Errorf("without the game: %v", err)
 	}
-	picture = []byte(png)
-	for range 2 {
-		if icon, err := store.Get(t.Context(), "COIN"); err != nil || string(icon) != png {
+	for _, version := range []string{"old", "new"} { // an update of the game
+		picture = []byte(png + version)
+		if icon, err := store.Get(t.Context(), "COIN"); err != nil || string(icon) != string(picture) {
 			t.Errorf("got %q, %v", icon, err)
 		}
 	}
-	if len(asked) != 2 || requests.Load() != 1 {
-		t.Errorf("asked the game for %v and the service %d times; want it stored", asked, requests.Load())
+	if len(asked) != 3 || requests.Load() != 1 {
+		t.Errorf("asked the game for %v and the service %d times", asked, requests.Load())
+	}
+	if files, _ := os.ReadDir(folder); len(files) != 0 {
+		t.Errorf("stored %v, which would never change", files)
 	}
 }
 

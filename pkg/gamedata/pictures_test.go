@@ -2,12 +2,14 @@ package gamedata
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"image/color"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -156,6 +158,9 @@ func TestPicturesLeaveOutWhatTheyCannotRead(t *testing.T) {
 		"empty":      {Pictures: places{"BAD": {0, 0, 0, 2}}},
 		"huge":       {Pictures: places{"BAD": {0, 0, maxPicture + 1, 2}}, Width: maxPicture + 1},
 		"huge below": {Pictures: places{"BAD": {0, 0, 2, maxPicture + 1}}, Height: maxPicture + 1},
+		"negative y": {Pictures: places{"BAD": {0, -1, 2, 2}}},
+		"flat":       {Pictures: places{"BAD": {0, 0, 2, 0}}},
+		"short":      {Pictures: places{"BAD": {0, 0, 2, 2}}, Missing: 1},
 		"overflow":   {Pictures: places{"BAD": {1<<31 - 1, 0, 2, 2}}},
 		"far away":   {Pictures: places{"BAD": {0, 0, 2, 2}}, Shift: 1 << 40},
 		"before":     {Pictures: places{"BAD": {0, 0, 2, 2}}, Shift: -1 << 40},
@@ -231,6 +236,41 @@ func TestPicturesByTheNameTheGameUses(t *testing.T) {
 	checkPicture(t, data, 0, [4]int32{0, 0, 1, 1})
 }
 
+// A wrong length must not make the app go through a list that is not there.
+func TestPicturesOfALongList(t *testing.T) {
+	const length = 8 << 20
+	file := make([]byte, 48, 48+20+length)
+	binary.BigEndian.PutUint32(file[8:], assetsVersion)
+	binary.BigEndian.PutUint32(file[20:], 20+length)
+	file = append(file, "6000.3.12f1\x00\x18\x00\x00\x00\x00"...)
+	file = binary.LittleEndian.AppendUint32(file, length-100)
+	file = file[:cap(file)]
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, _, err := readAssetIndex(bytes.NewReader(file))
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, errAssets) {
+		t.Errorf("got %v", err)
+	}
+	// Reading the file itself takes a few times its size.
+	if used := after.TotalAlloc - before.TotalAlloc; used > 10*length {
+		t.Errorf("took %d MB for a file of %d MB", used>>20, length>>20)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) ReadAt(p []byte, _ int64) (int, error) { return len(p), nil }
+
+func TestPicturesOfAHugeAsset(t *testing.T) {
+	if got := (asset{size: maxAsset}).read(zeros{}); len(got) != maxAsset {
+		t.Errorf("read %d bytes of the largest", len(got))
+	}
+	if got := (asset{size: maxAsset + 1}).read(zeros{}); got != nil {
+		t.Errorf("read %d bytes", len(got))
+	}
+}
+
 // Whatever an update of the game does to the file, the app must go on.
 func TestPicturesOfAnotherLayout(t *testing.T) {
 	folder := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}})
@@ -261,6 +301,10 @@ func TestPicturesOfAnotherLayout(t *testing.T) {
 	}
 	if err := read(whole); err != nil {
 		t.Error(err)
+	}
+	hidden := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}, Format: 12})
+	if _, err := new(Pictures).PNG(hidden, "COIN"); !errors.Is(err, errAssets) {
+		t.Errorf("without a sheet that can be read: %v", err)
 	}
 	// The reason stays the same when it is asked for again.
 	_ = read(whole[:60])

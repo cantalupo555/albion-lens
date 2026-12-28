@@ -201,7 +201,7 @@ func readAssetIndex(file io.ReaderAt) (scripts []asset, others map[int64]asset, 
 		return nil, nil, errAssets
 	}
 	var classes []int32
-	for range in.count() {
+	for range in.count(4 + 1 + 2 + 16) {
 		class := in.int32()
 		in.skip(1 + 2 + 16)
 		if class == classScript {
@@ -210,7 +210,7 @@ func readAssetIndex(file io.ReaderAt) (scripts []asset, others map[int64]asset, 
 		classes = append(classes, class)
 	}
 	others = make(map[int64]asset)
-	for range in.count() {
+	for range in.count(8 + 8 + 4 + 4) {
 		in.align()
 		number := in.int64()
 		object := asset{start: data + in.int64(), size: uint32(in.int32())}
@@ -236,7 +236,7 @@ func readAssetIndex(file io.ReaderAt) (scripts []asset, others map[int64]asset, 
 func readSheet(file io.ReaderAt, script asset, others map[int64]asset, sprites map[string]sprite) {
 	const headSize = 56
 	head := make([]byte, headSize)
-	if script.size < headSize || script.size > maxAsset {
+	if script.size < headSize {
 		return
 	}
 	if _, err := file.ReadAt(head, script.start); err != nil {
@@ -254,7 +254,7 @@ func readSheet(file io.ReaderAt, script asset, others map[int64]asset, sprites m
 	}
 	in = &assetReader{data: script.read(file), at: headSize - 4}
 	found := make(map[string]sprite)
-	for range in.count() {
+	for range in.count(4 + 18*4) {
 		name := in.string()
 		x, y, w, h := in.int32(), in.int32(), in.int32(), in.int32()
 		in.skip(14 * 4) // borders and margins
@@ -343,11 +343,11 @@ func (r *assetReader) int32() int32  { return int32(binary.LittleEndian.Uint32(r
 func (r *assetReader) int64() int64  { return int64(binary.LittleEndian.Uint64(r.next(8))) }
 func (r *assetReader) align()        { r.skip(-r.at & 3) }
 
-// count is the length of a list. Every entry has at least one byte, so a larger
-// number is wrong.
-func (r *assetReader) count() int {
+// count is the length of a list. A list that does not fit, when every entry has at
+// least size bytes, is wrong: going through it could take all the memory.
+func (r *assetReader) count(size int) int {
 	count := int(r.int32())
-	if count < 0 || count > len(r.data)-r.at {
+	if count < 0 || count > (len(r.data)-r.at)/size {
 		r.failed = true
 		return 0
 	}
@@ -355,7 +355,7 @@ func (r *assetReader) count() int {
 }
 
 func (r *assetReader) string() string {
-	text := string(r.next(r.count()))
+	text := string(r.next(r.count(1)))
 	r.align()
 	return text
 }

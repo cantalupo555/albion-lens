@@ -1,7 +1,7 @@
 // Package icons gives the interface the pictures of the game's items. Each one is
 // downloaded from the game's official image service the first time it is needed,
-// and read from the disk afterwards. The ones that the service does not have come from
-// the installed game.
+// and read from the disk afterwards. The ones that the service does not have are read
+// from the installed game each time.
 package icons
 
 import (
@@ -119,9 +119,10 @@ func (s *Store) load(name string) ([]byte, error) {
 	}
 	icon, err := s.fromService(name)
 	if errors.Is(err, ErrUnknown) && s.game != nil {
-		// Asked again each time: the game may not have been found yet.
+		// Neither the answer nor the picture is kept: the game may be found later,
+		// updated or replaced by another one.
 		if picture, gameErr := s.fromGame(name); gameErr == nil {
-			icon, err = picture, nil
+			return picture, nil
 		}
 	}
 	if err != nil {

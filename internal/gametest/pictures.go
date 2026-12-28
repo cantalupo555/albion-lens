@@ -16,6 +16,7 @@ type Sheet struct {
 	Format   int32               // 4, which is RGBA, when zero
 	Shift    int64               // moves its pixels away from where they are
 	Cut      int                 // bytes left out at the end of the description
+	Missing  int32               // bytes that its pixels say to be short of
 	Width    int                 // SheetWidth when zero
 	Height   int                 // SheetHeight when zero
 }
@@ -51,6 +52,9 @@ func WritePictures(t testing.TB, folder string, sheets ...Sheet) {
 			body.text(name)
 			body.add(place, [14]int32{})
 		}
+		if sheet.Cut < 0 || sheet.Cut > body.Len() {
+			t.Fatalf("cannot cut %d of %d bytes", sheet.Cut, body.Len())
+		}
 		objects = append(objects, object{script, 3, body.Bytes()[:body.Len()-sheet.Cut]})
 
 		body = unityFile{}
@@ -63,7 +67,7 @@ func WritePictures(t testing.TB, folder string, sheets ...Sheet) {
 		body = unityFile{}
 		body.text("ItemAtlas")
 		body.add(int32(0), int32(width), int32(height), int32(width*height*4), int32(0), cmp.Or(sheet.Format, 4), [10]int32{})
-		body.add(int64(len(pixels))+sheet.Shift, int32(width*height*4))
+		body.add(int64(len(pixels))+sheet.Shift, int32(width*height*4)-sheet.Missing)
 		body.text(pixelsFile)
 		objects = append(objects, object{texture, 2, body.Bytes()})
 
