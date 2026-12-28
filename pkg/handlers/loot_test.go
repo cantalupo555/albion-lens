@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -110,7 +111,7 @@ func TestSourceName(t *testing.T) {
 	if got := h.SourceName(mobName); got != mobName {
 		t.Errorf("without the game = %q", got)
 	}
-	h.sources.Store(&map[string]string{mobName: "Keeper", "SOLO_CHEST": "Common Chest"})
+	h.LoadGameData(&gamedata.Data{Sources: map[string]string{mobName: "Keeper", "SOLO_CHEST": "Common Chest"}})
 	for from, want := range map[string]string{
 		mobName: "Keeper", "@mob_keeper": "Keeper", "SOLO_CHEST": "Common Chest",
 		"Solo_Chest": "Solo_Chest", // could be a player

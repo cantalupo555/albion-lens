@@ -121,6 +121,7 @@ const (
   <LootChest uniquename="KEEPER_SOLO_CHEST_STANDARD" namelocatag="@lootchest_name_standard"><LootChest uniquename="NESTED" namelocatag="@LEVEL_3" /></LootChest>
   <LootChest uniquename="KEEPER_SOLO_CHEST_NAMELESS" namelocatag="@LOOTCHEST_UNKNOWN" />
   <LootChest uniquename="KEEPER_SOLO_CHEST_OLD" />
+  <LootChest namelocatag="@LOOTCHEST_NAME_STANDARD" />
   <LootChestSpawnpointPersonal uniquename="SPAWN" namelocatag="@LEVEL_3" />
 </LootChests>`
 )
