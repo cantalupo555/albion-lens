@@ -613,7 +613,7 @@ func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	corrupt := []string{sessionStatsFile, killDeathLogFile, fameHistoryFile}
+	corrupt := []string{sessionStatsFile, killDeathLogFile, fameHistoryFile, gatheringFile}
 	for _, name := range corrupt {
 		if err := os.WriteFile(filepath.Join(root, "albion-lens", name), []byte("{bad"), 0o644); err != nil {
 			t.Fatal(err)

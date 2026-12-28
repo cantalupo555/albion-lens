@@ -427,6 +427,12 @@ type AlbionHandler struct {
 	// Total fame of each character over time, persisted to disk.
 	fameHistory fameHistory
 
+	// What each character gathered, persisted to disk too.
+	gathering gatheringHistory
+	// localObject is the number of the local player on the current map, 0 until
+	// it is known. fameMu guards it.
+	localObject int64
+
 	// Cumulative session counters (fame, silver, respec, respecSilver, kills,
 	// deaths, loot). Grouped under one RWMutex so snapshots are consistent.
 	stats totalCounters
@@ -884,6 +890,9 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			h.SetLocalPlayer(name)
 			h.handleJoinReSpec(name, parameters)
 			h.handleJoinPoints(name, parameters)
+			h.fameMu.Lock()
+			h.setLocalObject(parameters)
+			h.fameMu.Unlock()
 			h.updateBalance(parameters, 33, 34)
 		} else {
 			h.debugNotify("OpJoin response had no player name", nil)
@@ -951,6 +960,10 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	switch actualEventCode {
 	case events.EventUpdateFame:
 		h.handleUpdateFame(parameters)
+		handled = true
+
+	case events.EventHarvestFinished:
+		h.handleHarvest(parameters)
 		handled = true
 
 	case events.EventCharacterStats:
@@ -1241,8 +1254,8 @@ func (h *AlbionHandler) LoadKillDeathLog(path string) error {
 }
 
 // ResetPersistedState clears all in-memory state that is persisted to disk:
-// dungeon runs, the kill/death log, the fame history, and the cumulative stats
-// counters (with their daily/hourly buckets). The active dungeon run is dropped too, since it
+// dungeon runs, the kill/death log, the fame history, what was gathered, and the
+// cumulative stats counters (with their daily/hourly buckets). The active dungeon run is dropped too, since it
 // is runtime-only and belongs to the region being left.
 //
 // The fame-dedup baseline (totalFame) is also reset: it tracks the last
@@ -1267,6 +1280,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.fameHistory.replace(nil)
+	h.gathering.replace(nil)
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},
@@ -1475,6 +1489,7 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 
 	now := h.nowFunc()
 	h.fameMu.Lock()
+	h.setLocalObject(params)
 	from, to := h.followFameLocked(total, reported, now)
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
