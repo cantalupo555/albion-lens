@@ -39,10 +39,10 @@ func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64) {
 	if data.LootedFrom == "" && taker != 0 {
 		next = &waitingSilver{data: data, taker: taker, at: h.nowFunc()}
 	}
-	h.silverMu.Lock()
+	h.silverMu.Lock() // until all is reported, or another device could go first
+	defer h.silverMu.Unlock()
 	before := h.silver
 	h.silver = next
-	h.silverMu.Unlock()
 	if before != nil { // it came first, and its source did not
 		h.notifyEvent("silver", "", before.data)
 	}
@@ -61,10 +61,10 @@ func (h *AlbionHandler) ReportLateSilver() {
 // and [2] the object it came from. A bag is used by the player, so both are the
 // same. Silver whose source does not come is reported without one.
 func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.Params) {
-	h.silverMu.Lock()
+	h.silverMu.Lock() // until it is reported, as in notifySilver
+	defer h.silverMu.Unlock()
 	waiting := h.silver
 	if waiting == nil {
-		h.silverMu.Unlock()
 		return
 	}
 	taker, source := int64(0), int64(0)
@@ -73,11 +73,9 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 	}
 	found := taker == waiting.taker
 	if !found && h.nowFunc().Sub(waiting.at) < silverWait {
-		h.silverMu.Unlock()
 		return
 	}
 	h.silver = nil
-	h.silverMu.Unlock()
 	switch {
 	case !found || source == 0:
 	case source == taker:

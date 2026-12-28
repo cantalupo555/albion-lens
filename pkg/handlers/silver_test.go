@@ -143,7 +143,17 @@ func TestSilverIsReportedOnce(t *testing.T) {
 		if kind == "silver" && data.(*SilverEventData).Amount == 92 {
 			reported.Add(1)
 		}
+		if h.silverMu.TryLock() {
+			h.silverMu.Unlock()
+			t.Error("another device could report its silver first")
+		}
 	})
+	for range 2 { // reported by the next silver, and by its source
+		grabSilver(h, int32(1), "Hero", 920000)
+	}
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(1), 2: int32(9)})
+	reported.Store(0)
+
 	const devices, each = 4, 200
 	var group sync.WaitGroup
 	for device := range devices {

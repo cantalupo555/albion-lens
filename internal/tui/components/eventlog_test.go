@@ -112,8 +112,8 @@ func TestFormatEventMessageSilver(t *testing.T) {
 	if !strings.Contains(msg, "750") {
 		t.Errorf("expected '750' amount in message, got: %s", msg)
 	}
-	if !strings.Contains(msg, "BossNPC") {
-		t.Errorf("expected 'BossNPC' (source) in message, got: %s", msg)
+	if want := "💰 PlayerA looted silver (750) from BossNPC | Total: 3000"; msg != want {
+		t.Errorf("got %q, want %q", msg, want)
 	}
 }
 
