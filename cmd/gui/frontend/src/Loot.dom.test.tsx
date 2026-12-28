@@ -280,3 +280,31 @@ it("keeps the search when the period changes and new loot comes", async () => {
   expect(table("loot-items")[1]?.[2]).toBe("11");
   expect((document.querySelector('input[type="search"]') as HTMLInputElement).value).toBe("rune");
 });
+
+it("searches what the table shows, and not the codes", async () => {
+  const data = read();
+  const record = data.characters[0]?.records[0];
+  if (record) {
+    record.item_name = "Adept's Soul";
+    record.from_name = "";
+    record.map_name = "Mawar Gorge";
+  }
+  await open(data);
+  const rows = () => table("loot-items").length - 1;
+  for (const [text, want] of [
+    ["adept", 1],
+    ["mawar", 1],
+    ["unknown", 1], // the source
+    ["t4_soul", 0],
+    ["9999-x", 1], // only the rune
+  ] as const) {
+    search(text);
+    expect([text, rows()]).toEqual([text, want]);
+  }
+  search("  ");
+  expect(rows()).toBe(4);
+  expect(found().status).toBe("");
+  search("unknown");
+  press("All");
+  expect(table("loot-items").at(-1)?.[5]).toBe("Unknown"); // the map
+});

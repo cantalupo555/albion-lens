@@ -36,11 +36,14 @@ const TIERS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+// The texts of the columns, which are also what the search looks at.
+const qualityOf = (r: LootRecordDTO) => QUALITIES[r.quality - 1] ?? "–";
+const sourceOf = (r: LootRecordDTO) => r.from_name || "Unknown";
+const mapOf = (r: LootRecordDTO) => r.map_name || "Unknown";
+
 /** Every word must be in the item, its quality, the source or the map. */
 function matches(r: LootRecordDTO, words: string[], tier: string) {
-  const text = fold(
-    [r.item_name, QUALITIES[r.quality - 1] ?? "", r.from_name, r.map_name].join("\n"),
-  );
+  const text = fold([r.item_name, qualityOf(r), sourceOf(r), mapOf(r)].join("\n"));
   return (!tier || r.item.startsWith(`T${tier}_`)) && words.every((word) => text.includes(word));
 }
 
@@ -130,11 +133,11 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
                       {r().item_name}
                     </span>
                   </td>
-                  <td>{QUALITIES[r().quality - 1] ?? "–"}</td>
+                  <td>{qualityOf(r())}</td>
                   <td class="num">{formatInt(r().amount)}</td>
                   <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
-                  <td>{r().from_name || "Unknown"}</td>
-                  <td>{r().map_name || "Unknown"}</td>
+                  <td>{sourceOf(r())}</td>
+                  <td>{mapOf(r())}</td>
                   <td class="whitespace-nowrap">{formatDateTime(r().last)}</td>
                 </tr>
               )}
