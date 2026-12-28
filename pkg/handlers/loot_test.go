@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -103,6 +104,23 @@ func TestLootTakeAll(t *testing.T) {
 	want[1].Last, want[1].Amount, want[1].Value = now, 2, 2*8928592
 	want = append(want, Loot{Item: "#205", From: mobName, Map: "3205", First: now, Last: now, Amount: 1, Value: 5217010})
 	checkLoot(t, h, want...)
+}
+
+func TestSourceName(t *testing.T) {
+	h := NewAlbionHandler()
+	if got := h.SourceName(mobName); got != mobName {
+		t.Errorf("without the game = %q", got)
+	}
+	h.LoadGameData(&gamedata.Data{Sources: map[string]string{mobName: "Keeper", "SOLO_CHEST": "Common Chest"}})
+	for from, want := range map[string]string{
+		mobName: "Keeper", "@mob_keeper": "Keeper", "SOLO_CHEST": "Common Chest",
+		"Solo_Chest": "Solo_Chest", // could be a player
+		"@MOB_NEW":   "@MOB_NEW", "Hero": "Hero", "": "",
+	} {
+		if got := h.SourceName(from); got != want {
+			t.Errorf("name of %q = %q, want %q", from, got, want)
+		}
+	}
 }
 
 func TestLootOneByOne(t *testing.T) {
