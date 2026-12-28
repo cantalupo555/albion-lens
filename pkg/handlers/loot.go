@@ -256,11 +256,13 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 	if !known || name == "" || amount <= 0 {
 		return
 	}
+	now := h.nowFunc()
 	h.loot.add(name, Loot{
 		Item: h.uniqueName(stack.item), Quality: stack.quality, From: bag.from,
-		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
+		Map: h.GetCurrentZone().ClusterIndex, First: now,
 		Amount: amount, Value: amount * stack.value,
 	})
+	h.stats.addLoot(amount, now)
 }
 
 // SourceName returns the name that players know for the From of a Loot, or From

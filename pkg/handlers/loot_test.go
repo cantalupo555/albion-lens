@@ -84,6 +84,9 @@ func TestLootTakeAll(t *testing.T) {
 	describeStack(h, 114222, 190, 2, int32(8847709))
 	containerState(h, ownID, []int32{114079, 114222, 114223, 114226, 0})
 	sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+	if got := h.CurrentStats(now).Session.Loot; got != 16 || h.GetTotalLoot() != 16 {
+		t.Errorf("counted %d now and %d in total, want 16", got, h.GetTotalLoot())
+	}
 	want := []Loot{
 		{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 2, Value: 2 * 8847709},
 		{Item: "#202", From: mobName, Map: "3205", First: now, Last: now, Amount: 1, Value: 8928592},

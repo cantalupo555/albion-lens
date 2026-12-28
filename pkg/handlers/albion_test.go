@@ -370,8 +370,8 @@ func TestHandleOtherGrabbedLootItem(t *testing.T) {
 		t.Errorf("expected Quantity 3, got %d", receivedData.Quantity)
 	}
 
-	if handler.GetTotalLoot() != 1 {
-		t.Errorf("expected session loot 1, got %d", handler.GetTotalLoot())
+	if handler.GetTotalLoot() != 0 {
+		t.Errorf("what others take was counted: %d", handler.GetTotalLoot())
 	}
 }
 
@@ -2106,7 +2106,7 @@ func TestStatsBucketCountsKillDeathLoot(t *testing.T) {
 	h.stats.addKill(h.nowFunc())
 	h.stats.addKill(h.nowFunc())
 	h.stats.addDeath(h.nowFunc())
-	h.stats.addLoot(h.nowFunc())
+	h.stats.addLoot(3, h.nowFunc())
 
 	snap := h.TotalSnapshot()
 	d := snap.Daily[day.Format("2006-01-02")]
@@ -2116,8 +2116,11 @@ func TestStatsBucketCountsKillDeathLoot(t *testing.T) {
 	if d.Deaths != 1 {
 		t.Errorf("daily deaths = %d, want 1", d.Deaths)
 	}
-	if d.Loot != 1 {
-		t.Errorf("daily loot = %d, want 1", d.Loot)
+	if d.Loot != 3 {
+		t.Errorf("daily loot = %d, want 3", d.Loot)
+	}
+	if got := snap.Hourly[day.Format("2006-01-02T15")]; got != d {
+		t.Errorf("hourly = %+v, want %+v", got, d)
 	}
 }
 
@@ -3270,9 +3273,8 @@ func TestSessionStatsCountOnlyGainsSinceLaunch(t *testing.T) {
 	h.stats.addKill(now)
 	h.stats.addDeath(now)
 	h.stats.addDeath(now)
-	h.stats.addLoot(now)
-	h.stats.addLoot(now)
-	h.stats.addLoot(now)
+	h.stats.addLoot(2, now)
+	h.stats.addLoot(1, now)
 	want := StatValues{Fame: 105, Silver: 20, Respec: 30, RespecSilver: 40, Kills: 1, Deaths: 2, Loot: 3}
 	if got := h.CurrentStats(time.Now()).Session; got != want {
 		t.Errorf("session = %+v, want %+v", got, want)

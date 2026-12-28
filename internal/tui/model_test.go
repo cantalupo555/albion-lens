@@ -679,12 +679,26 @@ func TestUpdateKeyScroll(t *testing.T) {
 // Update: BulkEventMsg tests
 // ============================================
 
+// takeLoot takes everything from a bag, as the player being played.
+func takeLoot(h *handlers.AlbionHandler, amount int32) {
+	send := func(event events.EventCode, params photon.MapParams) {
+		params[events.ParamEventCode] = int16(event)
+		h.OnEvent(0, params)
+	}
+	bag := []byte("bag")
+	send(events.EventNewLoot, photon.MapParams{0: int32(1), 3: "@MOB"})
+	send(events.EventNewSimpleItem, photon.MapParams{0: int32(2), 1: int16(123), 2: amount})
+	send(events.EventAttachItemContainer, photon.MapParams{0: int32(1), 1: bag, 3: []int32{2}})
+	h.OnRequest(1, photon.MapParams{0: bag, 4: []int32{2}, 5: []int32{amount}, 253: int16(events.OperationInventoryMoveItems)})
+	send(events.EventInventoryState, photon.MapParams{0: []int32{0}, 2: bag})
+}
+
 // TestUpdateBulkEventRefreshesStats verifies a batch of events is enough for the
 // panel to show what the handler counted, without waiting for a tick.
 func TestUpdateBulkEventRefreshesStats(t *testing.T) {
-	grab := func(silver bool, quantity int64) photon.MapParams {
+	grab := func(silver int64) photon.MapParams {
 		return photon.MapParams{
-			1: "Mob", 2: "Hero", 3: silver, 4: int32(1), 5: quantity,
+			1: "Mob", 2: "Hero", 3: true, 5: silver,
 			events.ParamEventCode: int16(events.EventOtherGrabbedLoot),
 		}
 	}
@@ -699,10 +713,10 @@ func TestUpdateBulkEventRefreshesStats(t *testing.T) {
 		total   string
 	}{
 		{"fame", func(h *handlers.AlbionHandler) { gainFame(h, 3_000_000, 105) }, "Fame +105 ", "Fame +125 ", "Fame +1105 "},
-		{"silver", func(h *handlers.AlbionHandler) { h.OnEvent(0, grab(true, 500*10_000)) }, "Silver +500 ", "Silver +530 ", "Silver +2500 "},
+		{"silver", func(h *handlers.AlbionHandler) { h.OnEvent(0, grab(500*10_000)) }, "Silver +500 ", "Silver +530 ", "Silver +2500 "},
 		{"kill", func(h *handlers.AlbionHandler) { h.OnEvent(0, died("Enemy", "Hero")) }, "Kills 1 ", "", "Kills 31 "},
 		{"death", func(h *handlers.AlbionHandler) { h.OnEvent(0, died("Hero", "Enemy")) }, "Deaths 1 ", "", "Deaths 41 "},
-		{"loot", func(h *handlers.AlbionHandler) { h.OnEvent(0, grab(false, 1)) }, "Loot 1 items", "", "Loot 51 items"},
+		{"loot", func(h *handlers.AlbionHandler) { takeLoot(h, 1) }, "Loot 1 items", "", "Loot 51 items"},
 	} {
 		t.Run(tt.kind, func(t *testing.T) {
 			h := handlers.NewAlbionHandler()
