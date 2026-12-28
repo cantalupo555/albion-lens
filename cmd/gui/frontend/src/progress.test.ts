@@ -178,9 +178,34 @@ describe("series", () => {
       ["27", 696.4651, 696.4651],
       ["28", 0, 696.4651],
     ]);
-    for (const metric of ["might", "favor", "challenge"] as const) {
+    expect(values(hero, "faction_points", "2026-12-28")).toEqual([
+      ["27", 16.4202, 162851.6601],
+      ["28", 0, 162851.6601],
+    ]);
+    expect(values(hero, "faction_standing", "2026-12-28")).toEqual([
+      ["27", 4.7289, 1400724.7388],
+      ["28", 0, 1400724.7388],
+    ]);
+    for (const metric of [
+      "might",
+      "favor",
+      "challenge",
+      "faction_points",
+      "faction_standing",
+    ] as const) {
       expect(values(alt, metric, "2026-12-28")).toEqual([["28", null, null]]);
       expect(gainToday(alt, metric, "2026-12-28")).toBe(0);
+    }
+  });
+
+  it("follows the points of the faction before it follows the types", () => {
+    const untyped = { ...hero, types_since: null };
+    for (const metric of ["faction_points", "faction_standing"] as const) {
+      const total = hero.points[metric]?.total;
+      expect(values(untyped, metric, "2026-12-29").slice(1)).toEqual([
+        ["28", 0, total],
+        ["29", 0, total],
+      ]);
     }
   });
 

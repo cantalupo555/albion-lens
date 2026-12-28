@@ -271,11 +271,13 @@ export interface CharacterDTO {
   types_since: string | null;
   /** null until the game reported it. */
   respec: ReSpecDTO | null;
-  /** Only the kinds that were seen. */
+  /** The city of the faction, empty without one. */
+  faction: string;
+  /** Only the kinds that were seen, and only those of the current faction. */
   points: Partial<Record<PointKind, PointsDTO>>;
 }
 
-export type PointKind = "might" | "favor" | "challenge";
+export type PointKind = "might" | "favor" | "challenge" | "faction_points" | "faction_standing";
 
 /** One kind of points. Unlike fame, points have fractions. */
 export interface PointsDTO {

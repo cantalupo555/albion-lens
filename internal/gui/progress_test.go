@@ -32,7 +32,15 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 					"2026-12-27": {Total: 700, Gained: 50, Silver: 20},
 					"2026-12-25": {Total: 900, Gained: 100, Silver: 10},
 				}},
+				Faction: handlers.FactionFortSterling,
 				Points: map[handlers.PointKind]handlers.PointsHistory{
+					handlers.FactionFortSterling.Points(): {Since: at, Total: new(int64(1628516601)), Days: map[string]handlers.PointsDay{
+						"2026-12-27": {Total: new(int64(1628516601)), Gained: 164202},
+					}},
+					handlers.FactionFortSterling.Standing(): {Since: at, Total: new(int64(14007247388)), Days: map[string]handlers.PointsDay{
+						"2026-12-27": {Total: new(int64(14007247388)), Gained: 47289},
+					}},
+					handlers.FactionLymhurst.Points(): {Since: at, Total: new(int64(175010000))}, // not shown
 					handlers.PointsMight: {Since: at, Days: map[string]handlers.PointsDay{
 						"2026-12-27": {Gained: 234921}, "2026-12-25": {Gained: 17596},
 					}},
@@ -200,6 +208,33 @@ func TestProgressTellsZeroPointsFromUnknown(t *testing.T) {
 	}
 	if days := favor.Days; days[0].Total != nil || days[1].Total == nil || *days[1].Total != 0 {
 		t.Errorf("days = %+v, want an unknown total and then 0", days)
+	}
+}
+
+func TestProgressShowsOnlyTheCurrentFaction(t *testing.T) {
+	points := make(map[handlers.PointKind]handlers.PointsHistory)
+	cities := map[handlers.Faction]string{
+		"martlock": "Martlock", "bridgewatch": "Bridgewatch", "lymhurst": "Lymhurst",
+		"fort_sterling": "Fort Sterling", "thetford": "Thetford", "caerleon": "Caerleon",
+	}
+	for faction, city := range cities {
+		points[faction.Points()] = handlers.PointsHistory{Total: new(int64(len(city)) * 10000)}
+		points[faction.Standing()] = handlers.PointsHistory{Total: new(int64(len(city)) * 20000)}
+	}
+	show := func(faction handlers.Faction) CharacterDTO {
+		c := session.Character{CharacterFame: handlers.CharacterFame{Faction: faction, Points: points}}
+		return toProgressDTO([]session.Character{c}, nil).Characters[0]
+	}
+	for faction, city := range cities {
+		got := show(faction)
+		size := float64(len(city))
+		if got.Faction != city || len(got.Points) != 2 ||
+			*got.Points["faction_points"].Total != size || *got.Points["faction_standing"].Total != 2*size {
+			t.Errorf("%s = %q with %+v", faction, got.Faction, got.Points)
+		}
+	}
+	if got := show(""); got.Faction != "" || len(got.Points) != 0 {
+		t.Errorf("without a faction = %q with %+v, want none", got.Faction, got.Points)
 	}
 }
 
