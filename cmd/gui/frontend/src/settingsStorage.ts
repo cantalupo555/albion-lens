@@ -88,3 +88,22 @@ export function saveProgressChoice(choice: unknown): void {
     unsavedProgress = value; // for this run only
   }
 }
+
+const UPDATES_KEY = "albion-lens.updates.v1";
+
+/** Looking for new versions is on until the user turns it off. */
+export function loadUpdatesPreference(): boolean {
+  try {
+    return globalThis.localStorage.getItem(UPDATES_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function saveUpdatesPreference(enabled: boolean): void {
+  try {
+    globalThis.localStorage.setItem(UPDATES_KEY, enabled ? "on" : "off");
+  } catch {
+    // The choice still counts, only for this run.
+  }
+}

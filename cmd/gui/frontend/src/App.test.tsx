@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   offs: [] as string[],
   getSnapshotCalls: 0,
   setDebugCalls: [] as boolean[],
+  checkUpdateCalls: 0,
   snapValue: null as unknown,
   throwDashboard: false,
   throwEventLog: false,
@@ -40,6 +41,11 @@ vi.mock("./api", () => ({
     h.getSnapshotCalls++;
     return h.snapValue;
   },
+  checkUpdate: async () => {
+    h.checkUpdateCalls++;
+    return { version: "0.11.0", current: "0.10.0" };
+  },
+  openUpdatePage: async () => {},
   setDebug: async (b: boolean) => {
     h.setDebugCalls.push(b);
   },
@@ -107,6 +113,7 @@ beforeEach(async () => {
   h.offs.length = 0;
   h.getSnapshotCalls = 0;
   h.setDebugCalls.length = 0;
+  h.checkUpdateCalls = 0;
   h.throwDashboard = false;
   h.throwEventLog = false;
   h.throwZone = false;
@@ -183,6 +190,7 @@ describe("App wiring", () => {
     // mount a persistent root to exercise subscribe/settle/dispose.
     ssrDispose?.();
     const callsBefore = h.getSnapshotCalls;
+    h.checkUpdateCalls = 0;
     const offsBefore = h.offs.length;
     createRoot((d) => {
       dispose = d;
@@ -195,6 +203,7 @@ describe("App wiring", () => {
       await Promise.resolve();
     }
     expect(h.store.snapshot().player).toBe("Settled");
+    expect(h.checkUpdateCalls).toBe(1);
     const fireEvents = h.handlers.get("events") as unknown as (batch: unknown[]) => void;
     const fireLog = h.handlers.get("log") as unknown as (log: unknown) => void;
     const fireSnapshot = h.handlers.get("snapshot") as unknown as (s: unknown) => void;
@@ -209,6 +218,13 @@ describe("App wiring", () => {
     expect(h.handlers.has("log")).toBe(true);
     dispose?.();
     expect(h.offs.slice(offsBefore)).toEqual(["snapshot", "events", "log"]);
+  });
+
+  it("shows the notice of a new version", async () => {
+    const { createComponent, renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    await (await import("./updates")).lookForUpdate();
+    expect(renderToString(() => createComponent(App, {}))).toContain("0.11.0");
   });
 
   it("keeps the top bar on every page, in a column that long names cannot widen", async () => {

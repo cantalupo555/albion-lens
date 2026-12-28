@@ -34,6 +34,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 - History of past play sessions in the desktop app, with duration, server and fame per hour
 - Progress page in the desktop app: total fame, fame by type, ReSpec, Might, Favor, challenge and faction points of each character, day by day
 - Item names in loot events
+- Notice of new versions in the desktop app, which can be turned off in Settings
 - Discovery mode, which finds event codes that are still unknown
 
 

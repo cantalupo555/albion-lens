@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -551,5 +552,60 @@ func TestWithoutCancelError(t *testing.T) {
 		if folder, err := withoutCancelError(tc.folder, tc.err); folder != tc.folder || err != tc.wantErr {
 			t.Errorf("%q, %v: got %q, %v", tc.folder, tc.err, folder, err)
 		}
+	}
+}
+
+// Without the version the app never tells about new ones, and nothing else shows it.
+func TestReleasesStampTheVersion(t *testing.T) {
+	workflow, err := os.ReadFile("../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builds := regexp.MustCompile(`go build -tags production,gui .*`).FindAllString(string(workflow), -1)
+	if len(builds) != 3 {
+		t.Errorf("%d builds of the desktop app, want 3", len(builds))
+	}
+	for _, build := range builds {
+		if !strings.Contains(build, "-X main.appVersion=${{ steps.version.outputs.VERSION }}") {
+			t.Errorf("no version in %s", build)
+		}
+	}
+	if appVersion != "" {
+		t.Errorf("version %q in a build that is not a release", appVersion)
+	}
+	defer func() { appVersion = "" }()
+	appVersion = "1.2.3"
+	if got := serviceOptions(nil, false, nil).Updates.Current(); got != "1.2.3" {
+		t.Errorf("looks for versions newer than %q", got)
+	}
+}
+
+func TestServiceOptions(t *testing.T) {
+	gametest.Isolate(t)
+	emitter := &appEmitter{}
+	for _, on := range []bool{true, false} {
+		options := serviceOptions([]backend.Option{backend.WithDebug(on)}, on, emitter)
+		if options.Emitter != gui.Emitter(emitter) {
+			t.Error("another emitter")
+		}
+		snap := options.NewSession(func(string, string) {}).Source().Snapshot()
+		if snap.Discovery != on || snap.Debug != on {
+			t.Errorf("discovery %v and debug %v, want %v", snap.Discovery, snap.Debug, on)
+		}
+	}
+
+	// A history that cannot be read gives a warning, before the capture fails.
+	path := filepath.Join(os.Getenv("XDG_DATA_HOME"), "albion-lens", "fame-history.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []string
+	options := serviceOptions([]backend.Option{backend.WithDevice("albion-lens-no-such-device")}, false, emitter)
+	_ = options.NewSession(func(_, message string) { warnings = append(warnings, message) }).Start()
+	if !strings.Contains(strings.Join(warnings, "\n"), "could not load persisted state") {
+		t.Errorf("warnings = %q", warnings)
 	}
 }

@@ -59,6 +59,10 @@ type ServiceOptions struct {
 	// PickFolder asks the user for the game's folder, and returns nothing when
 	// they give up.
 	PickFolder func() (string, error)
+	// Updates tells about new releases. Without it none is announced.
+	Updates UpdateChecker
+	// OpenURL shows an address in the user's browser.
+	OpenURL func(url string) error
 	// Emitter receives every frontend event.
 	Emitter Emitter
 	// BatchWindow bounds event-batch latency (default 50ms, matching the TUI
@@ -73,6 +77,8 @@ type ServiceOptions struct {
 type Service struct {
 	newSession  func(notify func(level, message string)) SessionHandle
 	pickFolder  func() (string, error)
+	updates     UpdateChecker
+	openURL     func(url string) error
 	emitter     Emitter
 	batchWindow time.Duration
 	flushSize   int
@@ -122,6 +128,8 @@ func NewService(opts ServiceOptions) *Service {
 	return &Service{
 		newSession:  opts.NewSession,
 		pickFolder:  opts.PickFolder,
+		updates:     opts.Updates,
+		openURL:     opts.OpenURL,
 		emitter:     opts.Emitter,
 		batchWindow: batchWindow,
 		flushSize:   flushSize,

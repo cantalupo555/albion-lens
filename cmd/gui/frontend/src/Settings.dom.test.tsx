@@ -4,7 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ chooseGameFolder: vi.fn<() => Promise<void>>() }));
 
-vi.mock("./api", () => ({ chooseGameFolder: h.chooseGameFolder, setDebug: vi.fn() }));
+vi.mock("./api", () => ({
+  chooseGameFolder: h.chooseGameFolder,
+  checkUpdate: vi.fn(async () => null),
+  openUpdatePage: vi.fn(),
+  setDebug: vi.fn(),
+}));
 
 import { applySnapshot, emptySnapshot } from "./store";
 import Settings from "./views/Settings";

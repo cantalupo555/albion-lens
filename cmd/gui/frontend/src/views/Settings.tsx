@@ -9,6 +9,7 @@ import {
   snapshot,
   toggleRevertValue,
 } from "../store";
+import { setUpdatesEnabled, updatesEnabled } from "../updates";
 
 // The folder dialog stays open while the user looks at other views, so its state
 // and error outlive this one. It has its own, to not block the other controls meanwhile.
@@ -95,6 +96,27 @@ export default function Settings() {
             {folderError()}
           </p>
         </Show>
+      </section>
+
+      <section aria-labelledby="settings-updates-heading" class="mb-6">
+        <h3 id="settings-updates-heading" class="section-title">
+          Updates
+        </h3>
+        <label class="mt-3 flex min-h-6 items-center gap-2 text-sm">
+          <input
+            id="settings-updates-toggle"
+            type="checkbox"
+            checked={updatesEnabled()}
+            aria-describedby="settings-updates-help"
+            onChange={(event) => setUpdatesEnabled(event.currentTarget.checked)}
+            class="focus-visible:outline-2 focus-visible:outline-gold-bright"
+          />
+          <span>Tell me about new versions</span>
+        </label>
+        <p id="settings-updates-help" class="mt-1 text-xs text-mist">
+          Asks GitHub when the app opens. Nothing about you or your character is sent, and nothing
+          is installed.
+        </p>
       </section>
 
       <section aria-labelledby="settings-debug-heading">

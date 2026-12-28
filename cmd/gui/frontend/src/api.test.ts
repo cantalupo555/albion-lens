@@ -12,7 +12,7 @@ vi.mock("@wailsio/runtime", () => ({
     ByName: (...args: unknown[]) => {
       h.byNameCalls.push(args);
       if (h.nextError) return Promise.reject(h.nextError);
-      return Promise.resolve(h.nextValue ?? {});
+      return Promise.resolve(h.nextValue === undefined ? {} : h.nextValue);
     },
   },
   Events: {
@@ -26,11 +26,13 @@ vi.mock("@wailsio/runtime", () => ({
 }));
 
 import {
+  checkUpdate,
   chooseGameFolder,
   getSnapshot,
   onEvents,
   onLog,
   onSnapshot,
+  openUpdatePage,
   setDebug,
   setDebugHidden,
   startPlaySession,
@@ -107,6 +109,26 @@ describe("api runtime wrappers", () => {
     expect(h.byNameCalls).toEqual([
       ["github.com/cantalupo555/albion-lens/internal/gui.Service.ChooseGameFolder"],
     ]);
+  });
+
+  it("asks about updates with the full FQNs", async () => {
+    await checkUpdate();
+    await openUpdatePage();
+    expect(h.byNameCalls).toEqual([
+      ["github.com/cantalupo555/albion-lens/internal/gui.Service.CheckUpdate"],
+      ["github.com/cantalupo555/albion-lens/internal/gui.Service.OpenUpdatePage"],
+    ]);
+  });
+
+  it("passes on what the update calls answer", async () => {
+    h.nextValue = null;
+    await expect(checkUpdate()).resolves.toBeNull();
+    h.nextValue = { version: "0.11.0", current: "0.10.0" };
+    await expect(checkUpdate()).resolves.toEqual({ version: "0.11.0", current: "0.10.0" });
+    h.nextError = new Error("boom");
+    await expect(checkUpdate()).rejects.toThrow("boom");
+    h.nextError = new Error("boom");
+    await expect(openUpdatePage()).rejects.toThrow("boom");
   });
 
   it("chooseGameFolder propagates ByName rejection", async () => {

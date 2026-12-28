@@ -282,7 +282,7 @@ jobs:
       - name: Build GUI binary
         run: |
           mkdir -p bin
-          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
             -o bin/albion-lens-gui ./cmd/gui
 
       - name: Verify nfpm version floor
@@ -414,7 +414,7 @@ jobs:
           mkdir -p build-out
           go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
             -o build-out/albion-lens.exe ./cmd/tui
-          go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -H windowsgui" \
+          go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }} -H windowsgui" \
             -o build-out/albion-lens-gui.exe ./cmd/gui
 
       - name: Verify embedded manifests
@@ -517,7 +517,7 @@ jobs:
           mkdir -p build-out
           go build -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
             -o build-out/albion-lens ./cmd/tui
-          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w" \
+          CGO_ENABLED=1 go build -tags production,gui -trimpath -buildvcs=false -ldflags="-s -w -X main.appVersion=${{ steps.version.outputs.VERSION }}" \
             -o build-out/albion-lens-gui ./cmd/gui
 
       - name: Package both programs

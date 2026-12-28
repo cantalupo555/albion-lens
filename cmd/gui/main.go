@@ -17,6 +17,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/internal/icons"
 	"github.com/cantalupo555/albion-lens/internal/session"
+	"github.com/cantalupo555/albion-lens/internal/update"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/capture"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -25,6 +26,10 @@ import (
 // linuxAppID identifies the window to Linux desktops. It must equal the base
 // name of the installed .desktop file, or the taskbar shows a generic icon.
 const linuxAppID = "io.github.cantalupo555.albionlens"
+
+// appVersion is stamped by release builds via -ldflags "-X main.appVersion=<version>".
+// Without it the app does not look for new versions.
+var appVersion string
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -80,6 +85,22 @@ func backendOptions(debug bool, device, items string) []backend.Option {
 // shouldExport reports whether discovered events are exported on exit.
 func shouldExport(discover bool) bool {
 	return discover
+}
+
+// serviceOptions has the parts of the service that need no window.
+func serviceOptions(backendOpts []backend.Option, discover bool, emitter gui.Emitter) gui.ServiceOptions {
+	return gui.ServiceOptions{
+		NewSession: func(notify func(level, message string)) gui.SessionHandle {
+			mgr := session.New(session.Options{
+				BackendOptions: backendOpts,
+				Discovery:      discover,
+				Notify:         notify,
+			})
+			return gui.NewManagerHandle(mgr)
+		},
+		Emitter: emitter,
+		Updates: update.New(appVersion),
+	}
 }
 
 // windowsWebviewFolder returns where Windows keeps the preferences of the page.
@@ -225,18 +246,10 @@ func main() {
 	emitter := &appEmitter{}
 	var app *application.App // set before the window, and so any click, exists
 	var window application.Window
-	svc := gui.NewService(gui.ServiceOptions{
-		NewSession: func(notify func(level, message string)) gui.SessionHandle {
-			mgr := session.New(session.Options{
-				BackendOptions: backendOpts,
-				Discovery:      *discoverFlag,
-				Notify:         notify,
-			})
-			return gui.NewManagerHandle(mgr)
-		},
-		Emitter:    emitter,
-		PickFolder: func() (string, error) { return pickGameFolder(app, window) },
-	})
+	options := serviceOptions(backendOpts, *discoverFlag, emitter)
+	options.PickFolder = func() (string, error) { return pickGameFolder(app, window) }
+	options.OpenURL = func(url string) error { return app.Browser.OpenURL(url) }
+	svc := gui.NewService(options)
 
 	app = application.New(appOptions(svc))
 	emitter.wire(app)
