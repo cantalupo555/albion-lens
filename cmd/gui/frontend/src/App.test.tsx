@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   throwSettings: false,
   throwSessions: false,
   throwProgress: false,
+  throwLoot: false,
 }));
 
 vi.mock("./api", () => ({
@@ -95,7 +96,12 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
-vi.mock("./views/Loot", () => ({ default: () => <div>MockLoot</div> }));
+vi.mock("./views/Loot", () => ({
+  default: () => {
+    if (h.throwLoot) throw new Error("loot boom");
+    return <div>MockLoot</div>;
+  },
+}));
 
 vi.mock("./views/Progress", () => ({
   default: () => {
@@ -126,6 +132,7 @@ beforeEach(async () => {
   h.throwSettings = false;
   h.throwSessions = false;
   h.throwProgress = false;
+  h.throwLoot = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
   h.store = store;
@@ -171,6 +178,9 @@ describe("App wiring", () => {
     const sessionsSeg = html.slice(sessionsIdx, sessionsIdx + 1200);
     expect(sessionsSeg).toContain('aria-keyshortcuts="7"');
     expect(sessionsSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?7(?:<!--\/>-->)?<\/kbd>/);
+    const lootSeg = html.slice(html.indexOf('data-view="loot"'), dungeonsIdx);
+    expect(lootSeg).toContain('aria-keyshortcuts="0"');
+    expect(lootSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?0(?:<!--\/>-->)?<\/kbd>/);
     expect(html).not.toContain("MockSessions");
     expect(html).not.toContain("MockZone");
     expect(html).not.toContain("MockDungeons");
@@ -473,6 +483,19 @@ describe("App wiring", () => {
     expect(html).toContain("Something went wrong:");
     expect(html).toContain('role="alert"');
     expect(html).toContain("progress boom");
+    expect(html).toContain("Overview");
+  });
+
+  it("falls back per-view while navigation survives a Loot crash", async () => {
+    h.throwLoot = true;
+    h.store.setActiveView("loot");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    const html = renderToString(() => createComponent(App, {}));
+    expect(html).toContain("Something went wrong:");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("loot boom");
     expect(html).toContain("Overview");
   });
 

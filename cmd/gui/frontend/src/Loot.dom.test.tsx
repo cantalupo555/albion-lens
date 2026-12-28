@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { LootDTO } from "./api";
+import type { LootDTO, LootTotalsDTO } from "./api";
 
 const api = vi.hoisted(() => ({ getLoot: vi.fn() }));
 vi.mock("./api", () => api);
@@ -143,6 +143,13 @@ it("tells when the list does not have all of them", async () => {
   expect(text()).not.toContain("The last");
 });
 
+it("does not tell so when the list has all of them", async () => {
+  await open(read());
+  press("All");
+  expect(table("loot-items")).toHaveLength(10);
+  expect(text()).not.toContain("The last");
+});
+
 it("follows the loot, and keeps the last one when reading fails", async () => {
   await open(read());
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Americas: cannot read");
@@ -181,4 +188,31 @@ it("asks for no icon of an unknown item, and gives no rate for a short time", as
   const icons = [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
   expect(icons[0]).toBe("/icons/T4_RUNE.png"); // of the second row
   expect(cards()[1]?.[1]).toBe("–");
+});
+
+it("gives the rate from one minute on, but not without a known value", async () => {
+  const rate = async (change: (today: LootTotalsDTO) => void) => {
+    const data = read();
+    const today = data.characters[0]?.periods.today as LootTotalsDTO;
+    today.active_ms = 60_000;
+    change(today);
+    await open(data);
+    const value = cards()[1]?.[1];
+    dispose?.();
+    document.body.replaceChildren();
+    return value;
+  };
+  expect(await rate(() => {})).toBe("732,780");
+  expect(await rate((today) => Object.assign(today, { value: 0, unvalued: today.amount }))).toBe(
+    "–",
+  );
+});
+
+it("tells when the source is not known", async () => {
+  const data = read();
+  if (data.characters[0]?.records[0]) {
+    data.characters[0].records[0].from_name = "";
+  }
+  await open(data);
+  expect(table("loot-items")[1]?.[4]).toBe("Unknown");
 });
