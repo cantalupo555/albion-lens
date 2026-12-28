@@ -245,8 +245,10 @@ it("searches by item, quality, source and map, and by tier", async () => {
   search("random solo_chest"); // words of two columns
   expect(found()).toEqual({
     items: ["T5_SPEAR", "T1_TOME"],
-    status: "Found 13 items, 11,949 silver",
+    status: "Found 13 items, 11,949 silver, without 12 of unknown value",
   });
+  search("rune normal"); // each word is in another row
+  expect(found()).toEqual({ items: [], status: "Nothing found" });
   search("normal");
   expect(found()).toEqual({ items: ["T5_SPEAR"], status: "Found 1 item, 11,949 silver" });
   search("solo_chest");

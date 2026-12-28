@@ -51,14 +51,23 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
   const filtering = () => words().length > 0 || tier() !== "";
   const shown = createMemo(() => props.records.filter((r) => matches(r, words(), tier())));
   const found = () => {
-    const amount = shown().reduce((total, r) => total + r.amount, 0);
+    let amount = 0;
+    let value = 0;
+    let unvalued = 0;
+    for (const r of shown()) {
+      amount += r.amount;
+      value += r.value;
+      unvalued += r.valued ? 0 : r.amount;
+    }
     if (amount === 0) {
       return "Nothing found";
     }
-    const value = shown().some((r) => r.valued)
-      ? `${formatInt(shown().reduce((total, r) => total + r.value, 0))} silver`
-      : "unknown value";
-    return `Found ${formatInt(amount)} ${amount === 1 ? "item" : "items"}, ${value}`;
+    const items = `Found ${formatInt(amount)} ${amount === 1 ? "item" : "items"}`;
+    if (unvalued === amount) {
+      return `${items}, unknown value`;
+    }
+    const rest = unvalued ? `, without ${formatInt(unvalued)} of unknown value` : "";
+    return `${items}, ${formatInt(value)} silver${rest}`;
   };
   return (
     <section aria-labelledby="loot-items" class="mt-6">
