@@ -434,6 +434,9 @@ type AlbionHandler struct {
 	// Items database
 	itemDB atomic.Pointer[items.ItemDatabase]
 
+	// balance is nil until the game told what the local player has.
+	balance atomic.Pointer[Balance]
+
 	// silver waits for the event that tells where it came from.
 	silver   *waitingSilver
 	silverMu sync.Mutex
@@ -563,6 +566,7 @@ func (h *AlbionHandler) SetLocalPlayer(name string) {
 	h.localPlayer = name
 	h.localPlayerMu.Unlock()
 	if changed {
+		h.balance.Store(nil)
 		h.resetFameBaselineLocked()
 	}
 }
@@ -873,6 +877,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			h.SetLocalPlayer(name)
 			h.handleJoinReSpec(name, parameters)
 			h.handleJoinPoints(name, parameters)
+			h.updateBalance(parameters, 33, 34)
 		} else {
 			h.debugNotify("OpJoin response had no player name", nil)
 		}
@@ -943,7 +948,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		handled = true
 
 	case events.EventUpdateMoney:
-		h.handleUpdateMoney(parameters)
+		h.updateBalance(parameters, 1, 2)
 		handled = true
 
 	case events.EventHealthUpdate:
@@ -1549,15 +1554,6 @@ func toInt64(val interface{}) int64 {
 		return int64(v)
 	}
 	return 0
-}
-
-// handleUpdateMoney handles silver balance update events
-// Note: We don't notify here because silver gains are already captured by
-// handleOtherGrabbedLoot. This event only shows total balance, which would
-// cause duplicate entries in the event log.
-func (h *AlbionHandler) handleUpdateMoney(params photon.Params) {
-	// Silver balance updates are tracked but not notified to avoid duplication
-	// The actual silver gains are captured via EventOtherGrabbedLoot
 }
 
 // handleHealthUpdate handles health update events (debug only, no callback)

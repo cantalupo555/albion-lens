@@ -87,6 +87,8 @@ export interface Snapshot {
   /** Local day the totals began, empty when unknown. */
   totals_since: string;
   today: StatValues;
+  /** What the character has, null until the game told. */
+  balance: { silver: number; gold: number } | null;
   parser: ParserDTO;
   active_dungeon?: DungeonRunDTO;
   recent_runs: DungeonRunDTO[];

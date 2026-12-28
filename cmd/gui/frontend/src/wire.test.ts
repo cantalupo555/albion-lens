@@ -51,6 +51,7 @@ describe("wire fixture", () => {
         deaths: 0,
         loot: 1,
       },
+      balance: { silver: 3973621, gold: 150 },
       parser: {
         packets_received: 100,
         packets_processed: 90,

@@ -135,3 +135,21 @@ it("tells who is playing and where", () => {
   expect(status?.textContent).toBe("Online");
   expect(status?.querySelector("span")?.className).toContain("bg-emerald-400");
 });
+
+it("shows the silver and the gold once the game told them", () => {
+  open();
+  expect(facts().map(([label]) => label)).toEqual(["Character", "Server", "Zone"]);
+  for (const [balance, silver, gold] of [
+    [{ silver: 3973621, gold: 150 }, "3,973,621", "150"],
+    [{ silver: 0, gold: 0 }, "0", "0"],
+  ] as const) {
+    applySnapshot({ ...emptySnapshot(), balance });
+    flush();
+    expect(facts().slice(3)).toEqual([
+      ["Silver", silver],
+      ["Gold", gold],
+    ]);
+    const gray = values().map((value) => value.classList.contains("text-mist"));
+    expect(gray.slice(3)).toEqual([false, false]);
+  }
+});

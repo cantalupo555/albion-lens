@@ -1,3 +1,5 @@
+import { Show } from "solid-js";
+import { formatInt } from "../format";
 import { snapshot } from "../store";
 
 /** Who is playing and where, in sight on every page. */
@@ -28,6 +30,22 @@ export default function TopBar() {
           () => snapshot().zone.display || "Not detected yet",
           () => snapshot().zone.display !== "",
         )}
+        <Show when={snapshot().balance}>
+          {(balance) => (
+            <>
+              {item(
+                "Silver",
+                () => formatInt(balance().silver),
+                () => true,
+              )}
+              {item(
+                "Gold",
+                () => formatInt(balance().gold),
+                () => true,
+              )}
+            </>
+          )}
+        </Show>
       </dl>
       <span
         role="status"
