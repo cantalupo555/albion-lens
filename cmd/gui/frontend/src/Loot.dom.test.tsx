@@ -239,6 +239,11 @@ const found = () => ({
 it("searches by item, quality, source and map, and by tier", async () => {
   await open(read());
   const all = ["T4_SOUL", "T4_RUNE", "T5_SPEAR", "T1_TOME"];
+  const tiers = [...document.querySelectorAll("select:last-of-type option")];
+  expect(tiers.slice(-9).map((o) => [o.getAttribute("value"), o.textContent])).toEqual([
+    ["", "All"],
+    ...["1", "2", "3", "4", "5", "6", "7", "8"].map((t) => [t, `T${t}`]),
+  ]);
   expect(found()).toEqual({ items: all, status: "" });
   search("  RÚNE ");
   expect(found()).toEqual({ items: ["T4_RUNE"], status: "Found 10 items, 105 silver" });
@@ -287,7 +292,7 @@ it("searches what the table shows, and not the codes", async () => {
   if (record) {
     record.item_name = "Adept's Soul";
     record.from_name = "";
-    record.map_name = "Mawar Gorge";
+    record.map_name = "Máwar Gorge";
   }
   await open(data);
   const rows = () => table("loot-items").length - 1;
@@ -296,6 +301,7 @@ it("searches what the table shows, and not the codes", async () => {
     ["mawar", 1],
     ["unknown", 1], // the source
     ["t4_soul", 0],
+    ["@mob_keeper", 1], // only the rune
     ["9999-x", 1], // only the rune
   ] as const) {
     search(text);
