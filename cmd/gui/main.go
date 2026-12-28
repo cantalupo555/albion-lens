@@ -20,6 +20,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/update"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/capture"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -124,8 +125,20 @@ func appOptions(svc *gui.Service) application.Options {
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
-			Middleware: icons.New().Middleware,
+			Middleware: icons.New(gamePicture(svc)).Middleware,
 		},
+	}
+}
+
+// gamePicture returns the pictures of the game that svc uses.
+func gamePicture(svc *gui.Service) func(name string) ([]byte, error) {
+	var pictures gamedata.Pictures
+	return func(name string) ([]byte, error) {
+		folder := svc.GameFolder()
+		if folder == "" {
+			return nil, gamedata.ErrNotFound
+		}
+		return pictures.PNG(folder, name)
 	}
 }
 

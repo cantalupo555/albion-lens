@@ -2437,3 +2437,24 @@ func TestChooseGameFolderWithoutADialog(t *testing.T) {
 		t.Error("no error")
 	}
 }
+
+func TestServiceGameFolder(t *testing.T) {
+	order := []string{}
+	sess := newFakeSession(&order)
+	svc, _, notify := newTestService(t, sess)
+	if got := svc.GameFolder(); got != "" {
+		t.Errorf("before the start = %q", got)
+	}
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Stop)
+	sess.src.setSnap(Snapshot{GameData: GameDataDTO{Folder: "/game"}})
+	notify()("warning", "kept")
+	if got := svc.GameFolder(); got != "/game" {
+		t.Errorf("folder = %q", got)
+	}
+	if logs := svc.GetSnapshot().Logs; len(logs) != 1 || logs[0].Message != "kept" {
+		t.Errorf("the page lost the diagnostics: %+v", logs)
+	}
+}

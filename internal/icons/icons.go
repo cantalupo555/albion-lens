@@ -1,6 +1,7 @@
 // Package icons gives the interface the pictures of the game's items. Each one is
 // downloaded from the game's official image service the first time it is needed,
-// and read from the disk afterwards.
+// and read from the disk afterwards. The ones that the service does not have come from
+// the installed game.
 package icons
 
 import (
@@ -33,7 +34,7 @@ const (
 	retryAfter   = time.Minute // so that being offline does not mean endless requests
 )
 
-// ErrUnknown means that the service has no icon with this name.
+// ErrUnknown means that there is no icon with this name.
 var ErrUnknown = errors.New("unknown item")
 
 // itemName matches every item of the game, and nothing that could leave the
@@ -54,6 +55,7 @@ type Store struct {
 	folder  string // empty when icons cannot be stored
 	service string
 	client  *http.Client
+	game    func(name string) ([]byte, error) // for what the service does not have
 	now     func() time.Time
 	slots   chan struct{}
 	flights singleflight.Group
@@ -63,13 +65,16 @@ type Store struct {
 }
 
 // New returns a Store that keeps the icons in the user's cache folder. Without
-// one, the icons are downloaded again at each start.
-func New() *Store {
+// one, the icons are downloaded again at each start. Game returns the picture of an
+// item as a PNG from the installed game.
+func New(game func(name string) ([]byte, error)) *Store {
 	folder := ""
 	if cache, err := os.UserCacheDir(); err == nil {
 		folder = filepath.Join(cache, "albion-lens", "icons")
 	}
-	return newStore(folder, service)
+	store := newStore(folder, service)
+	store.game = game
+	return store
 }
 
 func newStore(folder, service string) *Store {
@@ -112,6 +117,22 @@ func (s *Store) load(name string) ([]byte, error) {
 			return icon, nil
 		}
 	}
+	icon, err := s.fromService(name)
+	if errors.Is(err, ErrUnknown) && s.game != nil {
+		// Asked again each time: the game may not have been found yet.
+		if picture, gameErr := s.game(name); gameErr == nil {
+			icon, err = picture, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Without a stored copy the next start only downloads it again.
+	_ = s.save(name, icon)
+	return icon, nil
+}
+
+func (s *Store) fromService(name string) ([]byte, error) {
 	if err := s.failed(name); err != nil {
 		return nil, err
 	}
@@ -120,11 +141,8 @@ func (s *Store) load(name string) ([]byte, error) {
 	icon, err := s.download(name)
 	if err != nil {
 		s.remember(name, err)
-		return nil, err
 	}
-	// Without a stored copy the next start only downloads it again.
-	_ = s.save(name, icon)
-	return icon, nil
+	return icon, err
 }
 
 func (s *Store) failed(name string) error {

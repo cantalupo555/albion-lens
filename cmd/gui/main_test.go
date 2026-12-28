@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -26,6 +27,8 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/gui"
 	"github.com/cantalupo555/albion-lens/internal/icons"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -607,5 +610,49 @@ func TestServiceOptions(t *testing.T) {
 	_ = options.NewSession(func(_, message string) { warnings = append(warnings, message) }).Start()
 	if !strings.Contains(strings.Join(warnings, "\n"), "could not load persisted state") {
 		t.Errorf("warnings = %q", warnings)
+	}
+}
+
+type gameSource struct {
+	gui.Source
+	folder string
+}
+
+func (s gameSource) Events() <-chan backend.GameEvent { return nil }
+func (s gameSource) Stats() <-chan *photon.Stats      { return nil }
+func (s gameSource) OnlineStatus() <-chan bool        { return nil }
+func (s gameSource) Snapshot() gui.Snapshot {
+	return gui.Snapshot{GameData: gui.GameDataDTO{Folder: s.folder}}
+}
+
+type gameSession struct {
+	gui.SessionHandle
+	source gameSource
+}
+
+func (s gameSession) Start() error       { return nil }
+func (s gameSession) Stop()              {}
+func (s gameSession) Source() gui.Source { return s.source }
+
+func TestGamePicture(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "StreamingAssets", "GameData")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gametest.WritePictures(t, folder, gametest.Sheet{Pictures: map[string][4]int32{"COIN": {0, 0, 2, 2}}})
+	svc := gui.NewService(gui.ServiceOptions{
+		NewSession: func(func(string, string)) gui.SessionHandle { return gameSession{source: gameSource{folder: folder}} },
+		Emitter:    &appEmitter{},
+	})
+	picture := gamePicture(svc)
+	if _, err := picture("COIN"); !errors.Is(err, gamedata.ErrNotFound) {
+		t.Errorf("before the game is read: %v", err)
+	}
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Stop)
+	if data, err := picture("COIN"); err != nil || !bytes.HasPrefix(data, []byte("\x89PNG")) {
+		t.Errorf("got %d bytes, %v", len(data), err)
 	}
 }

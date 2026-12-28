@@ -366,11 +366,57 @@ func TestNewUsesTheCacheFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := New()
+	store := New(func(string) ([]byte, error) { return []byte(png), nil })
 	if want := filepath.Join(cache, "albion-lens", "icons"); store.folder != want {
 		t.Errorf("folder %q, want %q", store.folder, want)
 	}
 	if store.service != "https://render.albiononline.com/v1/item/" {
 		t.Errorf("service %q", store.service)
+	}
+	if store.game == nil {
+		t.Error("the game is not used")
+	}
+}
+
+func TestGetAsksTheGameForWhatTheServiceLacks(t *testing.T) {
+	var picture []byte // the game is found only later
+	var asked []string
+	game := func(name string) ([]byte, error) {
+		asked = append(asked, name)
+		if picture == nil {
+			return nil, errors.New("no game")
+		}
+		return picture, nil
+	}
+	folder := t.TempDir()
+	store, requests := serve(t, folder, http.NotFound)
+	store.game = game
+	if _, err := store.Get(t.Context(), "COIN"); !errors.Is(err, ErrUnknown) {
+		t.Errorf("without the game: %v", err)
+	}
+	picture = []byte(png)
+	for range 2 {
+		if icon, err := store.Get(t.Context(), "COIN"); err != nil || string(icon) != png {
+			t.Errorf("got %q, %v", icon, err)
+		}
+	}
+	if len(asked) != 2 || requests.Load() != 1 {
+		t.Errorf("asked the game for %v and the service %d times; want it stored", asked, requests.Load())
+	}
+}
+
+// The icons of the service have the frame of the tier, so a failure of the
+// connection must not store the ones of the game instead.
+func TestGetPrefersTheService(t *testing.T) {
+	for name, answer := range map[string]http.HandlerFunc{
+		"works": ok,
+		"fails": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) },
+	} {
+		store, _ := serve(t, t.TempDir(), answer)
+		store.game = func(string) ([]byte, error) {
+			t.Errorf("%s: asked the game", name)
+			return []byte(png), nil
+		}
+		_, _ = store.Get(t.Context(), "T4_BAG")
 	}
 }
