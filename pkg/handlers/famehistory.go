@@ -63,6 +63,8 @@ type CharacterFame struct {
 	ReSpec *ReSpecHistory `json:"respec,omitempty"`
 	// Points has the kinds that were seen.
 	Points map[PointKind]PointsHistory `json:"points,omitempty"`
+	// Faction is empty when the character has none, or before the game told.
+	Faction Faction `json:"faction,omitempty"`
 }
 
 // TypedAt is when each type last gained.

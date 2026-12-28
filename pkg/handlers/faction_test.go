@@ -1,0 +1,158 @@
+package handlers
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+func sendFactionPoints(h *AlbionHandler, currency, gained, total any) {
+	sendEvent(h, events.EventUpdateCurrency, photon.MapParams{0: byte(8), 2: currency, 3: gained, 5: byte(16), 6: int32(32841), 9: total})
+}
+
+func sendStanding(h *AlbionHandler, faction, gained, total any) {
+	sendEvent(h, events.EventUpdateFactionStanding, photon.MapParams{0: faction, 1: gained, 3: total})
+}
+
+func joinWithFaction(h *AlbionHandler, faction, standings, balances any) {
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{2: "Hero", 104: balances, 105: standings, 106: faction})
+}
+
+// The values are those of a real fight for Fort Sterling. The chat said 16
+// points and 4 standing: the game cuts the fraction.
+func TestFactionByDay(t *testing.T) {
+	now := fameDay1
+	h := fameHandler("Hero", now)
+	h.nowFunc = func() time.Time { return now }
+	join := func() {
+		joinWithFaction(h, byte(4), []int64{0, 0, 0, 14007200099, 0, 0}, map[any]any{
+			byte(1): int32(175010000), byte(3): int64(1628352399), byte(7): int32(456599445),
+		})
+	}
+	join()
+	if got := h.FameHistory(); len(got) != 0 {
+		t.Errorf("history = %+v before the first fame, want none", got)
+	}
+	sendFame(h, 1000, 100)
+	join()
+	later := now.AddDate(0, 0, 1)
+	now = later
+	sendFactionPoints(h, byte(3), int32(164202), int64(1628516601))
+	sendStanding(h, byte(4), int32(47289), int64(14007247388))
+	sendFactionPoints(h, byte(7), int32(33793), int64(5)) // Favor has its own event
+	want := map[PointKind]PointsHistory{
+		"faction_points_fort_sterling": {Since: fameDay1, Total: new(int64(1628516601)), Days: map[string]PointsDay{
+			"2026-12-27": {Total: new(int64(1628352399))},
+			"2026-12-28": {Total: new(int64(1628516601)), Gained: 164202},
+		}},
+		"faction_standing_fort_sterling": {Since: fameDay1, Total: new(int64(14007247388)), Days: map[string]PointsDay{
+			"2026-12-27": {Total: new(int64(14007200099))},
+			"2026-12-28": {Total: new(int64(14007247388)), Gained: 47289},
+		}},
+		"faction_points_lymhurst": {Since: fameDay1, Total: new(int64(175010000)), Days: map[string]PointsDay{
+			"2026-12-27": {Total: new(int64(175010000))},
+		}},
+		PointsFavor: {Since: fameDay1, Total: new(int64(456599445)), Days: map[string]PointsDay{
+			"2026-12-27": {Total: new(int64(456599445))},
+		}},
+	}
+	checkPoints(t, h, want)
+
+	path := filepath.Join(t.TempDir(), "fame-history.json")
+	if err := h.SaveFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	after := fameHandler("Hero", now)
+	if err := after.LoadFameHistory(path); err != nil {
+		t.Fatal(err)
+	}
+	checkPoints(t, after, want)
+	if got := after.FameHistory()["Hero"].Faction; got != FactionFortSterling {
+		t.Errorf("faction read from the file = %q", got)
+	}
+}
+
+// The game numbers the factions and their currencies in different orders, as
+// in its factionwarfare and currencies files.
+func TestFactionNumbers(t *testing.T) {
+	for _, c := range []struct {
+		faction, currency byte
+		want              Faction
+	}{
+		{1, 2, "martlock"}, {2, 4, "bridgewatch"}, {3, 1, "lymhurst"},
+		{4, 3, "fort_sterling"}, {5, 5, "thetford"}, {6, 6, "caerleon"},
+	} {
+		h := fameHandler("Hero", fameDay1)
+		sendFame(h, 1000, 100)
+		standings := []int64{1, 2, 3, 4, 5, 6}
+		joinWithFaction(h, c.faction, standings, nil)
+		hero := h.FameHistory()["Hero"]
+		if hero.Faction != c.want || len(hero.Points) != 1 {
+			t.Errorf("faction %d = %q with %+v, want %q", c.faction, hero.Faction, hero.Points, c.want)
+		}
+		if got := hero.Points[c.want.Standing()].Total; got == nil || *got != int64(c.faction) {
+			t.Errorf("standing of faction %d = %v", c.faction, got)
+		}
+		sendFactionPoints(h, c.currency, int32(10), int64(20))
+		sendStanding(h, c.faction, int32(30), int64(40))
+		points := h.FameHistory()["Hero"].Points
+		if got := points[c.want.Points()].Days["2026-12-27"].Gained; got != 10 {
+			t.Errorf("points of currency %d = %d, want 10", c.currency, got)
+		}
+		if got := points[c.want.Standing()].Days["2026-12-27"].Gained; got != 30 {
+			t.Errorf("standing gained in faction %d = %d, want 30", c.faction, got)
+		}
+	}
+}
+
+// Changing the faction moves a part of the standing. It is not a gain of the
+// new faction, nor a loss of the day in the old one.
+func TestFactionChange(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 1000, 100)
+	joinWithFaction(h, byte(4), []int64{0, 0, 0, 900, 0, 0}, nil)
+	joinWithFaction(h, byte(1), []int64{300, 0, 0, 0, 0, 0}, nil)
+	checkPoints(t, h, map[PointKind]PointsHistory{
+		FactionFortSterling.Standing(): {Since: fameDay1, Total: new(int64(900)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(900))}}},
+		FactionMartlock.Standing():     {Since: fameDay1, Total: new(int64(300)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(300))}}},
+	})
+	if got := h.FameHistory()["Hero"].Faction; got != FactionMartlock {
+		t.Errorf("faction = %q, want martlock", got)
+	}
+	joinWithFaction(h, nil, []byte{0, 0, 0, 0, 0, 0}, nil)
+	if got := h.FameHistory()["Hero"].Faction; got != "" {
+		t.Errorf("faction after leaving = %q, want none", got)
+	}
+}
+
+func TestFactionWithoutValues(t *testing.T) {
+	h := fameHandler("Hero", fameDay1)
+	sendFame(h, 1000, 100)
+	h.handleUpdateCurrency(nil)
+	h.handleUpdateFactionStanding(nil)
+	for _, unknown := range []any{nil, "text", byte(0), byte(8), int32(-1)} {
+		sendFactionPoints(h, unknown, int32(10), int64(20))
+		sendStanding(h, unknown, int32(10), int64(20))
+		joinWithFaction(h, unknown, []int64{1, 2, 3, 4, 5, 6}, nil)
+	}
+	sendStanding(h, byte(7), int32(10), int64(20))
+	for _, standings := range []any{nil, "text", []int64{}, []int64{1, 2, 3}} {
+		joinWithFaction(h, byte(4), standings, nil)
+	}
+	checkPoints(t, h, nil)
+	if got := h.FameHistory()["Hero"].Faction; got != FactionFortSterling {
+		t.Errorf("faction without its standing = %q", got)
+	}
+
+	// The last place of the list, a mixed list, and gains without a total.
+	joinWithFaction(h, byte(4), []any{nil, nil, nil, int32(7)}, nil)
+	sendFactionPoints(h, byte(3), int32(10), nil)
+	sendStanding(h, byte(4), int32(5), nil)
+	checkPoints(t, h, map[PointKind]PointsHistory{
+		FactionFortSterling.Points():   {Since: fameDay1, Days: map[string]PointsDay{"2026-12-27": {Gained: 10}}},
+		FactionFortSterling.Standing(): {Since: fameDay1, Total: new(int64(7)), Days: map[string]PointsDay{"2026-12-27": {Total: new(int64(7)), Gained: 5}}},
+	})
+}

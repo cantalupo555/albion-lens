@@ -72,7 +72,7 @@ func TestPointsByDay(t *testing.T) {
 
 	// The next day some Favor was spent, and the login tells what is left.
 	now = fameDay1.AddDate(0, 0, 1)
-	joinWithBalances(h, map[any]any{byte(1): int64(175010000), byte(3): int64(1628352399), byte(7): int64(20000)})
+	joinWithBalances(h, map[any]any{byte(0): int64(175010000), byte(8): int64(1628352399), byte(7): int64(20000)})
 	favor := want[PointsFavor]
 	favor.Total = new(int64(20000))
 	favor.Days["2026-12-28"] = PointsDay{Total: new(int64(20000))}
@@ -206,7 +206,7 @@ func TestPointsWithoutValues(t *testing.T) {
 	h.handleJoinPoints("Hero", nil)
 	sendPoints(h, nil, nil, nil)
 	h.handleMightAndFavor(photon.MapParams{7: nil})
-	for _, balances := range []any{nil, "text", map[any]any{}, map[any]any{byte(3): int64(5)}, map[any]any{byte(7): nil}} {
+	for _, balances := range []any{nil, "text", map[any]any{}, map[any]any{byte(8): int64(5)}, map[any]any{byte(3): nil}, map[any]any{byte(7): nil}} {
 		joinWithBalances(h, balances)
 	}
 	checkPoints(t, h, nil)
@@ -299,6 +299,8 @@ func TestPointsWaitForAServerSwitch(t *testing.T) {
 		"challenge total": func(h *AlbionHandler) {
 			sendChallengeTotals(h, []string{"PSPTRACKER_MAIN_01"}, []int32{5})
 		},
+		"faction points":   func(h *AlbionHandler) { sendFactionPoints(h, byte(3), int32(100), int64(5000)) },
+		"faction standing": func(h *AlbionHandler) { sendStanding(h, byte(4), int32(100), int64(5000)) },
 		"login": func(h *AlbionHandler) {
 			h.handleJoinPoints("Hero", photon.MapParams{104: map[any]any{byte(7): int64(5000)}})
 		},

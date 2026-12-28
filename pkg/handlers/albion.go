@@ -982,6 +982,14 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		h.handleMightAndFavor(parameters)
 		handled = true
 
+	case events.EventUpdateCurrency:
+		h.handleUpdateCurrency(parameters)
+		handled = true
+
+	case events.EventUpdateFactionStanding:
+		h.handleUpdateFactionStanding(parameters)
+		handled = true
+
 	case events.EventPersonalSeasonPointsGained:
 		h.handleChallengePoints(parameters)
 		handled = true
