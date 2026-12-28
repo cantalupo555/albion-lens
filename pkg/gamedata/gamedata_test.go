@@ -83,6 +83,7 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{1400000, map[string]string{"Mountain": "Paladin"}},
 			{2000000, map[string]string{"Mountain": "Paragon"}},
 		},
+		FactionDaily: []int64{1250, 2500, 5000},
 	}
 	if !reflect.DeepEqual(data, want) {
 		t.Errorf("got  %+v\nwant %+v", data, want)
@@ -267,12 +268,12 @@ func TestLoadWithoutRanks(t *testing.T) {
 	} {
 		change()
 		data, err := Load(folder)
-		if err != nil || len(data.Items) == 0 || len(data.Challenges) == 0 || len(data.Ranks) != 0 {
+		if err != nil || len(data.Items) == 0 || len(data.Challenges) == 0 || len(data.Ranks) != 0 || len(data.FactionDaily) != 0 {
 			t.Errorf("%s: %+v, %v", name, data, err)
 		}
 	}
 	write(gametest.Factions) // as after an update of the game
-	if data, err := Load(folder); err != nil || len(data.Ranks) != 3 {
+	if data, err := Load(folder); err != nil || len(data.Ranks) != 3 || len(data.FactionDaily) != 3 {
 		t.Errorf("the new file was not read: %+v, %v", data, err)
 	}
 }
@@ -609,8 +610,9 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Version 2 had no goals of the challenge, and 3 no ranks.
-	for _, version := range []int{2, 3, cacheVersion - 1, cacheVersion + 1} {
+	// Version 2 had no goals of the challenge, 3 no ranks, and
+	// 4 no daily rewards of the factions.
+	for _, version := range []int{2, 3, 4, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}
