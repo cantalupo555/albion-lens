@@ -15,9 +15,15 @@ import (
 // of source on a map before the next one starts another record.
 const LootGap = 10 * time.Minute
 
+// maxOthersLoot bounds the records of what others took, which a large battle fills
+// quickly. The oldest ones go first.
+const maxOthersLoot = 5000
+
 // Loot is one item that a character took from bags or chests of one kind on one
 // map, without a long pause.
 type Loot struct {
+	// By is who took it, and is empty in the character's own loot.
+	By   string `json:"by,omitempty"`
 	Item string `json:"item"` // unique name, or "#979" when it is not known
 	// Quality goes from 1, normal, to 5, masterpiece. It is 0 for items without one.
 	Quality int64     `json:"quality,omitempty"`
@@ -33,6 +39,7 @@ type Loot struct {
 
 // lootHistory has what each character of one server took, in the order it began.
 type lootHistory struct {
+	max        int // records of each character, 0 for no limit
 	mu         sync.Mutex
 	characters map[string][]Loot
 	// newFrom keeps older records as they are, so that each play session has its
@@ -43,6 +50,8 @@ type lootHistory struct {
 // lootFile is the on-disk form.
 type lootFile struct {
 	Characters map[string][]Loot `json:"characters"`
+	// Others has what each character saw others take.
+	Others map[string][]Loot `json:"others,omitempty"`
 }
 
 // add books one stack. l has its values, and First is when it was taken.
@@ -54,7 +63,7 @@ func (f *lootHistory) add(name string, l Loot) {
 	records := f.characters[name]
 	for i := len(records) - 1; i >= 0 && sameDay(records[i].First, now); i-- {
 		r := &records[i]
-		if r.Item != l.Item || r.Quality != l.Quality || r.From != l.From || r.Map != l.Map {
+		if r.By != l.By || r.Item != l.Item || r.Quality != l.Quality || r.From != l.From || r.Map != l.Map {
 			continue
 		}
 		if pause := now.Sub(r.Last); pause < 0 || pause >= LootGap || r.First.Before(f.newFrom) {
@@ -68,7 +77,11 @@ func (f *lootHistory) add(name string, l Loot) {
 	if f.characters == nil {
 		f.characters = make(map[string][]Loot)
 	}
-	f.characters[name] = append(records, l)
+	records = append(records, l)
+	if f.max > 0 && len(records) > f.max {
+		records = records[len(records)-f.max:]
+	}
+	f.characters[name] = records
 }
 
 // snapshot returns a copy that shares nothing with the history.
@@ -86,6 +99,13 @@ func (f *lootHistory) replace(characters map[string][]Loot, now time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.characters, f.newFrom = characters, now
+}
+
+// split keeps the records up to now as they are.
+func (f *lootHistory) split(now time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.newFrom = now
 }
 
 // itemStack is a stack of items that the game described.
@@ -265,6 +285,20 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 	h.stats.addLoot(amount, now)
 }
 
+// addOthersLoot books an item that someone else took nearby. The game tells neither
+// its quality nor its value. What people dropped is not loot when they pick it up
+// again.
+func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
+	name := h.GetLocalPlayer()
+	if name == "" || by == "" || by == name || by == from || amount <= 0 {
+		return
+	}
+	h.othersLoot.add(name, Loot{
+		By: by, Item: h.uniqueName(item), From: from,
+		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(), Amount: amount,
+	})
+}
+
 // SourceName returns the name that players know for the From of a Loot, or From
 // itself when the game has none, as for a player.
 func (h *AlbionHandler) SourceName(from string) string {
@@ -282,9 +316,9 @@ func (h *AlbionHandler) SourceName(from string) string {
 
 // SplitLoot makes the next items start new records, for a new play session.
 func (h *AlbionHandler) SplitLoot() {
-	h.loot.mu.Lock()
-	defer h.loot.mu.Unlock()
-	h.loot.newFrom = h.nowFunc()
+	now := h.nowFunc()
+	h.loot.split(now)
+	h.othersLoot.split(now)
 }
 
 // LootHistory returns a copy of what each character of the active server took from
@@ -293,13 +327,20 @@ func (h *AlbionHandler) LootHistory() map[string][]Loot {
 	return h.loot.snapshot()
 }
 
-// SaveLoot writes what was taken to path.
-func (h *AlbionHandler) SaveLoot(path string) error {
-	return storage.Save(path, lootFile{Characters: h.loot.snapshot()})
+// OthersLootHistory returns a copy of what each character of the active server saw
+// others take, by name of the character and in the order it began. The game tells
+// only about people nearby, so it is not all that they took.
+func (h *AlbionHandler) OthersLootHistory() map[string][]Loot {
+	return h.othersLoot.snapshot()
 }
 
-// ReadLoot returns what is stored in path, and nothing when there is no such file.
-// Unlike LoadLoot it changes nothing.
+// SaveLoot writes what was taken to path.
+func (h *AlbionHandler) SaveLoot(path string) error {
+	return storage.Save(path, lootFile{Characters: h.loot.snapshot(), Others: h.othersLoot.snapshot()})
+}
+
+// ReadLoot returns what the characters in path took, and nothing when there is no
+// such file. Unlike LoadLoot it changes nothing.
 func ReadLoot(path string) (map[string][]Loot, error) {
 	f, err := storage.Load[lootFile](path)
 	return f.Characters, err
@@ -308,11 +349,13 @@ func ReadLoot(path string) (map[string][]Loot, error) {
 // LoadLoot restores what was taken from path. A missing file is an empty history. A
 // file that cannot be read is kept aside, as in LoadFameHistory.
 func (h *AlbionHandler) LoadLoot(path string) error {
-	characters, err := ReadLoot(path)
+	f, err := storage.Load[lootFile](path)
 	if err != nil {
 		return h.keepAside(path, err)
 	}
-	h.loot.replace(characters, h.nowFunc())
+	now := h.nowFunc()
+	h.loot.replace(f.Characters, now)
+	h.othersLoot.replace(f.Others, now)
 	return nil
 }
 

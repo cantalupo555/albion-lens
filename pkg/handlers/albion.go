@@ -430,6 +430,8 @@ type AlbionHandler struct {
 	// What each character gathered, persisted to disk too.
 	gathering gatheringHistory
 	loot      lootHistory
+	// othersLoot has what each character saw others take.
+	othersLoot lootHistory
 	// looting follows the open bag, under fameMu.
 	looting lootTracker
 	// localObject is the number of the local player on the current map, 0 until
@@ -537,6 +539,7 @@ func NewAlbionHandler() *AlbionHandler {
 		recentDeaths:     make(map[string]time.Time),
 		deathDedupWindow: defaultDeathDedupWindow,
 		nowFunc:          time.Now,
+		othersLoot:       lootHistory{max: maxOthersLoot},
 		stats: totalCounters{
 			daily:    map[string]StatValues{},
 			hourly:   map[string]StatValues{},
@@ -1334,6 +1337,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.fameHistory.replace(nil)
 	h.gathering.replace(nil, h.nowFunc())
 	h.loot.replace(nil, h.nowFunc())
+	h.othersLoot.replace(nil, h.nowFunc())
 	clear(h.itemValues) // each server has its own market
 	h.localObject = 0
 	h.looting = lootTracker{}
@@ -1695,8 +1699,7 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 		}, number(params, 0))
 	} else {
 		// Parameter 4: Item ID; Parameter 5: Quantity (item path only).
-		itemID := getInt32(params, 4)
-		quantity := getInt32(params, 5)
+		itemID, quantity := int32(number(params, 4)), int32(number(params, 5))
 
 		// Try to get item name from database
 		itemName, uniqueName := fmt.Sprintf("Item#%d", itemID), ""
@@ -1709,6 +1712,7 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 
 		// This is what others take. The items of the player do not come here, and
 		// takeLocked counts them.
+		h.addOthersLoot(int64(itemID), int64(quantity), lootedFrom, lootedBy)
 		// Message formatting is now handled by the frontend (TUI)
 		h.notifyEvent("loot", "", &LootEventData{
 			LootedBy:   lootedBy,
