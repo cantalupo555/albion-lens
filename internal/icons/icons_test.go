@@ -455,3 +455,15 @@ func TestGetLimitsWhatItReadsFromTheGame(t *testing.T) {
 		group.Wait()
 	})
 }
+
+func TestMiddlewareKeepsOnlyTheIconsOfTheService(t *testing.T) {
+	for want, answer := range map[string]http.HandlerFunc{"max-age=86400": ok, "no-store": http.NotFound} {
+		store, _ := serve(t, t.TempDir(), answer)
+		store.game = func(string) ([]byte, error) { return []byte(png), nil }
+		recorder := httptest.NewRecorder()
+		store.Middleware(http.NotFoundHandler()).ServeHTTP(recorder, httptest.NewRequest("GET", Path+"COIN.png", nil))
+		if got := recorder.Header().Get("Cache-Control"); got != want || recorder.Code != 200 || recorder.Body.String() != png {
+			t.Errorf("status %d, %q; want %q", recorder.Code, got, want)
+		}
+	}
+}

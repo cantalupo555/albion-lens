@@ -95,42 +95,51 @@ func newStore(folder, service string) *Store {
 // Get returns the icon of an item as a PNG. Several calls for the same icon share
 // one download, which goes on when ctx ends: the icon will be needed again.
 func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
+	found, err := s.get(ctx, name)
+	return found.png, err
+}
+
+// icon is a PNG. One that is fresh comes from the installed game, and may be another
+// the next time.
+type icon struct {
+	png   []byte
+	fresh bool
+}
+
+func (s *Store) get(ctx context.Context, name string) (icon, error) {
 	if !itemName.MatchString(name) {
-		return nil, ErrUnknown
+		return icon{}, ErrUnknown
 	}
 	result := s.flights.DoChan(name, func() (any, error) { return s.load(name) })
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return icon{}, ctx.Err()
 	case got := <-result:
-		if got.Err != nil {
-			return nil, got.Err
-		}
-		return got.Val.([]byte), nil
+		return got.Val.(icon), got.Err
 	}
 }
 
-func (s *Store) load(name string) ([]byte, error) {
+func (s *Store) load(name string) (icon, error) {
 	if s.folder != "" {
 		// A damaged file is simply downloaded again.
-		if icon, err := os.ReadFile(s.file(name)); err == nil && bytes.HasPrefix(icon, pngHeader) {
-			return icon, nil
+		if stored, err := os.ReadFile(s.file(name)); err == nil && bytes.HasPrefix(stored, pngHeader) {
+			return icon{png: stored}, nil
 		}
 	}
-	icon, err := s.fromService(name)
+	downloaded, err := s.fromService(name)
 	if errors.Is(err, ErrUnknown) && s.game != nil {
 		// Neither the answer nor the picture is kept: the game may be found later,
 		// updated or replaced by another one.
 		if picture, gameErr := s.fromGame(name); gameErr == nil {
-			return picture, nil
+			return icon{png: picture, fresh: true}, nil
 		}
 	}
 	if err != nil {
-		return nil, err
+		return icon{}, err
 	}
 	// Without a stored copy the next start only downloads it again.
-	_ = s.save(name, icon)
-	return icon, nil
+	_ = s.save(name, downloaded)
+	return icon{png: downloaded}, nil
 }
 
 func (s *Store) fromService(name string) ([]byte, error) {
@@ -235,7 +244,7 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		icon, err := s.Get(r.Context(), name)
+		found, err := s.get(r.Context(), name)
 		if err != nil {
 			// Not stored by the interface, which may ask again later.
 			w.Header().Set("Cache-Control", "no-store")
@@ -247,7 +256,11 @@ func (s *Store) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
-		w.Header().Set("Cache-Control", "max-age=86400")
-		_, _ = w.Write(icon)
+		keep := "max-age=86400"
+		if found.fresh {
+			keep = "no-store"
+		}
+		w.Header().Set("Cache-Control", keep)
+		_, _ = w.Write(found.png)
 	})
 }

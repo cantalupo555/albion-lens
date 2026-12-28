@@ -271,6 +271,38 @@ func TestPicturesOfAHugeAsset(t *testing.T) {
 	}
 }
 
+func TestPicturesOfAChangedSheet(t *testing.T) {
+	const (
+		scriptName, scriptWidth, scriptHeight, scriptFile = 28, 32, 36, 40
+		textureWidth, textureHeight                       = 20, 24
+	)
+	put := func(data []byte, at int, value uint32) { binary.LittleEndian.PutUint32(data[at:], value) }
+	// Larger than any sheet, in both descriptions, with enough pixels.
+	huge := func(inScript, inTexture int) func(script, texture []byte) {
+		return func(script, texture []byte) {
+			put(script, inScript, maxSheetSide+1)
+			put(texture, inTexture, maxSheetSide+1)
+			put(texture, bytes.Index(texture, []byte(pixelsFile))-8, 1<<31-1)
+		}
+	}
+	for name, edit := range map[string]func(script, texture []byte){
+		"named":         func(script, _ []byte) { put(script, scriptName, 4) },
+		"other file":    func(script, _ []byte) { put(script, scriptFile, 1) },
+		"too wide":      huge(scriptWidth, textureWidth),
+		"too high":      huge(scriptHeight, textureHeight),
+		"other width":   func(_, texture []byte) { put(texture, textureWidth, gametest.SheetWidth-1) },
+		"other height":  func(_, texture []byte) { put(texture, textureHeight, gametest.SheetHeight-1) },
+		"other pixels":  func(_, texture []byte) { texture[bytes.Index(texture, []byte(pixelsFile))] = 'R' },
+		"no dimensions": func(script, _ []byte) { put(script, scriptWidth, 0) },
+	} {
+		place := places{"BAD": {0, 0, 2, 2}}
+		folder := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}}, gametest.Sheet{Pictures: place, Edit: edit})
+		if data, err := new(Pictures).PNG(folder, "BAD"); !errors.Is(err, ErrNoPicture) {
+			t.Errorf("%s: got %d bytes, %v", name, len(data), err)
+		}
+	}
+}
+
 // Whatever an update of the game does to the file, the app must go on.
 func TestPicturesOfAnotherLayout(t *testing.T) {
 	folder := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}})
