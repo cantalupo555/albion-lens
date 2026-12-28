@@ -1,0 +1,188 @@
+package gamedata
+
+import (
+	"bytes"
+	"errors"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/internal/gametest"
+)
+
+type places = map[string][4]int32
+
+// pictureFolder returns the folder of the data of a game with these sheets.
+func pictureFolder(t *testing.T, sheets ...gametest.Sheet) string {
+	t.Helper()
+	folder := filepath.Join(t.TempDir(), "StreamingAssets", "GameData")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gametest.WritePictures(t, folder, sheets...)
+	return folder
+}
+
+// checkPicture expects the part of a sheet at place, centered in a square.
+func checkPicture(t *testing.T, data []byte, sheet int, place [4]int32) {
+	t.Helper()
+	picture, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, y, width, height := int(place[0]), int(place[1]), int(place[2]), int(place[3])
+	side := max(width, height)
+	if got := picture.Bounds().Size(); got.X != side || got.Y != side {
+		t.Fatalf("size %v, want %d", got, side)
+	}
+	left, top := (side-width)/2, (side-height)/2
+	for row := range side {
+		for column := range side {
+			var want color.NRGBA
+			if c, r := column-left, row-top; c >= 0 && c < width && r >= 0 && r < height {
+				p := gametest.PixelAt(sheet, x+c, y+r)
+				want = color.NRGBA{R: p[0], G: p[1], B: p[2], A: p[3]}
+			}
+			if got := color.NRGBAModel.Convert(picture.At(column, row)); got != want {
+				t.Fatalf("pixel %d,%d = %v, want %v", column, row, got, want)
+			}
+		}
+	}
+}
+
+func TestPictures(t *testing.T) {
+	coin, bone, edge := [4]int32{1, 2, 5, 3}, [4]int32{0, 0, 2, 5}, [4]int32{4, 2, 4, 4}
+	folder := pictureFolder(t,
+		gametest.Sheet{Pictures: places{"COIN": coin, "BONE": bone}},
+		gametest.Sheet{Pictures: places{"EDGE": edge, "COIN": {0, 0, 1, 1}}})
+	var pictures Pictures
+	for _, want := range []struct {
+		name  string
+		sheet int
+		place [4]int32
+	}{{"COIN", 0, coin}, {"COIN@2", 0, coin}, {"BONE", 0, bone}, {"EDGE", 1, edge}} {
+		data, err := pictures.PNG(folder, want.name)
+		if err != nil {
+			t.Fatalf("%s: %v", want.name, err)
+		}
+		checkPicture(t, data, want.sheet, want.place)
+	}
+	if _, err := pictures.PNG(folder, "NOTHING"); !errors.Is(err, ErrNoPicture) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestPicturesFollowTheGame(t *testing.T) {
+	// Only what changes may tell the files apart.
+	setTimes := func(folder string, version int) {
+		for file, hours := range map[string]int{assetsFile: version, pixelsFile: 0} {
+			at := time.Date(2026, 1, 1, hours, 0, 0, 0, time.UTC)
+			if err := os.Chtimes(filepath.Join(folder, "..", "..", file), at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var pictures Pictures
+	first := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}})
+	setTimes(first, 0)
+	if _, err := pictures.PNG(first, "COIN"); err != nil {
+		t.Fatal(err)
+	}
+	// An update of the game moves the pictures.
+	moved := [4]int32{3, 1, 2, 2}
+	gametest.WritePictures(t, first, gametest.Sheet{Pictures: places{"COIN": moved}})
+	setTimes(first, 1)
+	data, err := pictures.PNG(first, "COIN")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkPicture(t, data, 0, moved)
+	// The user chose another folder.
+	second := pictureFolder(t, gametest.Sheet{Pictures: places{"BONE": {0, 0, 2, 2}}})
+	setTimes(second, 1)
+	if _, err := pictures.PNG(second, "BONE"); err != nil {
+		t.Error(err)
+	}
+	if _, err := pictures.PNG(t.TempDir(), "BONE"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("without the files: %v", err)
+	}
+}
+
+func TestPicturesLeaveOutWhatTheyCannotRead(t *testing.T) {
+	good := gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}}
+	for name, bad := range map[string]gametest.Sheet{
+		"compressed": {Pictures: places{"BAD": {0, 0, 2, 2}}, Format: 12},
+		"cut":        {Pictures: places{"BAD": {0, 0, 2, 2}}, Cut: 4},
+		"too wide":   {Pictures: places{"BAD": {7, 0, 2, 2}}},
+		"too high":   {Pictures: places{"BAD": {0, 5, 2, 2}}},
+		"negative":   {Pictures: places{"BAD": {-1, 0, 2, 2}}},
+		"empty":      {Pictures: places{"BAD": {0, 0, 0, 2}}},
+		"overflow":   {Pictures: places{"BAD": {1<<31 - 1, 0, 2, 2}}},
+		"far away":   {Pictures: places{"BAD": {0, 0, 2, 2}}, Shift: 1 << 40},
+		"before":     {Pictures: places{"BAD": {0, 0, 2, 2}}, Shift: -1 << 40},
+	} {
+		folder := pictureFolder(t, good, bad)
+		var pictures Pictures
+		if data, err := pictures.PNG(folder, "BAD"); err == nil {
+			t.Errorf("%s: got %d bytes", name, len(data))
+		}
+		if _, err := pictures.PNG(folder, "COIN"); err != nil {
+			t.Errorf("%s: the good sheet was lost: %v", name, err)
+		}
+	}
+}
+
+func TestPicturesByTheNameTheGameUses(t *testing.T) {
+	folder := pictureFolder(t, gametest.Sheet{Pictures: places{
+		"TRASH": {0, 0, 1, 1}, "BARREL": {1, 0, 1, 1}, "T4_MORTAR": {2, 0, 1, 1}, "T4_OWN": {3, 0, 1, 1}, "OWN": {4, 0, 1, 1},
+	}})
+	gametest.Write(t, folder, map[string]string{"items": `<items>
+  <item uniquename="T4_OWN" uisprite="MISSING" />
+  <item uniquename="T4_MORTAR" uisprite="BARREL"><item uniquename="T4_OWN" uisprite="BARREL" /></item>
+</items>`})
+	var pictures Pictures
+	for name, x := range map[string]int32{"T4_TRASH": 0, "T8_TRASH@1": 0, "T4_MORTAR": 1, "T4_OWN": 3, "T5_OWN": 4} {
+		data, err := pictures.PNG(folder, name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		checkPicture(t, data, 0, [4]int32{x, 0, 1, 1})
+	}
+}
+
+// Whatever an update of the game does to the file, the app must go on.
+func TestPicturesOfAnotherLayout(t *testing.T) {
+	folder := pictureFolder(t, gametest.Sheet{Pictures: places{"COIN": {0, 0, 2, 2}}})
+	path := filepath.Join(folder, "..", "..", assetsFile)
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(content []byte) error {
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := new(Pictures).PNG(folder, "COIN")
+		return err
+	}
+	for at, value := range map[int]byte{11: 23, 16: 1, 20: 0xff, 64: 1} {
+		changed := bytes.Clone(whole)
+		changed[at] = value
+		if err := read(changed); !errors.Is(err, errAssets) {
+			t.Errorf("byte %d as %d: %v", at, value, err)
+		}
+	}
+	for size := range whole {
+		_ = read(whole[:size])
+		changed := bytes.Clone(whole)
+		changed[size] ^= 0xff
+		_ = read(changed)
+	}
+	if err := read(whole); err != nil {
+		t.Error(err)
+	}
+}
