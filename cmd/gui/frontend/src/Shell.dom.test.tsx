@@ -149,5 +149,7 @@ it("shows the silver and the gold once the game told them", () => {
       ["Silver", silver],
       ["Gold", gold],
     ]);
+    const gray = values().map((value) => value.classList.contains("text-mist"));
+    expect(gray.slice(3)).toEqual([false, false]);
   }
 });
