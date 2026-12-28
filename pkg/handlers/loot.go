@@ -92,6 +92,9 @@ type itemStack struct {
 	item, amount, quality, value int64 // value is of one, in ten-thousandths of silver
 }
 
+// wholeStack asks for all of a stack, whose size may not be known yet.
+const wholeStack = -1
+
 // openBag is a bag or chest that the player has open.
 type openBag struct {
 	from   string
@@ -172,8 +175,7 @@ func (h *AlbionHandler) handleMoveItem(params photon.Params) {
 	if bag == nil || id == getID(params, 4) || slot < 0 || slot >= int64(len(bag.slots)) {
 		return
 	}
-	object := bag.slots[slot]
-	bag.wanted[object] = h.looting.stacks[object].amount
+	bag.wanted[bag.slots[slot]] = wholeStack
 }
 
 // handleMoveItems is the player's request to take many stacks from the container
@@ -187,7 +189,7 @@ func (h *AlbionHandler) handleMoveItems(params photon.Params) {
 	}
 	amounts := numbers(params, 5)
 	for i, object := range numbers(params, 4) {
-		if i < len(amounts) && slices.Contains(bag.slots, object) {
+		if i < len(amounts) && amounts[i] > 0 && slices.Contains(bag.slots, object) {
 			bag.wanted[object] = amounts[i]
 		}
 	}
@@ -246,6 +248,9 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 		bag.slots[i] = 0
 	}
 	stack, known := h.looting.stacks[object] // its message may not have arrived
+	if amount == wholeStack {
+		amount = stack.amount
+	}
 	name := h.GetLocalPlayer()
 	if !known || name == "" || amount <= 0 {
 		return

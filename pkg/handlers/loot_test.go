@@ -220,6 +220,9 @@ func TestLootOfNobody(t *testing.T) {
 		"bad messages": func(h *AlbionHandler) {
 			takeAll(h, []byte{0}, 11, 12) // none of one, and no amount of the other
 			containerState(h, bagID, []byte{0, 0})
+			openContainer(h, 10, 11)
+			h.OnRequest(events.OperationInventoryMoveItems, photon.MapParams{0: bagID, 4: []int32{11}, 5: []int16{-1}})
+			containerState(h, bagID, []byte{0})
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -296,6 +299,18 @@ func TestLootFromManyGoroutines(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// Capture devices may read the request before the message that describes the stack.
+func TestLootAskedForBeforeItIsDescribed(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	dropBag(h, 10, mobName)
+	openContainer(h, 10, 11)
+	moveOne(h, nil, bagID, ownID)
+	describeStack(h, 11, 190, 3, int32(5))
+	putStack(h, 11, ownID)
+	checkLoot(t, h, Loot{Item: "#190", From: mobName, Map: "3205", First: now, Last: now, Amount: 3, Value: 15})
 }
 
 // Another container that closes or opens does not end the open bag.
@@ -375,6 +390,61 @@ func TestLootRecordsInTurns(t *testing.T) {
 	}
 	if want := []int64{1, 2, 1, 1}; !reflect.DeepEqual(got, want) {
 		t.Errorf("amounts = %v, want %v", got, want)
+	}
+}
+
+func TestLootRecordGoesOn(t *testing.T) {
+	var f lootHistory
+	start := time.Date(2026, 12, 28, 12, 0, 0, 0, time.Local)
+	for i := range 3 { // longer than the gap in all, but never without an item for so long
+		f.add("Hero", Loot{Item: "A", First: start.Add(time.Duration(i) * (LootGap - time.Minute)), Amount: 1})
+	}
+	if got := f.snapshot()["Hero"]; len(got) != 1 || got[0].Amount != 3 {
+		t.Fatalf("records = %+v, want one with 3", got)
+	}
+	f.newFrom = start.Add(time.Minute) // the record began in the session before
+	f.add("Hero", Loot{Item: "A", First: start.Add(2 * LootGap), Amount: 1})
+	if got := f.snapshot()["Hero"]; len(got) != 2 {
+		t.Errorf("records = %+v, want another for the new session", got)
+	}
+}
+
+// Files that players already have must stay readable.
+func TestLootFileFormat(t *testing.T) {
+	const file = `{
+  "characters": {
+    "Hero": [
+      {
+        "item": "T5_2H_SPEAR",
+        "quality": 1,
+        "from": "KEEPER_SOLO_CHEST_STANDARD",
+        "map": "3312",
+        "first": "2026-12-28T05:23:42Z",
+        "last": "2026-12-28T05:24:42Z",
+        "amount": 2,
+        "value": 238986738
+      }
+    ]
+  }
+}`
+	path := filepath.Join(t.TempDir(), "loot.json")
+	if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := NewAlbionHandler()
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Date(2026, 12, 28, 5, 23, 42, 0, time.UTC)
+	checkLoot(t, h, Loot{
+		Item: "T5_2H_SPEAR", Quality: 1, From: "KEEPER_SOLO_CHEST_STANDARD", Map: "3312",
+		First: first, Last: first.Add(time.Minute), Amount: 2, Value: 238986738,
+	})
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(got)) != file {
+		t.Errorf("saved %s, %v; want %s", got, err, file)
 	}
 }
 

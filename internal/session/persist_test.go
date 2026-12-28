@@ -93,6 +93,22 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 	if got := h.LootHistory(); len(got) != 0 {
 		t.Errorf("Europe loot = %+v, want none", got)
 	}
+
+	// Nor may a file that cannot be read leave the loot of the last region.
+	seedLoot(h)
+	asia := filepath.Join(root, "albion-lens", "UserData-ASIA")
+	if err := os.MkdirAll(asia, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(asia, lootFile), []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := paths.SwitchRegion("UserData-ASIA", h); err == nil {
+		t.Error("switch to a region with a corrupt file = nil, want an error")
+	}
+	if got := h.LootHistory(); len(got) != 0 {
+		t.Errorf("Asia loot = %+v, want none", got)
+	}
 }
 
 // TestPersistPathsSwitchToSameRegionIsNoOp confirms switching to the current
