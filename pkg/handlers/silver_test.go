@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +20,7 @@ func sendEvent(h *AlbionHandler, code events.EventCode, params photon.MapParams)
 }
 
 // grabSilver sends what the game does, which leaves out where it came from.
-func grabSilver(h *AlbionHandler, taker int32, name string, amount int32) {
+func grabSilver(h *AlbionHandler, taker any, name string, amount int32) {
 	sendEvent(h, events.EventOtherGrabbedLoot, photon.MapParams{0: taker, 2: name, 3: true, 5: amount})
 }
 
@@ -46,7 +48,7 @@ func checkSilver(t *testing.T, got *[]string, want ...string) {
 // The values are those of real recordings.
 func TestSilverSource(t *testing.T) {
 	h, _, got := silverHandler()
-	grabSilver(h, 109, "Hero", 1383375)
+	grabSilver(h, int32(109), "Hero", 1383375)
 	if total := h.GetTotalSilver(); total != 138 {
 		t.Errorf("silver = %d before its source, want 138", total)
 	}
@@ -57,12 +59,13 @@ func TestSilverSource(t *testing.T) {
 	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128), 3: int32(1383375)})
 	checkSilver(t, got, "Hero 138 from the ground")
 
-	grabSilver(h, 340030, "Other", 340000000)
+	grabSilver(h, int32(340030), "Other", 340000000)
 	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(340030), 2: int32(340030), 3: int32(340000000)})
 	checkSilver(t, got, "Other 34000 from a silver bag")
 
 	// The game sends a small ID in a single byte.
-	grabSilver(h, 109, "Hero", 920000)
+	grabSilver(h, byte(109), "Hero", 920000)
+	checkSilver(t, got)
 	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: byte(109), 2: byte(128)})
 	checkSilver(t, got, "Hero 92 from the ground")
 
@@ -81,7 +84,7 @@ func TestSilverSource(t *testing.T) {
 func TestSilverWithoutSource(t *testing.T) {
 	h, now, got := silverHandler()
 	// The source did not come, and any later event shows that.
-	grabSilver(h, 109, "Hero", 1383375)
+	grabSilver(h, int32(109), "Hero", 1383375)
 	*now = now.Add(99 * time.Millisecond)
 	sendEvent(h, events.EventLeave, photon.MapParams{0: int32(5)})
 	h.ReportLateSilver()
@@ -91,23 +94,73 @@ func TestSilverWithoutSource(t *testing.T) {
 	checkSilver(t, got, "Hero 138")
 
 	// The game went quiet.
-	grabSilver(h, 109, "Hero", 1383375)
+	grabSilver(h, int32(109), "Hero", 1383375)
 	*now = now.Add(100 * time.Millisecond)
 	h.ReportLateSilver()
 	checkSilver(t, got, "Hero 138")
 	h.ReportLateSilver()
 	checkSilver(t, got)
 
+	// The source of another player's silver came instead.
+	grabSilver(h, int32(109), "Hero", 1383375)
+	*now = now.Add(100 * time.Millisecond)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(77), 2: int32(128)})
+	checkSilver(t, got, "Hero 138")
+
 	// The next silver came first.
-	grabSilver(h, 109, "Hero", 1383375)
-	grabSilver(h, 109, "Hero", 920000)
+	grabSilver(h, int32(109), "Hero", 1383375)
+	grabSilver(h, int32(109), "Hero", 920000)
 	checkSilver(t, got, "Hero 138")
 	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109)})
 	checkSilver(t, got, "Hero 92")
 
 	// Nothing says who took it, so nothing could match it.
-	grabSilver(h, 0, "Hero", 1383375)
+	grabSilver(h, int32(0), "Hero", 1383375)
 	checkSilver(t, got, "Hero 138")
+}
+
+// Silver that does not wait must not be reported before the one that does, nor
+// leave it to take a later source.
+func TestSilverKeepsItsOrder(t *testing.T) {
+	h, _, got := silverHandler()
+	for want, next := range map[string]photon.MapParams{
+		"Hero 92 from Mob": {0: int32(109), 1: "Mob", 2: "Hero", 3: true, 5: int32(920000)},
+		"Hero 92":          {2: "Hero", 3: true, 5: int32(920000)}, // nor who took it
+	} {
+		grabSilver(h, int32(109), "Hero", 1383375)
+		sendEvent(h, events.EventOtherGrabbedLoot, next)
+		checkSilver(t, got, "Hero 138", want)
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128)})
+		checkSilver(t, got)
+	}
+}
+
+// The clock of the service and each capture device have their own goroutine.
+func TestSilverIsReportedOnce(t *testing.T) {
+	h := NewAlbionHandler()
+	var reported atomic.Int64
+	h.SetEventCallback(func(kind, _ string, data any) {
+		if kind == "silver" && data.(*SilverEventData).Amount == 92 {
+			reported.Add(1)
+		}
+	})
+	const devices, each = 4, 200
+	var group sync.WaitGroup
+	for device := range devices {
+		group.Go(func() {
+			for range each {
+				grabSilver(h, int32(device+1), "Hero", 920000)
+				sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(device + 1), 2: int32(9)})
+				h.ReportLateSilver()
+			}
+		})
+	}
+	group.Wait()
+	h.nowFunc = func() time.Time { return time.Now().Add(time.Hour) }
+	h.ReportLateSilver()
+	if got := reported.Load(); got != devices*each {
+		t.Errorf("reported %d times, want %d", got, devices*each)
+	}
 }
 
 func TestTotalsSince(t *testing.T) {
@@ -120,7 +173,7 @@ func TestTotalsSince(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "stats.json")
 	since("")
-	grabSilver(h, 109, "Hero", 1383375)
+	grabSilver(h, int32(109), "Hero", 1383375)
 	since("2026-12-27")
 	*now = now.AddDate(1, 0, 0) // the first day is pruned
 	h.stats.addKill(*now)

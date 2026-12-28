@@ -35,16 +35,19 @@ func (d *SilverEventData) From() string {
 // notifySilver reports silver to the frontends. The game leaves its source out
 // and tells it in the TakeSilver event that follows, so the report waits for it.
 func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64) {
-	if data.LootedFrom != "" || taker == 0 {
-		h.notifyEvent("silver", "", data)
-		return
+	var next *waitingSilver
+	if data.LootedFrom == "" && taker != 0 {
+		next = &waitingSilver{data: data, taker: taker, at: h.nowFunc()}
 	}
 	h.silverMu.Lock()
 	before := h.silver
-	h.silver = &waitingSilver{data: data, taker: taker, at: h.nowFunc()}
+	h.silver = next
 	h.silverMu.Unlock()
-	if before != nil {
+	if before != nil { // it came first, and its source did not
 		h.notifyEvent("silver", "", before.data)
+	}
+	if next == nil {
+		h.notifyEvent("silver", "", data)
 	}
 }
 
