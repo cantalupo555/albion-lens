@@ -314,3 +314,95 @@ it("searches what the table shows, and not the codes", async () => {
   press("All");
   expect(table("loot-items").at(-1)?.[5]).toBe("Unknown"); // the map
 });
+
+const tab = (label: string) => {
+  click(label);
+  const on = [...document.querySelectorAll('[role="tab"][aria-selected="true"]')];
+  expect(on.map((b) => b.textContent)).toEqual([label]);
+  const panel = document.querySelector('[role="tabpanel"]');
+  expect(panel?.getAttribute("aria-labelledby")).toBe(on[0]?.id);
+};
+
+it("keeps what others took in a tab of its own", async () => {
+  await open(read());
+  expect(document.querySelector("#loot-takers")).toBeNull();
+  expect(text()).not.toContain("Ally");
+  tab("Others' loot");
+  expect(cards()).toEqual([]);
+  expect(table("loot-takers")).toEqual([
+    ["Player", "Items", "Last"],
+    ["Ally", "6", formatDateTime("2026-12-28T09:04:00Z")],
+    ["Rival", "6", formatDateTime("2026-12-28T09:01:00Z")],
+  ]);
+  const heads = ["Looted by", "Item", "Amount", "From", "Map", "When"];
+  const today = [
+    ["Ally", "name of T4_RUNE", "5", "name of @MOB_KEEPER", "9999-X"],
+    ["Ally", "name of T4_SOUL", "1", "name of Rival", "9999-X"],
+    ["Rival", "name of T4_RUNE", "6", "name of @MOB_KEEPER", "9999-X"],
+  ];
+  expect(table("loot-items")[0]).toEqual(heads);
+  expect(
+    table("loot-items")
+      .slice(1)
+      .map((row) => row.slice(0, 5)),
+  ).toEqual(today);
+  press("7 days");
+  expect(table("loot-takers")[1]?.slice(0, 2)).toEqual(["Rival", "7"]);
+  // From the player's own body.
+  expect(table("loot-items").at(-1)?.slice(0, 4)).toEqual([
+    "Rival",
+    "name of T5_SPEAR",
+    "1",
+    "You",
+  ]);
+  tab("My loot");
+  expect(cards()[3]?.[1]).toBe("26"); // the period stays
+});
+
+it("searches what others took", async () => {
+  await open(read());
+  tab("Others' loot");
+  press("7 days");
+  const by = () =>
+    table("loot-items")
+      .slice(1)
+      .map((row) => row[0]);
+  search("ally rune");
+  expect([by(), found().status]).toEqual([["Ally"], "Found 5 items"]);
+  search("you");
+  expect([by(), found().status]).toEqual([["Rival"], "Found 1 item"]);
+  search("–"); // they have no quality to search
+  expect(found().status).toBe("Nothing found");
+});
+
+it("moves between the tabs with the arrow keys", async () => {
+  await open(read());
+  const key = (name: string) => {
+    const list = document.querySelector('[role="tablist"]');
+    list?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    flush();
+    const on = document.querySelector('[role="tab"][aria-selected="true"]');
+    return [on?.textContent, on?.getAttribute("tabindex"), document.activeElement === on];
+  };
+  expect(key("ArrowRight")).toEqual(["Others' loot", "0", true]);
+  expect(key("a")).toEqual(["Others' loot", "0", true]);
+  expect(key("ArrowRight")).toEqual(["My loot", "0", true]);
+  expect(key("ArrowLeft")).toEqual(["Others' loot", "0", true]);
+});
+
+it("tells apart no loot of the player and none of others", async () => {
+  const data = read();
+  const [hero, alt] = data.characters;
+  if (hero && alt) {
+    data.characters = [{ ...hero, ...alt.others, name: "Hero" }, alt];
+  }
+  await open(data);
+  expect(text()).toContain("No loot yet.");
+  tab("Others' loot");
+  expect(text()).toContain("chest shared by a group");
+  const select = document.querySelector("select") as HTMLSelectElement;
+  select.value = "Asia/Alt";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+  expect(text()).toContain("No loot of others yet.");
+});

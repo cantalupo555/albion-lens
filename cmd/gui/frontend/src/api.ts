@@ -408,12 +408,21 @@ export interface LootTotalsDTO {
   unvalued: number; // the part of amount without a known value
   active_ms: number; // without the long pauses
   best: LootBestDTO | null; // null when no value is known
+  takers: LootTakerDTO[]; // the ones with the most first, empty in the own loot
+}
+
+/** What one person took. */
+export interface LootTakerDTO {
+  name: string;
+  amount: number;
+  last: string;
 }
 
 export type LootPeriods = Record<"session" | "today" | "week" | "month" | "all", LootTotalsDTO>;
 
 /** An item taken from one kind of source on one map, without a long pause. */
 export interface LootRecordDTO {
+  by: string; // who took it, empty in the own loot
   item: string; // unique name
   item_name: string;
   quality: number; // 1 to 5, or 0 for items without one
@@ -428,11 +437,16 @@ export interface LootRecordDTO {
   valued: boolean;
 }
 
-export interface CharacterLootDTO {
+export interface CharacterLootDTO extends LootListDTO {
   name: string;
   server: string;
   current: boolean;
-  since: string;
+  /** What the character saw others take, without a known value. */
+  others: LootListDTO;
+}
+
+export interface LootListDTO {
+  since: string; // not a time without records
   periods: LootPeriods;
   /** The last taken come first, so those of a period are at the start. May be cut. */
   records: LootRecordDTO[];
