@@ -20,6 +20,7 @@ func gain(at, object, total, gained int64) typeStep {
 	return typeStep{at, events.EventUpdateFame, photon.MapParams{0: object, 1: total, 2: gained}}
 }
 
+// mobGain has zone fame, as a harvest in the black zone has too.
 func mobGain(at, object, total, gained, zone int64) typeStep {
 	s := gain(at, object, total, gained)
 	s.params[3] = zone
@@ -50,8 +51,8 @@ func today(h *AlbionHandler, name string) FameDay {
 	return h.FameHistory()[name].Days[fameDay1.Format("2006-01-02")]
 }
 
-// Recorded from the game on 2026-12-27. The profile the game showed afterwards
-// had grown by the same fame in each type.
+// Recorded from the game on 2026-12-27, and the black zone a day later. After the
+// others, the profile of the game had grown by the same fame in each type.
 func TestFameTypeFromRecordings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		before int64
@@ -67,6 +68,11 @@ func TestFameTypeFromRecordings(t *testing.T) {
 			gain(3013, 810253, 32353907518, 90000), harvested(3013, 810253),
 			gain(6014, 810253, 32353997518, 90000), harvested(6015, 810253),
 		}, FameDay{Gained: 27, Gathering: 27}},
+		"harvests in the black zone": {14028478999681, []typeStep{
+			mobGain(0, 113223, 14028479652181, 652500, 202500), harvested(0, 113223),
+			mobGain(3809, 113223, 14028480957181, 1305000, 405000), harvested(3809, 113223),
+			mobGain(8612, 113223, 14028483567181, 2610000, 810000), harvested(8612, 113223),
+		}, FameDay{Gained: 457, Gathering: 457}},
 		"wolf, killed and skinned": {32354837518, []typeStep{
 			mobGain(0, 167649, 32355611518, 774000, 414000),
 			gain(3293, 167649, 32355701518, 90000), harvested(3293, 167649),
@@ -132,6 +138,18 @@ func TestFameTypeMatching(t *testing.T) {
 		"mob between a signal and a gain": {[]typeStep{
 			crafted(0, me), mobGain(10, me, base+90000, 90000, 90000), gain(20, me, base+180000, 90000),
 		}, FameDay{Gained: 18, PvE: 9}},
+		"mob right before a late harvest": {[]typeStep{
+			mobGain(0, me, base+90000, 90000, 90000), harvested(5, me),
+		}, FameDay{Gained: 9, PvE: 9}},
+		"zone harvest just in time": {[]typeStep{
+			mobGain(0, me, base+90000, 90000, 90000), harvested(4, me),
+		}, FameDay{Gained: 9, Gathering: 9}},
+		"zone harvest, signal first": {[]typeStep{
+			harvested(0, me), mobGain(1, me, base+90000, 90000, 90000), gain(2, me, base+180000, 90000),
+		}, FameDay{Gained: 18, Gathering: 9}},
+		"another player's harvest with a mob": {[]typeStep{
+			mobGain(0, me, base+90000, 90000, 90000), harvested(0, other),
+		}, FameDay{Gained: 9, PvE: 9}},
 		"still fishing": {[]typeStep{gain(0, me, base+90000, 90000), fishing(0, me, 8)}, FameDay{Gained: 9}},
 		"one signal, two gains": {[]typeStep{
 			gain(0, me, base+90000, 90000), harvested(0, me), gain(10, me, base+180000, 90000),
@@ -159,6 +177,38 @@ func TestFameTypeMatching(t *testing.T) {
 				t.Errorf("day = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The totals of the profile move with the type, and keep the same sum.
+func TestFameTypeOfZoneHarvestWithProfile(t *testing.T) {
+	const base = 50000000000
+	h := fameHandler("Hero", fameDay1)
+	playTypes(h, gain(-5000, 10, base, 0))
+	h.fameHistory.recordProfile("Hero", FameProfile{ReadAt: fameDay1, TotalFame: 5000000, PvE: 4000000, Gathering: 1000000})
+	playTypes(h, mobGain(0, 10, base+90000, 90000, 90000), mobGain(3000, 10, base+180000, 90000, 90000), harvested(3000, 10))
+	want := FameTypes{PvE: 4000009, Gathering: 1000009, Accounted: 5000018}
+	c := h.FameHistory()["Hero"]
+	if got := c.CurrentTypes(); got == nil || *got != want {
+		t.Errorf("types = %+v, want %+v", got, want)
+	}
+	if got := today(h, "Hero"); got.PvE != 9 || got.Gathering != 9 || got.Types == nil || *got.Types != want {
+		t.Errorf("day = %+v", got)
+	}
+}
+
+// Fame that was already booked as earned while away gets no type, so nothing may
+// be taken from PvE when the harvest tells its own.
+func TestFameTypeOfZoneHarvestBookedAsAway(t *testing.T) {
+	const base = 50000000000
+	h := fameHandler("Hero", fameDay1)
+	playTypes(h, gain(-5000, 10, base, 0))
+	h.fameHistory.following = "" // as when the game was played without the app
+	h.fameHistory.record("Hero", base/10000+9, base/10000+9, fameDay1)
+	playTypes(h, mobGain(0, 10, base+90000, 90000, 90000), harvested(0, 10))
+	got := today(h, "Hero")
+	if want := (FameDay{Total: base/10000 + 9, Away: 9}); got != want {
+		t.Errorf("day = %+v, want %+v", got, want)
 	}
 }
 

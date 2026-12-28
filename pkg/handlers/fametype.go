@@ -22,6 +22,10 @@ const (
 // may be. In the game they came at most a millisecond apart.
 const fameSignalWindow = 100 * time.Millisecond
 
+// zoneSignalWindow is the same for a gain with zone fame, which is nearly always
+// from a mob. It is short so that a mob killed around a harvest stays one.
+const zoneSignalWindow = 5 * time.Millisecond
+
 // fishCaught is the state in parameter 3 of FishingStart when the fish is
 // landed. Only then does it give fame.
 const fishCaught = 9
@@ -33,6 +37,7 @@ type openGain struct {
 	total  int64
 	amount int64
 	at     time.Time
+	zone   bool // it had zone fame, so it is already booked as PvE
 }
 
 // fameSignal is an event that tells the type of a gain.
@@ -41,10 +46,11 @@ type fameSignal struct {
 	at   time.Time
 }
 
-// typeGainLocked finds the type of a gain that was just recorded. Of the gains
-// recorded so far, only mob kills had a zone fame in [3]; player kills were not
-// recorded. The other types are told by another event, which normally comes
-// right after the gain. Caller must hold h.fameMu.
+// typeGainLocked finds the type of a gain that was just recorded. A mob kill has
+// a zone fame in [3] and nothing else that tells it. In the black zone a harvest
+// has one too, so a gain with it is from a mob unless another event tells its
+// type. That event normally comes right after the gain. Player kills were not
+// recorded. Caller must hold h.fameMu.
 func (h *AlbionHandler) typeGainLocked(params photon.Params, total, gained int64, now time.Time) {
 	g := openGain{
 		object: number(params, 0),
@@ -54,9 +60,11 @@ func (h *AlbionHandler) typeGainLocked(params photon.Params, total, gained int64
 		at:     now,
 	}
 	if number(params, 3) > 0 {
-		h.openGain = openGain{}
+		g.zone = true
+		g.amount = h.fameHistory.addType(g.player, g.at, famePvE, g.amount)
+		h.openGain = g
+		h.matchGainLocked()
 		delete(h.fameSignals, g.object)
-		h.fameHistory.addType(g.player, g.at, famePvE, g.amount)
 		return
 	}
 	// One craft may give several gains, all with the same total.
@@ -105,11 +113,18 @@ func (h *AlbionHandler) handleFameSignal(code events.EventCode, params photon.Pa
 func (h *AlbionHandler) matchGainLocked() {
 	g := h.openGain
 	s, ok := h.fameSignals[g.object]
-	if !ok || g.amount == 0 || g.at.Sub(s.at).Abs() >= fameSignalWindow {
+	window := fameSignalWindow
+	if g.zone {
+		window = zoneSignalWindow
+	}
+	if !ok || g.amount == 0 || g.at.Sub(s.at).Abs() >= window {
 		return
 	}
 	h.openGain = openGain{}
 	delete(h.fameSignals, g.object)
+	if g.zone {
+		h.fameHistory.removePvE(g.player, g.at, g.amount)
+	}
 	h.fameHistory.addType(g.player, g.at, s.kind, g.amount)
 }
 
