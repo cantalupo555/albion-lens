@@ -427,6 +427,15 @@ type AlbionHandler struct {
 	// Total fame of each character over time, persisted to disk.
 	fameHistory fameHistory
 
+	// What each character gathered, persisted to disk too.
+	gathering gatheringHistory
+	// localObject is the number of the local player on the current map, 0 until
+	// it is known. fameMu guards it.
+	localObject int64
+	// harvestEnds tells the last harvests, the newest first, to count each one
+	// once. fameMu guards it.
+	harvestEnds [8]int64
+
 	// Cumulative session counters (fame, silver, respec, respecSilver, kills,
 	// deaths, loot). Grouped under one RWMutex so snapshots are consistent.
 	stats totalCounters
@@ -597,7 +606,12 @@ func (h *AlbionHandler) GetCurrentZone() ZoneInfo {
 // processZoneTransition. ChangeCluster fires for open-world cluster changes
 // (city, overworld, island). Dungeon entries are primarily detected via OpJoin.
 func (h *AlbionHandler) handleChangeCluster(params photon.Params) {
-	h.processZoneTransition(parseChangeClusterResponse(params))
+	zone := parseChangeClusterResponse(params)
+	// It can be sent again after the Join response of the same map.
+	if zone.ClusterIndex != h.GetCurrentZone().ClusterIndex {
+		h.forgetLocalObject()
+	}
+	h.processZoneTransition(zone)
 }
 
 // processZoneTransition updates the current zone state, detects dungeon
@@ -877,6 +891,8 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
+		h.forgetLocalObject()
+
 		// The Join response carries the local player's identity.
 		// parameters[2] is the Username (character name).
 		if name := getString(parameters, 2); name != "" {
@@ -899,6 +915,11 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 				ClusterIndex: mapIndex,
 				MapType:      ParseMapType(mapIndex),
 			})
+		}
+		if getString(parameters, 2) != "" {
+			h.fameMu.Lock()
+			h.setLocalObject(parameters)
+			h.fameMu.Unlock()
 		}
 
 		// Debug: surface the full OpJoin map identity for live confirmation.
@@ -951,6 +972,10 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	switch actualEventCode {
 	case events.EventUpdateFame:
 		h.handleUpdateFame(parameters)
+		handled = true
+
+	case events.EventHarvestFinished:
+		h.handleHarvest(parameters)
 		handled = true
 
 	case events.EventCharacterStats:
@@ -1241,8 +1266,8 @@ func (h *AlbionHandler) LoadKillDeathLog(path string) error {
 }
 
 // ResetPersistedState clears all in-memory state that is persisted to disk:
-// dungeon runs, the kill/death log, the fame history, and the cumulative stats
-// counters (with their daily/hourly buckets). The active dungeon run is dropped too, since it
+// dungeon runs, the kill/death log, the fame history, what was gathered, and the
+// cumulative stats counters (with their daily/hourly buckets). The active dungeon run is dropped too, since it
 // is runtime-only and belongs to the region being left.
 //
 // The fame-dedup baseline (totalFame) is also reset: it tracks the last
@@ -1267,6 +1292,8 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.fameHistory.replace(nil)
+	h.gathering.replace(nil)
+	h.localObject = 0
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},
@@ -1479,8 +1506,9 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
 	gained := to/10000 - from/10000
-	if to > from {
+	if to > from { // the event is about this character
 		h.lastGrowth = now
+		h.setLocalObject(params)
 	} else {
 		h.mealFameLocked(total, reported, now)
 	}

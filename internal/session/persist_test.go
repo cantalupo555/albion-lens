@@ -35,6 +35,7 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 
 	// Seed in-memory state with a fame event so there is something to persist.
 	seedFame(t, h, 1234)
+	seedGathering(h)
 
 	paths := newPersistPaths("", nil) // legacy / Unknown region
 	if !paths.Enabled() {
@@ -67,6 +68,12 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "albion-lens", "UserData-AMERICA", "session-stats.json")); err != nil {
 		t.Errorf("Americas stats file missing after migration: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(root, "albion-lens", "UserData-AMERICA", gatheringFile)); err != nil {
+		t.Errorf("Americas gathering missing after migration: %v", err)
+	}
+	if got := h.GatheringHistory()["Hero"]; len(got) != 1 {
+		t.Errorf("gathering after migrate-and-reload = %+v, want one record", got)
+	}
 
 	// Switch to Europe. Europe must start EMPTY: the migration marker should
 	// prevent the original legacy snapshot from being copied again.
@@ -75,6 +82,9 @@ func TestPersistPathsSwitchRegionEndToEnd(t *testing.T) {
 	}
 	if got := h.GetTotalFame(); got != 0 {
 		t.Errorf("Europe fame = %d, want 0 (region starts empty, no bleed)", got)
+	}
+	if got := h.GatheringHistory(); len(got) != 0 {
+		t.Errorf("Europe gathering = %+v, want none", got)
 	}
 }
 
@@ -101,6 +111,12 @@ func TestPersistPathsSwitchToSameRegionIsNoOp(t *testing.T) {
 	}
 }
 
+// seedGathering makes Hero gather 3 of something.
+func seedGathering(h *handlers.AlbionHandler) {
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(7), 2: "Hero"})
+	h.OnEvent(byte(events.EventHarvestFinished), photon.MapParams{0: int32(7), 4: int16(979), 5: byte(3)})
+}
+
 // TestPersistPathsLoadRoundTrip verifies the files survive save+load and
 // that a fresh handler hydrates from them.
 func TestPersistPathsLoadRoundTrip(t *testing.T) {
@@ -109,6 +125,7 @@ func TestPersistPathsLoadRoundTrip(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	h.SetLocalPlayer("Hero")
 	seedFame(t, h, 9000)
+	seedGathering(h)
 
 	paths := newPersistPaths("UserData-ASIA", nil)
 	if err := paths.Save(h); err != nil {
@@ -123,6 +140,9 @@ func TestPersistPathsLoadRoundTrip(t *testing.T) {
 	}
 	if got := fresh.GetTotalFame(); got != 9000 {
 		t.Errorf("restored fame = %d, want 9000", got)
+	}
+	if got := fresh.GatheringHistory()["Hero"]; len(got) != 1 || got[0].Amount != 3 {
+		t.Errorf("restored gathering = %+v, want one record with 3", got)
 	}
 }
 
@@ -613,7 +633,7 @@ func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	corrupt := []string{sessionStatsFile, killDeathLogFile, fameHistoryFile}
+	corrupt := []string{sessionStatsFile, killDeathLogFile, fameHistoryFile, gatheringFile}
 	for _, name := range corrupt {
 		if err := os.WriteFile(filepath.Join(root, "albion-lens", name), []byte("{bad"), 0o644); err != nil {
 			t.Fatal(err)
@@ -634,16 +654,18 @@ func TestPersistPathsLoadBestEffortMultipleCorrupt(t *testing.T) {
 		}
 	}
 
-	// A corrupt fame history alone is enough for an error.
-	fresh := newPersistPaths("", func(string, string, ...any) {})
-	if err := fresh.Save(handlers.NewAlbionHandler()); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "albion-lens", fameHistoryFile), []byte("{bad"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := fresh.Load(h); err == nil {
-		t.Error("expected error from load with a corrupt fame history, got nil")
+	// One corrupt history alone is enough for an error.
+	for _, name := range []string{fameHistoryFile, gatheringFile} {
+		fresh := newPersistPaths("", func(string, string, ...any) {})
+		if err := fresh.Save(handlers.NewAlbionHandler()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "albion-lens", name), []byte("{bad"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := fresh.Load(h); err == nil {
+			t.Errorf("expected error from load with only %s corrupt, got nil", name)
+		}
 	}
 }
 
@@ -751,18 +773,24 @@ func TestPersistPathsFameHistoryPerRegion(t *testing.T) {
 	}
 }
 
-// TestPersistPathsSaveReportsFameHistoryFailure checks that a failure of the
-// last file alone is not reported as a successful save.
-func TestPersistPathsSaveReportsFameHistoryFailure(t *testing.T) {
+// TestPersistPathsSaveReportsHistoryFailure checks that a failure of one history
+// alone is not reported as a successful save.
+func TestPersistPathsSaveReportsHistoryFailure(t *testing.T) {
+	for _, name := range []string{fameHistoryFile, gatheringFile} {
+		t.Run(name, func(t *testing.T) { testSaveFailure(t, name) })
+	}
+}
+
+func testSaveFailure(t *testing.T, name string) {
 	root := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", root)
 	paths := newPersistPaths("", nil)
 	// A directory in the file's place cannot be replaced by the save.
-	if err := os.MkdirAll(filepath.Join(root, "albion-lens", fameHistoryFile, "x"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "albion-lens", name, "x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := paths.Save(handlers.NewAlbionHandler()); err == nil {
-		t.Error("save succeeded although the fame history could not be written")
+		t.Errorf("save succeeded although %s could not be written", name)
 	}
 	if _, err := os.Stat(filepath.Join(root, "albion-lens", killDeathLogFile)); err != nil {
 		t.Errorf("the other files were not saved: %v", err)

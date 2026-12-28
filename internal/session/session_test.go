@@ -202,7 +202,7 @@ func TestManagerStopFinalSave(t *testing.T) {
 	liveHandler := m.Service().Handler()
 	liveHandler.SetEventCallback(nil) // capture failed and channels closed; seeding must not emit
 	seedFame(t, liveHandler, 7)
-	files := []string{dungeonRunsFile, sessionStatsFile, killDeathLogFile, fameHistoryFile}
+	files := []string{dungeonRunsFile, sessionStatsFile, killDeathLogFile, fameHistoryFile, gatheringFile}
 	m.beforeBackendStopHook = func() {
 		for _, name := range files {
 			path := filepath.Join(root, "albion-lens", name)

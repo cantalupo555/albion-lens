@@ -23,6 +23,7 @@ const (
 	sessionStatsFile = "session-stats.json"
 	killDeathLogFile = "kill-death-log.json"
 	fameHistoryFile  = "fame-history.json"
+	gatheringFile    = "gathering.json"
 	serverHintFile   = "server-hint.txt"
 )
 
@@ -49,6 +50,7 @@ type persistPaths struct {
 	stats   string
 	kdlog   string
 	fame    string
+	gather  string
 	initErr error
 	warn    warnFn
 }
@@ -121,11 +123,16 @@ func (p *persistPaths) reassignLocked(region string) error {
 	if err != nil {
 		return err
 	}
+	gather, err := storage.DataFileFor(region, gatheringFile)
+	if err != nil {
+		return err
+	}
 	p.region = region
 	p.dungeon = dungeon
 	p.stats = stats
 	p.kdlog = kdlog
 	p.fame = fame
+	p.gather = gather
 	return nil
 }
 
@@ -174,6 +181,12 @@ func (p *persistPaths) loadLocked(h *handlers.AlbionHandler) error {
 			firstErr = err
 		}
 	}
+	if err := h.LoadGathering(p.gather); err != nil {
+		p.warnf("Warning: could not load %s: %v\n", gatheringFile, err)
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
 	return firstErr
 }
 
@@ -200,7 +213,10 @@ func (p *persistPaths) saveLocked(h *handlers.AlbionHandler) error {
 	if err := h.SaveKillDeathLog(p.kdlog); err != nil {
 		return err
 	}
-	return h.SaveFameHistory(p.fame)
+	if err := h.SaveFameHistory(p.fame); err != nil {
+		return err
+	}
+	return h.SaveGathering(p.gather)
 }
 
 // SwitchRegion transitions persistence to a new region as a single atomic

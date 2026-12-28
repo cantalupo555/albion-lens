@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -269,6 +270,22 @@ func TestFameHistoryFiles(t *testing.T) {
 	}
 	if want := []string{"{bad", "{bad again", "{bad once more"}; !reflect.DeepEqual(contents, want) {
 		t.Errorf("copies = %q, want %q", contents, want)
+	}
+}
+
+// Without a copy, the error must not name one.
+func TestCorruptFileThatCannotBeMoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), strings.Repeat("x", 250)) // too long for a suffix
+	if err := os.WriteFile(path, []byte("{bad"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := NewAlbionHandler().LoadFameHistory(path)
+	var link *os.LinkError
+	if !errors.As(err, &link) || strings.Contains(err.Error(), "kept as") {
+		t.Errorf("error = %v, want one about the move", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{bad" {
+		t.Errorf("the file = %q, %v; want it unchanged", data, err)
 	}
 }
 

@@ -466,19 +466,25 @@ func ReadFameHistory(path string) (map[string]CharacterFame, error) {
 func (h *AlbionHandler) LoadFameHistory(path string) error {
 	characters, err := ReadFameHistory(path)
 	if err != nil {
-		base := path + ".corrupt-" + h.nowFunc().Format("20060102-150405")
-		aside := base
-		for i := 2; ; i++ { // never replace an earlier copy
-			if _, statErr := os.Lstat(aside); statErr != nil {
-				break
-			}
-			aside = fmt.Sprintf("%s-%d", base, i)
-		}
-		if renameErr := os.Rename(path, aside); renameErr != nil {
-			return errors.Join(err, renameErr)
-		}
-		return fmt.Errorf("%w (kept as %s)", err, aside)
+		return h.keepAside(path, err)
 	}
 	h.fameHistory.replace(characters)
 	return nil
+}
+
+// keepAside renames a history that failed to load with err, and returns err with
+// the new name.
+func (h *AlbionHandler) keepAside(path string, err error) error {
+	base := path + ".corrupt-" + h.nowFunc().Format("20060102-150405")
+	aside := base
+	for i := 2; ; i++ { // never replace an earlier copy
+		if _, statErr := os.Lstat(aside); statErr != nil {
+			break
+		}
+		aside = fmt.Sprintf("%s-%d", base, i)
+	}
+	if renameErr := os.Rename(path, aside); renameErr != nil {
+		return errors.Join(err, renameErr)
+	}
+	return fmt.Errorf("%w (kept as %s)", err, aside)
 }
