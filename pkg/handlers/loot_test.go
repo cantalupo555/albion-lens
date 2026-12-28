@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -609,5 +611,125 @@ func TestNumbers(t *testing.T) {
 	}
 	if numbers(nil, 3) != nil || getID(nil, 3) != "" {
 		t.Error("no parameters must give nothing")
+	}
+}
+
+// othersTake sends the message in the form of the recording.
+func othersTake(h *AlbionHandler, item any, amount any, from, by string) {
+	sendEvent(h, events.EventOtherGrabbedLoot, photon.MapParams{0: int32(21485), 1: from, 2: by, 4: item, 5: amount})
+}
+
+func checkOthersLoot(t *testing.T, h *AlbionHandler, want ...Loot) {
+	t.Helper()
+	got := h.OthersLootHistory()["Hero"]
+	if !slices.EqualFunc(got, want, func(a, b Loot) bool {
+		same := a.First.Equal(b.First) && a.Last.Equal(b.Last)
+		a.First, a.Last = b.First, b.Last
+		return same && a == b
+	}) {
+		t.Fatalf("others took %+v, want %+v", got, want)
+	}
+}
+
+func TestLootOfOthers(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	var told []int32
+	h.SetEventCallback(func(_, _ string, event any) {
+		if data, ok := event.(*LootEventData); ok {
+			told = append(told, data.Quantity)
+		}
+	})
+	first := now
+	othersTake(h, int16(979), byte(1), mobName, "Ally")
+	now = now.Add(time.Minute)
+	othersTake(h, int16(979), int16(300), mobName, "Ally")
+	othersTake(h, int16(979), byte(2), mobName, "Rival") // someone else
+	othersTake(h, int16(979), byte(1), "Hero", "Rival")  // from the player's body
+	othersTake(h, byte(5), byte(1), "Ally", "Rival")     // not a known item
+
+	othersTake(h, int16(979), byte(1), "Rival", "Rival") // dropped and picked up again
+	othersTake(h, int16(979), byte(1), mobName, "Hero")
+	othersTake(h, int16(979), byte(1), mobName, "")
+	othersTake(h, int16(979), byte(0), mobName, "Nobody")
+	sendEvent(h, events.EventOtherGrabbedLoot, photon.MapParams{0: int32(1), 2: "Ally", 3: true, 5: int32(877500)}) // silver
+
+	checkOthersLoot(t, h,
+		Loot{By: "Ally", Item: "T5_ROCK", From: mobName, Map: "3205", First: first, Last: now, Amount: 301},
+		Loot{By: "Rival", Item: "T5_ROCK", From: mobName, Map: "3205", First: now, Last: now, Amount: 2},
+		Loot{By: "Rival", Item: "T5_ROCK", From: "Hero", Map: "3205", First: now, Last: now, Amount: 1},
+		Loot{By: "Rival", Item: "#5", From: "Ally", Map: "3205", First: now, Last: now, Amount: 1},
+	)
+	checkCountedLoot(t, h) // none of it is the player's
+	if want := []int32{1, 300, 2, 1, 1, 1, 1, 1, 0}; !slices.Equal(told, want) {
+		t.Errorf("told of %v items, want %v", told, want)
+	}
+	h.OthersLootHistory()["Hero"][0].Amount = 0
+	if got := h.OthersLootHistory()["Hero"][0].Amount; got != 301 {
+		t.Errorf("amount = %d after a change in a copy", got)
+	}
+}
+
+func TestLootOfOthersWithoutACharacter(t *testing.T) {
+	h := NewAlbionHandler()
+	othersTake(h, int16(979), byte(1), mobName, "Ally")
+	if got := h.OthersLootHistory(); len(got) != 0 {
+		t.Errorf("kept %+v", got)
+	}
+}
+
+func TestLootOfOthersIsSaved(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	othersTake(h, int16(979), byte(3), mobName, "Ally")
+	want := []Loot{{By: "Ally", Item: "T5_ROCK", From: mobName, Map: "3205", First: now, Last: now, Amount: 3}}
+	path := filepath.Join(t.TempDir(), "loot.json")
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if own, err := ReadLoot(path); err != nil || len(own) != 0 {
+		t.Errorf("the characters' own loot = %+v, %v", own, err)
+	}
+	h.ResetPersistedState()
+	checkOthersLoot(t, h)
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	checkOthersLoot(t, h, want...)
+	checkLoot(t, h)
+
+	for _, newRun := range []func(){
+		func() {
+			now = now.Add(time.Second)
+			if err := h.LoadLoot(path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		h.SplitLoot,
+	} {
+		now = now.Add(time.Second)
+		newRun()
+		othersTake(h, int16(979), byte(1), mobName, "Ally")
+		want = append(want, Loot{By: "Ally", Item: "T5_ROCK", From: mobName, Map: "3205", First: now, Last: now, Amount: 1})
+		checkOthersLoot(t, h, want...)
+	}
+}
+
+func TestLootOfOthersHasALimit(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	if h.othersLoot.max != maxOthersLoot {
+		t.Errorf("the limit is %d, want %d", h.othersLoot.max, maxOthersLoot)
+	}
+	h.othersLoot.max = 3 // that many would take long
+	for i := range 5 {
+		othersTake(h, int16(979), byte(1), mobName, fmt.Sprint("Player", i))
+	}
+	var got []string
+	for _, l := range h.OthersLootHistory()["Hero"] {
+		got = append(got, l.By)
+	}
+	if want := []string{"Player2", "Player3", "Player4"}; !slices.Equal(got, want) {
+		t.Errorf("kept %q, want %q", got, want)
 	}
 }
