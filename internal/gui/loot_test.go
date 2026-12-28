@@ -37,6 +37,11 @@ func TestLootMatchesFixture(t *testing.T) {
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 21, 23, 59), Last: at(12, 21, 23, 59), Amount: 1, Value: 105813},
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(11, 29, 0, 0), Last: at(11, 29, 0, 0), Amount: 1, Value: 105813},
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(11, 28, 23, 0), Last: at(11, 28, 23, 0), Amount: 1, Value: 105813},
+		}, Others: []handlers.Loot{
+			{By: "Rival", Item: "T5_SPEAR", From: "Hero", Map: "9999-X", First: at(12, 27, 20, 0), Last: at(12, 27, 20, 0), Amount: 1},
+			{By: "Rival", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 1), Last: at(12, 28, 9, 1), Amount: 6},
+			{By: "Ally", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 0), Last: at(12, 28, 9, 4), Amount: 5},
+			{By: "Ally", Item: "T4_SOUL", From: "Rival", Map: "9999-X", First: at(12, 28, 9, 2), Last: at(12, 28, 9, 2), Amount: 1},
 		}},
 		{Name: "Alt", Server: serverdetect.ServerLocationAsia, Records: []handlers.Loot{
 			{Item: "T1_TOME", From: chest, Map: dungeon, First: at(12, 1, 9, 0), Last: at(12, 1, 9, 0), Amount: 3},

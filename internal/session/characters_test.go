@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -256,7 +257,10 @@ func TestLootOfAllServers(t *testing.T) {
 		"Hero":  [{"item": "T4_RUNE", "last": "2026-12-01T00:00:00Z"}, {"item": "T4_RUNE", "last": "2026-12-20T00:00:00Z"}],
 		"Ann":   [{"item": "T4_RUNE", "last": "2026-12-20T00:00:00Z"}],
 		"Empty": []}}`)
-	write("UserData-AMERICA", `{"characters": {"Alt": [{"item": "T4_SOUL", "last": "2026-12-10T00:00:00Z"}]}}`)
+	write("UserData-AMERICA", `{"characters": {"Alt": [{"item": "T4_SOUL", "last": "2026-12-10T00:00:00Z"}]},
+		"others": {
+			"Alt":     [{"by": "Rival", "item": "T4_RUNE", "last": "2026-12-09T00:00:00Z"}],
+			"Watcher": [{"by": "Rival", "item": "T4_RUNE", "last": "2026-12-15T00:00:00Z"}]}}`)
 	write("UserData-ASIA", "{bad")
 
 	h := handlers.NewAlbionHandler()
@@ -269,14 +273,15 @@ func TestLootOfAllServers(t *testing.T) {
 		}
 		var got []string
 		for _, c := range all {
-			got = append(got, describe([]Character{{Name: c.Name, Server: c.Server, Current: c.Current}})...)
+			who := describe([]Character{{Name: c.Name, Server: c.Server, Current: c.Current}})[0]
+			got = append(got, fmt.Sprintf("%s %d+%d", who, len(c.Records), len(c.Others)))
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("characters = %q, want %q", got, want)
 		}
 	}
 	paths.region = "nowhere" // the game is closed
-	check("Ann Europe", "Hero Europe", "Alt Americas")
+	check("Ann Europe 1+0", "Hero Europe 2+0", "Watcher Americas 0+1", "Alt Americas 1+1")
 
 	paths.region = "UserData-AMERICA"
 	if err := h.LoadLoot(filepath.Join(root, "albion-lens", "UserData-AMERICA", lootFile)); err != nil {
@@ -284,7 +289,7 @@ func TestLootOfAllServers(t *testing.T) {
 	}
 	h.SetLocalPlayer("Alt")
 	write("UserData-AMERICA", "{}") // must not be read
-	check("Alt Americas current", "Ann Europe", "Hero Europe")
+	check("Alt Americas current 1+1", "Ann Europe 1+0", "Hero Europe 2+0", "Watcher Americas 0+1")
 }
 
 func TestGatheringOfAllServers(t *testing.T) {

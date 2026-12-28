@@ -339,23 +339,23 @@ func (h *AlbionHandler) SaveLoot(path string) error {
 	return storage.Save(path, lootFile{Characters: h.loot.snapshot(), Others: h.othersLoot.snapshot()})
 }
 
-// ReadLoot returns what the characters in path took, and nothing when there is no
-// such file. Unlike LoadLoot it changes nothing.
-func ReadLoot(path string) (map[string][]Loot, error) {
+// ReadLoot returns what the characters in path took and what they saw others take,
+// and nothing when there is no such file. Unlike LoadLoot it changes nothing.
+func ReadLoot(path string) (own, others map[string][]Loot, err error) {
 	f, err := storage.Load[lootFile](path)
-	return f.Characters, err
+	return f.Characters, f.Others, err
 }
 
 // LoadLoot restores what was taken from path. A missing file is an empty history. A
 // file that cannot be read is kept aside, as in LoadFameHistory.
 func (h *AlbionHandler) LoadLoot(path string) error {
-	f, err := storage.Load[lootFile](path)
+	own, others, err := ReadLoot(path)
 	if err != nil {
 		return h.keepAside(path, err)
 	}
 	now := h.nowFunc()
-	h.loot.replace(f.Characters, now)
-	h.othersLoot.replace(f.Others, now)
+	h.loot.replace(own, now)
+	h.othersLoot.replace(others, now)
 	return nil
 }
 

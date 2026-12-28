@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"time"
@@ -13,8 +14,8 @@ import (
 // asks for them every few seconds.
 const maxLootRecords = 500
 
-// LootDTO carries what every character took from bags and chests. Error tells which
-// histories could not be read; the others are still there.
+// LootDTO carries what every character took from bags and chests, and saw others take.
+// Error tells which histories could not be read; the rest is still there.
 type LootDTO struct {
 	Characters []CharacterLootDTO `json:"characters"`
 	Error      string             `json:"error"`
@@ -22,10 +23,17 @@ type LootDTO struct {
 
 // CharacterLootDTO is what one character took.
 type CharacterLootDTO struct {
-	Name    string    `json:"name"`
-	Server  string    `json:"server"`
-	Current bool      `json:"current"`
-	Since   time.Time `json:"since"` // the first item kept
+	Name    string `json:"name"`
+	Server  string `json:"server"`
+	Current bool   `json:"current"`
+	LootListDTO
+	// Others is what the character saw others take, without a known value.
+	Others LootListDTO `json:"others"`
+}
+
+// LootListDTO has records and their totals. Without records Since is not a time.
+type LootListDTO struct {
+	Since time.Time `json:"since"` // the first item kept
 	// Periods has the totals of each period that the page offers.
 	Periods LootPeriodsDTO `json:"periods"`
 	// Records has the last taken ones first. Those of a period are at the start, and
@@ -53,6 +61,16 @@ type LootTotalsDTO struct {
 	ActiveMs int64 `json:"active_ms"`
 	// Best is the item worth the most by itself, or null when no value is known.
 	Best *LootBestDTO `json:"best"`
+	// Takers has who took the items, the ones with the most first. It is empty in the
+	// character's own loot.
+	Takers []LootTakerDTO `json:"takers"`
+}
+
+// LootTakerDTO is what one person took.
+type LootTakerDTO struct {
+	Name   string    `json:"name"`
+	Amount int64     `json:"amount"`
+	Last   time.Time `json:"last"`
 }
 
 // LootBestDTO is an item with the value of one.
@@ -63,6 +81,7 @@ type LootBestDTO struct {
 
 // LootRecordDTO is one item taken from one kind of source on one map.
 type LootRecordDTO struct {
+	By       string    `json:"by"`   // who took it, empty in the character's own loot
 	Item     string    `json:"item"` // unique name
 	ItemName string    `json:"item_name"`
 	Quality  int64     `json:"quality"` // 1 to 5, or 0 for items without one
@@ -100,8 +119,8 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 	}
 	year, month, day := now.Local().Date()
 	midnight := func(daysAgo int) time.Time { return time.Date(year, month, day-daysAgo, 0, 0, 0, 0, time.Local) }
-	for _, c := range characters {
-		records := slices.Clone(c.Records) // sorted, in case the clock was set back
+	list := func(records []handlers.Loot) LootListDTO {
+		records = slices.Clone(records) // sorted, in case the clock was set back
 		slices.SortStableFunc(records, func(a, b handlers.Loot) int { return a.First.Compare(b.First) })
 		from := func(start time.Time) LootTotalsDTO {
 			i, _ := slices.BinarySearchFunc(records, start, func(l handlers.Loot, t time.Time) int {
@@ -109,13 +128,13 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 			})
 			return toLootTotalsDTO(records[i:], itemName)
 		}
-		dto := CharacterLootDTO{
-			Name: c.Name, Server: c.Server.String(), Current: c.Current,
+		dto := LootListDTO{
 			Periods: LootPeriodsDTO{
-				Today: from(midnight(0)),
-				Week:  from(midnight(6)),
-				Month: from(midnight(29)),
-				All:   toLootTotalsDTO(records, itemName),
+				Session: toLootTotalsDTO(nil, itemName),
+				Today:   from(midnight(0)),
+				Week:    from(midnight(6)),
+				Month:   from(midnight(29)),
+				All:     toLootTotalsDTO(records, itemName),
 			},
 			Records: make([]LootRecordDTO, 0, min(len(records), maxLootRecords)),
 		}
@@ -130,21 +149,28 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 		slices.SortStableFunc(records, func(a, b handlers.Loot) int { return b.Last.Compare(a.Last) })
 		for _, l := range records[:min(len(records), maxLootRecords)] {
 			dto.Records = append(dto.Records, LootRecordDTO{
-				Item: l.Item, ItemName: itemName(l.Item), Quality: l.Quality,
+				By: l.By, Item: l.Item, ItemName: itemName(l.Item), Quality: l.Quality,
 				From: l.From, FromName: sourceName(l.From),
 				Map: l.Map, MapName: handlers.MapDisplay(l.Map),
 				First: l.First, Last: l.Last,
 				Amount: l.Amount, Value: l.Value / 10000, Valued: l.Value > 0,
 			})
 		}
-		out.Characters = append(out.Characters, dto)
+		return dto
+	}
+	for _, c := range characters {
+		out.Characters = append(out.Characters, CharacterLootDTO{
+			Name: c.Name, Server: c.Server.String(), Current: c.Current,
+			LootListDTO: list(c.Records), Others: list(c.Others),
+		})
 	}
 	return out
 }
 
 // toLootTotalsDTO adds up records, which are in the order they began.
 func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) LootTotalsDTO {
-	t := LootTotalsDTO{Records: len(records)}
+	t := LootTotalsDTO{Records: len(records), Takers: []LootTakerDTO{}}
+	takers := make(map[string]int) // where each one is in t.Takers
 	var value, best int64
 	var bestItem string
 	var active activeTime
@@ -157,7 +183,23 @@ func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) Loot
 			best, bestItem = one, l.Item
 		}
 		active.add(l.First, l.Last, handlers.LootGap)
+		if l.By == "" {
+			continue
+		}
+		i, ok := takers[l.By]
+		if !ok {
+			i = len(t.Takers)
+			takers[l.By] = i
+			t.Takers = append(t.Takers, LootTakerDTO{Name: l.By})
+		}
+		t.Takers[i].Amount += l.Amount
+		if l.Last.After(t.Takers[i].Last) {
+			t.Takers[i].Last = l.Last
+		}
 	}
+	slices.SortFunc(t.Takers, func(a, b LootTakerDTO) int {
+		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name))
+	})
 	t.Value = value / 10000
 	t.ActiveMs = active.total().Milliseconds()
 	if best > 0 {
