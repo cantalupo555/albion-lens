@@ -140,8 +140,9 @@ func TestPartyChestOfUnknownTaker(t *testing.T) {
 		},
 		"nothing more":            func(h *AlbionHandler, now *time.Time) { *now = now.Add(togetherWindow + 1) },
 		"the player left the map": func(h *AlbionHandler, _ *time.Time) { h.forgetLocalObject() },
-		"the chest opened again": func(h *AlbionHandler, _ *time.Time) {
+		"the chest opened again": func(h *AlbionHandler, now *time.Time) {
 			chestShares(h, rune5)
+			*now = now.Add(time.Second)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -180,16 +181,31 @@ func TestPartyChestOfTwoTakers(t *testing.T) {
 	checkOthersLoot(t, h, sword.from("", 1, *now), rune5.from("Ann", 309, *now))
 }
 
-// A message with nothing to read does not come between an item and who finished.
+// Neither the same list again nor a message with nothing to read comes between an item
+// and who finished.
 func TestPartyChestIgnoresAnEmptyMessage(t *testing.T) {
 	h, now := chestParty(t)
 	chestWaits(h, ann, bob, hero)
 	chestShares(h, sword)
 	leaveChest(h, sword)
+	chestShares(h)
 	leaveChest(h)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: guidList(ann, bob, hero), 5: []byte("cut")})
 	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: int16(partyChestObject), 1: []int16{5174}})
 	chestWaits(h, bob, hero)
 	checkOthersLoot(t, h, sword.from("Ann", 1, *now))
+}
+
+// What left while the chest was open is not gone once more when it is opened again.
+func TestPartyChestBooksOnceWhenOpenedAgain(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, rune5, sword)
+	first := *now
+	leaveChest(h, sword)
+	*now = now.Add(time.Second)
+	chestShares(h, rune5.of(300))
+	checkOthersLoot(t, h, sword.from("", 1, first), rune5.from("", 9, *now))
 }
 
 func TestPartyChestTakenWhileClosed(t *testing.T) {

@@ -40,6 +40,10 @@ type partyChest struct {
 func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
+	unfinished := getGUIDs(params, 5)
+	if unfinished == nil && getID(params, 5) != "" {
+		return // a list that cannot be read does not mean that everyone finished
+	}
 	object := number(params, 0)
 	c := h.looting.chests[object]
 	if c == nil {
@@ -53,7 +57,7 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 		h.looting.chests[object] = c
 	}
 	var waiting []string
-	for _, guid := range getGUIDs(params, 5) {
+	for _, guid := range unfinished {
 		if guid == "" || guid == h.party.localGUID {
 			continue
 		}
@@ -90,7 +94,6 @@ func (h *AlbionHandler) handlePartyLootItems(params photon.Params) {
 	if c == nil || items == nil || len(items) != len(amounts) { // not a list that can be read
 		return
 	}
-	h.decideLocked(c, nil)
 	at := func(list []int64, i int) int64 {
 		if i < len(list) {
 			return max(0, list[i])
@@ -116,8 +119,11 @@ func (h *AlbionHandler) handlePartyLootItems(params photon.Params) {
 		}
 	}
 	c.shares = shares
-	h.leaveLocked(c, gone)
-	h.decideLocked(c, c.missed)
+	if len(gone) > 0 { // otherwise the last ones may still be decided
+		h.decideLocked(c, nil)
+		h.leaveLocked(c, gone)
+		h.decideLocked(c, c.missed)
+	}
 	c.missed = c.waiting
 }
 
