@@ -190,7 +190,9 @@ func TestPartyChestIgnoresAnEmptyMessage(t *testing.T) {
 	leaveChest(h, sword)
 	chestShares(h)
 	leaveChest(h)
-	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: guidList(ann, bob, hero), 5: []byte("cut")})
+	for _, unreadable := range []any{[]byte("cut"), []any{[]byte("short")}, nil} {
+		sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: guidList(ann, bob, hero), 5: unreadable})
+	}
 	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: int16(partyChestObject), 1: []int16{5174}})
 	chestWaits(h, bob, hero)
 	checkOthersLoot(t, h, sword.from("Ann", 1, *now))
@@ -206,6 +208,18 @@ func TestPartyChestBooksOnceWhenOpenedAgain(t *testing.T) {
 	*now = now.Add(time.Second)
 	chestShares(h, rune5.of(300))
 	checkOthersLoot(t, h, sword.from("", 1, first), rune5.from("", 9, *now))
+}
+
+// When everyone has finished, the last one waiting did not take what leaves later.
+func TestPartyChestAfterEveryoneFinished(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, bob)
+	chestShares(h, sword)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: guidList(bob, hero), 5: []byte{}})
+	at := *now
+	leaveChest(h, sword)
+	*now = now.Add(time.Second)
+	checkOthersLoot(t, h, sword.from("", 1, at))
 }
 
 func TestPartyChestTakenWhileClosed(t *testing.T) {
@@ -279,6 +293,18 @@ func TestPartyChestKeepsNames(t *testing.T) {
 	checkOthersLoot(t, h, sword.from("Bob", 1, *now))
 }
 
+// The app may start with the party already together, and then only the description of a
+// player tells the name.
+func TestPartyChestOfSomeoneDescribedBefore(t *testing.T) {
+	h, now := chestParty(t)
+	dan := testGUID(9)
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "Dan", 7: dan})
+	chestWaits(h, dan)
+	chestShares(h, sword)
+	leaveChest(h, sword)
+	checkOthersLoot(t, h, sword.from("Dan", 1, *now))
+}
+
 func TestPartyChestOfSomeoneWithoutAName(t *testing.T) {
 	h, now := chestParty(t)
 	chestWaits(h, testGUID(9))
@@ -313,6 +339,7 @@ func TestPartyChestOfUnreadableMessages(t *testing.T) {
 	chestShares(h, sword)
 	object := int16(partyChestObject)
 	sendEvent(h, events.EventPartyLootItems, photon.MapParams{0: object})
+	sendEvent(h, events.EventPartyLootItems, photon.MapParams{0: object, 2: []byte{}})
 	sendEvent(h, events.EventPartyLootItems, photon.MapParams{0: object, 2: []int16{2005, 2030}, 9: []byte{1}})
 	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: object, 1: []int16{5174}})
 	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: object, 1: []int16{5174}, 2: []byte{2}, 4: []int16{-1}})

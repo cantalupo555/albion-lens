@@ -41,7 +41,7 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	unfinished := getGUIDs(params, 5)
-	if unfinished == nil && getID(params, 5) != "" {
+	if left := numbers(params, 5); unfinished == nil && (left == nil || len(left) > 0) {
 		return // a list that cannot be read does not mean that everyone finished
 	}
 	object := number(params, 0)
@@ -91,7 +91,7 @@ func (h *AlbionHandler) handlePartyLootItems(params photon.Params) {
 	defer h.fameMu.Unlock()
 	c := h.looting.chests[number(params, 0)]
 	items, amounts := numbers(params, 2), numbers(params, 9)
-	if c == nil || items == nil || len(items) != len(amounts) { // not a list that can be read
+	if c == nil || items == nil || amounts == nil || len(items) != len(amounts) { // not a list that can be read
 		return
 	}
 	at := func(list []int64, i int) int64 {
