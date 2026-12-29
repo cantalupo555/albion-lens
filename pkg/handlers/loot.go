@@ -296,13 +296,13 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 // its quality nor its value. What people dropped is not loot when they pick it up
 // again.
 func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
+	h.fameMu.Lock() // the guild and the history are of the same server
+	defer h.fameMu.Unlock()
 	name := h.GetLocalPlayer()
 	if name == "" || by == "" || by == name || by == from || amount <= 0 {
 		return
 	}
-	h.fameMu.Lock()
 	of := h.players.get(by)
-	h.fameMu.Unlock()
 	h.othersLoot.add(name, Loot{
 		By: by, ByGuild: of.guild, ByAlliance: of.alliance, Item: h.uniqueName(item), From: from,
 		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(), Amount: amount,

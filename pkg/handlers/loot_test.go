@@ -776,8 +776,10 @@ func TestLootOfOthersHasTheirGuild(t *testing.T) {
 	checkOthersLoot(t, h, want...)
 
 	// Those already on the new map come before the response that tells of it.
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3206"})
 	meet(h, "Early", "Bears", "XYZ")
 	enterMap(h, gatherer, "3206")
+	enterMap(h, gatherer, "3206") // again, without anyone new
 	take("Early")
 	want = append(want, loot("Early", "Bears", "XYZ", "3206", 1))
 	checkOthersLoot(t, h, want...)
@@ -791,6 +793,7 @@ func TestLootOfOthersHasTheirGuild(t *testing.T) {
 	}
 	checkOthersLoot(t, h, want...)
 
+	meet(h, "Passerby", "", "")
 	enterMap(h, gatherer, "3207")
 	take("Early") // two maps ago
 	want = append(want, loot("Early", "", "", "3207", 1))
@@ -800,6 +803,7 @@ func TestLootOfOthersHasTheirGuild(t *testing.T) {
 	meet(h, "Early", "Bears", "XYZ")
 	take("Early")
 	enterMap(h, gatherer, "3207")
+	meet(h, "Passerby", "", "")
 	enterMap(h, gatherer, "3207")
 	take("Early")
 	want[len(want)-1] = loot("Early", "Bears", "XYZ", "3207", 3)
@@ -822,4 +826,24 @@ func TestGuildsAreOfOneServer(t *testing.T) {
 	if got := h.OthersLootHistory()["Hero"]; len(got) != 1 || got[0].ByGuild != "" {
 		t.Errorf("others took %+v, want one item without a guild", got)
 	}
+}
+
+// Each capture device has its own goroutine. Needs the race detector.
+func TestLootOfOthersDuringMapChanges(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	var wg sync.WaitGroup
+	for _, do := range []func(){
+		func() { meet(h, "Rival", "Wolves", "ABC") },
+		func() { enterMap(h, gatherer, "3205") },
+		func() { othersTake(h, int16(979), byte(1), mobName, "Rival") },
+		h.ResetPersistedState,
+	} {
+		wg.Go(func() {
+			for range 500 {
+				do()
+			}
+		})
+	}
+	wg.Wait()
 }

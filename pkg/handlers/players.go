@@ -30,8 +30,12 @@ func (p *knownPlayers) get(name string) affiliation {
 	return p.before[name]
 }
 
+// changeMap may come twice for one change, first as the player leaves and then with
+// the new map. Without anyone described in between, there is nothing to forget.
 func (p *knownPlayers) changeMap() {
-	p.now, p.before = nil, p.now
+	if p.now != nil {
+		p.now, p.before = nil, p.now
+	}
 }
 
 // handleNewCharacter keeps the guild [8] and the alliance [51] of the player [1]. The
