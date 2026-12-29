@@ -366,11 +366,17 @@ func TestLootOrderOfCharacters(t *testing.T) {
 	}
 }
 
-// The page cannot show yet what someone unknown of the party took.
-func TestJoinLootLeavesThePartyOut(t *testing.T) {
-	others := []handlers.Loot{{By: "Ann", Item: "A"}, {Party: true, Item: "B"}, {By: "Bob", Item: "C"}, {Party: true, Item: "D"}}
-	got := joinLoot(nil, map[string][]handlers.Loot{"Hero": others})["Hero"].Others
-	if len(got) != 2 || got[0].By != "Ann" || got[1].By != "Bob" {
-		t.Errorf("others = %+v, want the ones of Ann and Bob", got)
+// What someone unknown of the party took has no name, and may be all that there is.
+func TestJoinLootKeepsTheParty(t *testing.T) {
+	others := []handlers.Loot{{Party: true, Item: "A"}, {By: "Ann", Item: "B"}, {Party: true, Item: "C"}}
+	all := joinLoot(
+		map[string][]handlers.Loot{"Hero": {{Item: "D"}}},
+		map[string][]handlers.Loot{"Hero": others, "Alt": others[:1]},
+	)
+	if got := all["Hero"]; len(got.Records) != 1 || !slices.Equal(got.Others, others) {
+		t.Errorf("Hero = %+v, want the own item and %+v", got, others)
+	}
+	if got := all["Alt"]; len(got.Records) != 0 || !slices.Equal(got.Others, others[:1]) {
+		t.Errorf("Alt = %+v, want only %+v", got, others[:1])
 	}
 }

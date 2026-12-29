@@ -134,6 +134,9 @@ func TestPartyChestOfUnknownTaker(t *testing.T) {
 		"nobody finished":      func(h *AlbionHandler, _ *time.Time) { chestWaits(h, ann, bob, hero) },
 		"two finished at once": func(h *AlbionHandler, _ *time.Time) { chestWaits(h, hero) },
 		"the player finished":  func(h *AlbionHandler, _ *time.Time) { chestWaits(h, ann, bob) },
+		"the shares are over": func(h *AlbionHandler, _ *time.Time) {
+			sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: []byte{}, 5: []byte{}})
+		},
 		"finished much later": func(h *AlbionHandler, now *time.Time) {
 			*now = now.Add(togetherWindow + 1)
 			chestWaits(h, bob, hero)
@@ -235,6 +238,36 @@ func TestPartyChestTimes(t *testing.T) {
 		chestWaits(h, bob, hero)
 		checkOthersLoot(t, h, sword.from(by, 1, at))
 	}
+}
+
+// Some time after it is opened, a chest has no shares anymore. Whoever takes the rest, even
+// the player, is not the one who had not finished.
+func TestPartyChestOpenToAnyone(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, rune5, relic, sword)
+	at := *now
+	leaveChest(h, sword)
+	chestWaits(h, bob, hero)
+	leaveChest(h, relic) // by Bob, the only one left
+	want := []Loot{sword.from("Ann", 1, at), relic.from("Bob", 2, at)}
+	checkOthersLoot(t, h, want...)
+
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: []byte{}, 5: []byte{}})
+	*now = now.Add(time.Second)
+	chestShares(h)
+	leaveChest(h, rune5)
+	checkOthersLoot(t, h, want...)
+}
+
+// A message without the list of who had a share does not mean that the shares are over.
+func TestPartyChestWithoutTheListOfShares(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, sword)
+	leaveChest(h, sword)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 5: guidList(bob, hero)})
+	checkOthersLoot(t, h, sword.from("Ann", 1, *now))
 }
 
 func TestPartyChestTakenWhileClosed(t *testing.T) {

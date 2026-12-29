@@ -61,7 +61,8 @@ type LootTotalsDTO struct {
 	ActiveMs int64 `json:"active_ms"`
 	// Best is the item worth the most by itself, or null when no value is known.
 	Best *LootBestDTO `json:"best"`
-	// Takers has who took the items, the ones with the most first. It is empty in the
+	// Takers has who took the items, the ones with the most first. What the party took
+	// without a known name is together, as one without a name. It is empty in the
 	// character's own loot.
 	Takers []LootTakerDTO `json:"takers"`
 }
@@ -83,7 +84,9 @@ type LootBestDTO struct {
 
 // LootRecordDTO is one item taken from one kind of source on one map.
 type LootRecordDTO struct {
-	By         string    `json:"by"`          // who took it, empty in the character's own loot
+	// By is who took it. It is empty in the character's own loot, and in the loot of
+	// others for someone of the party who is not known.
+	By         string    `json:"by"`
 	ByGuild    string    `json:"by_guild"`    // empty when there is none or it is not known
 	ByAlliance string    `json:"by_alliance"` // like ByGuild
 	Item       string    `json:"item"`        // unique name
@@ -213,7 +216,7 @@ func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) Loot
 			best, bestItem = one, l.Item
 		}
 		active.add(l.First, l.Last, handlers.LootGap)
-		if l.By == "" {
+		if l.By == "" && !l.Party {
 			continue
 		}
 		i, ok := takers[l.By]

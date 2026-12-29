@@ -46,6 +46,12 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 	}
 	object := number(params, 0)
 	c := h.looting.chests[object]
+	if shared := numbers(params, 3); c != nil && shared != nil && len(shared) == 0 {
+		// The shares are over, and anyone may take what is left.
+		h.decideLocked(c, nil)
+		delete(h.looting.chests, object)
+		return
+	}
 	if c == nil {
 		if h.party.localGUID == "" || len(getGUIDs(params, 3)) == 0 {
 			return // nobody has a share, or the player's own could not be told apart

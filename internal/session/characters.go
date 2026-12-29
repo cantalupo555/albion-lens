@@ -150,15 +150,13 @@ func (p *persistPaths) lootOf(h *handlers.AlbionHandler) ([]CharacterLoot, error
 }
 
 // joinLoot puts both kinds of loot of each character together. A character may have
-// only one of them. The items of a party chest that nobody can be named for are left
-// out, since the page has no way to show them yet.
+// only one of them.
 func joinLoot(own, others map[string][]handlers.Loot) map[string]CharacterLoot {
 	all := make(map[string]CharacterLoot, len(own))
 	for name, records := range own {
 		all[name] = CharacterLoot{Records: records}
 	}
 	for name, records := range others {
-		records = slices.DeleteFunc(records, func(l handlers.Loot) bool { return l.Party })
 		all[name] = CharacterLoot{Records: all[name].Records, Others: records}
 	}
 	return all

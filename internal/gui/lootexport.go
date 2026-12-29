@@ -74,6 +74,10 @@ func replaceFile(path, content string) error {
 	return err
 }
 
+// partyTaker stands for someone of the party who is not known. No player can have a name
+// with this sign, which the game uses for mobs.
+const partyTaker = "@PARTY"
+
 // lootLog has one line for each record, with the time it began. The format has no
 // quotes, so nothing in it may look like a separator.
 func lootLog(records []handlers.Loot, itemName func(string) string) string {
@@ -90,8 +94,12 @@ func lootLog(records []handlers.Loot, itemName func(string) string) string {
 	}
 	line(lootLogColumns...)
 	for _, l := range records {
+		by := l.By
+		if l.Party {
+			by = partyTaker
+		}
 		line(l.First.UTC().Format("2006-01-02T15:04:05.000Z"),
-			l.ByAlliance, l.ByGuild, l.By,
+			l.ByAlliance, l.ByGuild, by,
 			l.Item, itemName(l.Item), strconv.FormatInt(l.Amount, 10),
 			l.FromAlliance, l.FromGuild, l.From)
 	}
