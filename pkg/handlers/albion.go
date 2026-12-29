@@ -436,6 +436,8 @@ type AlbionHandler struct {
 	looting lootTracker
 	// players tells the guild of who takes loot, under fameMu.
 	players knownPlayers
+	// party has the local player's user id and the party members, under fameMu.
+	party partyRoster
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
@@ -581,19 +583,34 @@ func (h *AlbionHandler) SetClusterChangeCallback(fn func()) {
 // fame, so a change also resets the fame-dedup baseline: a lower total would
 // be rejected by the monotonic guard in handleUpdateFame.
 func (h *AlbionHandler) SetLocalPlayer(name string) {
-	if name == "" {
+	h.setLocalIdentity(name, "")
+}
+
+// setLocalIdentity records the local player's name and, when the game sends it,
+// their user id. An empty name keeps the current name; an empty user id drops
+// the old party on a character change.
+func (h *AlbionHandler) setLocalIdentity(name, guid string) {
+	if name == "" && guid == "" {
 		return
 	}
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	h.localPlayerMu.Lock()
-	changed := h.localPlayer != name
-	h.localPlayer = name
-	h.localPlayerMu.Unlock()
-	if changed {
-		h.balance.Store(nil)
-		h.resetFameBaselineLocked()
+	characterChanged := false
+	if name != "" {
+		h.localPlayerMu.Lock()
+		old := h.localPlayer
+		changed := old != name
+		h.localPlayer = name
+		h.localPlayerMu.Unlock()
+		if changed {
+			if old != "" {
+				characterChanged = true
+			}
+			h.balance.Store(nil)
+			h.resetFameBaselineLocked()
+		}
 	}
+	h.party.setLocal(guid, characterChanged)
 }
 
 // GetLocalPlayer returns the local player's name, or "" if the OpJoin response
@@ -912,11 +929,12 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	case events.OperationJoin:
 		h.forgetLocalObject()
 
-		// The Join response carries the local player's identity.
-		// parameters[2] is the Username (character name).
+		// The Join response carries the local player's identity:
+		// parameters[2] is the Username (character name) and parameters[1] the
+		// 16-byte user id (other sizes are ignored).
 		if name := getString(parameters, 2); name != "" {
 			h.debugNotify("local player detected from OpJoin", name)
-			h.SetLocalPlayer(name)
+			h.setLocalIdentity(name, getGUID(parameters, 1))
 			h.handleJoinReSpec(name, parameters)
 			h.handleJoinPoints(name, parameters)
 			h.updateBalance(parameters, 33, 34)
@@ -1036,6 +1054,26 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventNewCharacter:
 		h.handleNewCharacter(parameters)
+		handled = true
+
+	case events.EventPartyJoined:
+		h.handlePartyJoined(parameters)
+		handled = true
+
+	case events.EventPartyDisbanded:
+		h.handlePartyDisbanded()
+		handled = true
+
+	case events.EventPartyPlayerJoined:
+		h.handlePartyPlayerJoined(parameters)
+		handled = true
+
+	case events.EventPartyPlayerLeft:
+		h.handlePartyPlayerLeft(parameters)
+		handled = true
+
+	case events.EventPartyOnClusterPartyJoined:
+		h.handlePartyOnClusterPartyJoined(parameters)
 		handled = true
 
 	case events.EventOtherGrabbedLoot:
@@ -1312,8 +1350,9 @@ func (h *AlbionHandler) LoadKillDeathLog(path string) error {
 
 // ResetPersistedState clears all in-memory state that is persisted to disk:
 // dungeon runs, the kill/death log, the fame history, what was gathered, and the
-// cumulative stats counters (with their daily/hourly buckets). The active dungeon run is dropped too, since it
-// is runtime-only and belongs to the region being left.
+// cumulative stats counters (with their daily/hourly buckets). The active dungeon run and
+// the party roster are dropped too, since they are runtime-only and belong to the
+// region being left.
 //
 // The fame-dedup baseline (totalFame) is also reset: it tracks the last
 // server-reported total fame and is not persisted, so leaving the old region's
@@ -1344,6 +1383,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.localObject = 0
 	h.looting = lootTracker{}
 	h.players = knownPlayers{}
+	h.party = partyRoster{}
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},

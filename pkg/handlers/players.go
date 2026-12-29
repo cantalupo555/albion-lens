@@ -38,7 +38,8 @@ func (p *knownPlayers) changeMap() {
 	}
 }
 
-// handleNewCharacter keeps the guild [8] and the alliance [51] of the player [1]. The
+// handleNewCharacter keeps the guild [8] and the alliance [51] of the player [1],
+// and remembers the user id [7] and name for the party lists that follow. The
 // game leaves the guild out for a player without one.
 func (h *AlbionHandler) handleNewCharacter(params photon.Params) {
 	name := getString(params, 1)
@@ -48,4 +49,5 @@ func (h *AlbionHandler) handleNewCharacter(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.players.add(name, affiliation{guild: getString(params, 8), alliance: getString(params, 51)})
+	h.party.learnName(getGUID(params, 7), name)
 }

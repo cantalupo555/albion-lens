@@ -1,0 +1,283 @@
+package handlers
+
+import "github.com/cantalupo555/albion-lens/pkg/photon"
+
+// guidWidth is the size of a user id, which the game sends as bytes.
+const guidWidth = 16
+
+// partyRoster keeps the local player's user id and the party members by user id
+// and known name, so that loot reserved to a member can be attributed. It lives
+// in memory only. The caller holds fameMu.
+type partyRoster struct {
+	localGUID string            // the local player's user id, empty until OpJoin has one
+	members   map[string]string // party members by user id; "" until their name is known
+	// listed has the user ids of the last full PartyJoined list. It lets setLocal
+	// keep a party list that arrived before OpJoin, unlike partial cluster lists.
+	listed map[string]bool
+	// names and before hold the names of the characters described on this map and
+	// the one before, by user id. The game describes players before the party list.
+	names, before map[string]string
+}
+
+// setLocal records the local player's user id. When the character changed, the
+// previous character's party is dropped unless a full PartyJoined list arrived
+// first and includes this user id. The name cache is kept across maps.
+func (p *partyRoster) setLocal(guid string, characterChanged bool) {
+	if guid == "" {
+		if characterChanged {
+			p.localGUID = ""
+			p.members = nil
+		}
+		p.listed = nil
+		return
+	}
+	if characterChanged || (p.localGUID != "" && p.localGUID != guid) {
+		if !p.listed[guid] {
+			p.members = nil
+		}
+	}
+	p.listed = nil
+	p.localGUID = guid
+}
+
+// changeMap keeps the names of this map as the previous map's names.
+func (p *partyRoster) changeMap() {
+	if p.names != nil {
+		p.names, p.before = nil, p.names
+	}
+}
+
+// knownName returns the name seen for a user id on this or the previous map.
+func (p *partyRoster) knownName(guid string) string {
+	if name := p.names[guid]; name != "" {
+		return name
+	}
+	return p.before[guid]
+}
+
+// setMembers replaces the roster with the list that the game sends when the
+// player joins a party. A missing name keeps the one already known.
+func (p *partyRoster) setMembers(guids, names []string) {
+	if len(guids) == 0 {
+		return
+	}
+	members := make(map[string]string, len(guids))
+	listed := make(map[string]bool, len(guids))
+	for i, guid := range guids {
+		if guid == "" {
+			continue
+		}
+		name := ""
+		if i < len(names) {
+			name = names[i]
+		}
+		members[guid] = p.resolveName(guid, name)
+		listed[guid] = true
+	}
+	p.members = members
+	p.listed = listed
+}
+
+// resolveName keeps the name the game sent, falling back to the known member
+// name, then the name cached from this or the previous map.
+func (p *partyRoster) resolveName(guid, name string) string {
+	if name != "" {
+		return name
+	}
+	if name = p.members[guid]; name != "" {
+		return name
+	}
+	return p.knownName(guid)
+}
+
+// addMember adds or updates one member. An empty name keeps the existing name,
+// or fills it from the cached map names.
+func (p *partyRoster) addMember(guid, name string) {
+	if guid == "" {
+		return
+	}
+	if p.members == nil {
+		p.members = make(map[string]string)
+	}
+	p.members[guid] = p.resolveName(guid, name)
+}
+
+// removeMember forgets one member. When the local player leaves, or the local
+// user id is unknown, the party ends.
+func (p *partyRoster) removeMember(guid string) {
+	if guid == "" {
+		return
+	}
+	if p.localGUID == "" || guid == p.localGUID {
+		p.members = nil
+		p.listed = nil
+		return
+	}
+	delete(p.members, guid)
+	delete(p.listed, guid)
+}
+
+// clearMembers forgets the party while keeping the local user id.
+func (p *partyRoster) clearMembers() {
+	p.members = nil
+	p.listed = nil
+}
+
+// learnName caches a character's name by user id for later party lists and
+// updates the member's name if the party already includes that user id.
+func (p *partyRoster) learnName(guid, name string) {
+	if guid == "" || name == "" {
+		return
+	}
+	if p.names == nil {
+		p.names = make(map[string]string)
+	}
+	p.names[guid] = name
+	if _, ok := p.members[guid]; ok {
+		p.members[guid] = name
+	}
+}
+
+// name returns the name of the party member with that user id, or "" when the
+// user is the local player, is not a party member, or has no known name.
+func (p *partyRoster) name(guid string) string {
+	if guid == "" || guid == p.localGUID {
+		return ""
+	}
+	return p.members[guid]
+}
+
+// isMember tells whether the user id belongs to a party member other than the local player.
+func (p *partyRoster) isMember(guid string) bool {
+	if guid == "" || guid == p.localGUID {
+		return false
+	}
+	_, ok := p.members[guid]
+	return ok
+}
+
+// handlePartyJoined handles EventPartyJoined (230). The game lists the party
+// members as user ids in [8] and names in [9].
+func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
+	guids, names := getGUIDs(params, 8), getStrings(params, 9)
+	if len(guids) == 0 {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.party.setMembers(guids, names)
+}
+
+// handlePartyPlayerJoined handles EventPartyPlayerJoined (232): [1] the user id
+// and [2] the name of the member who joined.
+func (h *AlbionHandler) handlePartyPlayerJoined(params photon.Params) {
+	guid := getGUID(params, 1)
+	if guid == "" {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.party.addMember(guid, getString(params, 2))
+}
+
+// handlePartyPlayerLeft handles EventPartyPlayerLeft (234), whose [1] is the
+// user id of the member who left.
+func (h *AlbionHandler) handlePartyPlayerLeft(params photon.Params) {
+	guid := getGUID(params, 1)
+	if guid == "" {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.party.removeMember(guid)
+}
+
+// handlePartyDisbanded handles EventPartyDisbanded (231).
+func (h *AlbionHandler) handlePartyDisbanded() {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.party.clearMembers()
+}
+
+// handlePartyOnClusterPartyJoined handles EventPartyOnClusterPartyJoined (242),
+// which lists the party members on the new cluster in [0]. Members already known
+// stay, so a partial list does not drop them. Names for the members in [0] may
+// arrive later.
+func (h *AlbionHandler) handlePartyOnClusterPartyJoined(params photon.Params) {
+	guids := getGUIDs(params, 0)
+	if len(guids) == 0 {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	for _, guid := range guids {
+		h.party.addMember(guid, "")
+	}
+}
+
+// getGUID reads a user id, which the game sends as 16 bytes. It returns "" when
+// the value is missing or does not have that size.
+func getGUID(params photon.Params, key byte) string {
+	guid := getID(params, key)
+	if len(guid) != guidWidth {
+		return ""
+	}
+	return guid
+}
+
+// getGUIDs reads a list of user ids. The game packs them in one byte list, 16
+// bytes each; an object list of byte ids is accepted too. Invalid entries in an
+// object list keep their position as "", so names stay paired with their ids.
+// If no entry is a valid user id, it returns nil so the party list is ignored.
+func getGUIDs(params photon.Params, key byte) []string {
+	if params == nil {
+		return nil
+	}
+	v, _ := params.GetAny(key)
+	switch v := v.(type) {
+	case []byte:
+		if len(v) == 0 || len(v)%guidWidth != 0 {
+			return nil
+		}
+		guids := make([]string, len(v)/guidWidth)
+		for i := range guids {
+			guids[i] = string(v[i*guidWidth : (i+1)*guidWidth])
+		}
+		return guids
+	case []interface{}:
+		guids := make([]string, len(v))
+		valid := false
+		for i, item := range v {
+			b, _ := item.([]byte)
+			if len(b) == guidWidth {
+				guids[i] = string(b)
+				valid = true
+			}
+		}
+		if !valid {
+			return nil
+		}
+		return guids
+	}
+	return nil
+}
+
+// getStrings reads a list of text values, keeping the positions of non-text
+// entries so that names stay paired with their ids.
+func getStrings(params photon.Params, key byte) []string {
+	if params == nil {
+		return nil
+	}
+	v, _ := params.GetAny(key)
+	switch v := v.(type) {
+	case []string:
+		return v
+	case []interface{}:
+		out := make([]string, len(v))
+		for i, item := range v {
+			out[i], _ = item.(string)
+		}
+		return out
+	}
+	return nil
+}
