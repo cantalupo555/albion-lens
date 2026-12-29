@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -492,6 +493,7 @@ func TestMainAsProgram(t *testing.T) {
 			// Wails keeps here what waits for Run.
 			waiting := reflect.ValueOf(application.Get()).Elem().FieldByName("earlyDispatch")
 			fmt.Println("quit requests waiting:", waiting.Len())
+			fmt.Println("GDK_DEBUG:", os.Getenv("GDK_DEBUG"))
 		},
 		showError: func(_, message string) {
 			summary, _, _ := strings.Cut(message, "\n")
@@ -507,6 +509,11 @@ func TestMainAsProgram(t *testing.T) {
 // dialog too, and keeps a quit request made while the capture starts.
 func TestMainUsesTheTerminal(t *testing.T) {
 	gametest.Isolate(t) // the program looks for the game and stores what it reads
+	t.Setenv("GDK_DEBUG", "frames")
+	gdkDebug := "GDK_DEBUG: frames\n"
+	if runtime.GOOS == "linux" {
+		gdkDebug = "GDK_DEBUG: frames,no-portals\n"
+	}
 	for _, tc := range []struct {
 		args string
 		exit int
@@ -516,7 +523,7 @@ func TestMainUsesTheTerminal(t *testing.T) {
 		{"-help", 0, []string{"attach", "dialog: Usage of "}},
 		{"-list", 1, []string{"attach", "no driver", "dialog: Could not list the capture devices. " + captureHint}},
 		{"-device albion-lens-no-such-device", 1, []string{
-			"attach", "quit requests waiting: 1", captureHint, "dialog: Could not start the capture. " + captureHint,
+			"attach", "quit requests waiting: 1", gdkDebug, captureHint, "dialog: Could not start the capture. " + captureHint,
 		}},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
@@ -678,10 +685,12 @@ func TestAppOptionsUseTheGamePictures(t *testing.T) {
 
 func TestWithoutPortals(t *testing.T) {
 	for value, want := range map[string]string{
-		"":           "no-portals",
-		"frames":     "frames,no-portals",
-		"portals":    "portals",
-		"no-portals": "no-portals",
+		"":                  "no-portals",
+		"frames":            "frames,no-portals",
+		"portals":           "portals",
+		"no-portals":        "no-portals",
+		"frames,portals":    "frames,portals",
+		"no-portals,frames": "no-portals,frames",
 	} {
 		if got := withoutPortals(value); got != want {
 			t.Errorf("withoutPortals(%q) = %q, want %q", value, got, want)
