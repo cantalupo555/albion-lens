@@ -675,3 +675,16 @@ func TestAppOptionsUseTheGamePictures(t *testing.T) {
 	folder = game("BONE") // the user chose another one
 	ask("BONE", 200)
 }
+
+func TestWithoutPortals(t *testing.T) {
+	for value, want := range map[string]string{
+		"":           "no-portals",
+		"frames":     "frames,no-portals",
+		"portals":    "portals",
+		"no-portals": "no-portals",
+	} {
+		if got := withoutPortals(value); got != want {
+			t.Errorf("withoutPortals(%q) = %q, want %q", value, got, want)
+		}
+	}
+}

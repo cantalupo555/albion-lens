@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -183,6 +184,20 @@ func quitWhenRunning(app *application.App) func() {
 	return func() { application.InvokeAsync(app.Quit) }
 }
 
+// withoutPortals returns value, that of GDK_DEBUG, with the file dialogs of the desktop
+// turned off. Linux keeps other programs away from one that may capture, so the
+// desktop refuses to show a dialog for it, and GTK would wait for an answer without
+// showing its own. A choice that the user made stays.
+func withoutPortals(value string) string {
+	switch {
+	case strings.Contains(value, "portals"):
+		return value
+	case value == "":
+		return "no-portals"
+	}
+	return value + ",no-portals"
+}
+
 // pickGameFolder asks for the game's folder. It returns nothing when the user
 // gives up. The dialog stays in front of window.
 func pickGameFolder(app *application.App, window application.Window) (string, error) {
@@ -252,6 +267,12 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	if runtime.GOOS == "linux" { // before GTK starts
+		if err := os.Setenv("GDK_DEBUG", withoutPortals(os.Getenv("GDK_DEBUG"))); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 	}
 
 	backendOpts := backendOptions(*debugFlag, *deviceFlag, *itemsFlag)
