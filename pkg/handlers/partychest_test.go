@@ -222,6 +222,21 @@ func TestPartyChestAfterEveryoneFinished(t *testing.T) {
 	checkOthersLoot(t, h, sword.from("", 1, at))
 }
 
+// The recording has the messages of one action together, and other actions at least 400 ms
+// apart.
+func TestPartyChestTimes(t *testing.T) {
+	for after, by := range map[time.Duration]string{50 * time.Millisecond: "Ann", 400 * time.Millisecond: ""} {
+		h, now := chestParty(t)
+		chestWaits(h, ann, bob, hero)
+		chestShares(h, sword)
+		at := *now
+		leaveChest(h, sword)
+		*now = now.Add(after)
+		chestWaits(h, bob, hero)
+		checkOthersLoot(t, h, sword.from(by, 1, at))
+	}
+}
+
 func TestPartyChestTakenWhileClosed(t *testing.T) {
 	h, now := chestParty(t)
 	chestWaits(h, ann, bob, hero)

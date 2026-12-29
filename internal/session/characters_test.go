@@ -368,7 +368,7 @@ func TestLootOrderOfCharacters(t *testing.T) {
 
 // The page cannot show yet what someone unknown of the party took.
 func TestJoinLootLeavesThePartyOut(t *testing.T) {
-	others := []handlers.Loot{{By: "Ann", Item: "A"}, {Party: true, Item: "B"}, {By: "Bob", Item: "C"}}
+	others := []handlers.Loot{{By: "Ann", Item: "A"}, {Party: true, Item: "B"}, {By: "Bob", Item: "C"}, {Party: true, Item: "D"}}
 	got := joinLoot(nil, map[string][]handlers.Loot{"Hero": others})["Hero"].Others
 	if len(got) != 2 || got[0].By != "Ann" || got[1].By != "Bob" {
 		t.Errorf("others = %+v, want the ones of Ann and Bob", got)
