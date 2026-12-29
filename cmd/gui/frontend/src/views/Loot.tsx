@@ -56,9 +56,26 @@ const mapOf = (r: LootRecordDTO) => r.map_name || "Unknown";
 const guildText = (guild: string, alliance: string) =>
   alliance ? `[${alliance}] ${guild}`.trim() : guild;
 
+const PARTY = "Party";
+
+/** Who took something. Without a name, it was someone of the party. */
+function Taker(props: { name: string }) {
+  return (
+    <Show when={props.name} fallback={<span class="italic text-mist">{PARTY}</span>}>
+      {props.name}
+    </Show>
+  );
+}
+
 /** Every word must be in one of the columns with text. */
-function matches(r: LootRecordDTO, me: string, words: string[], tier: string) {
-  const who = r.by ? [r.by, guildText(r.by_guild, r.by_alliance)] : [qualityOf(r)];
+function matches(
+  r: LootRecordDTO,
+  me: string,
+  others: boolean | undefined,
+  words: string[],
+  tier: string,
+) {
+  const who = others ? [r.by || PARTY, guildText(r.by_guild, r.by_alliance)] : [qualityOf(r)];
   const text = fold([...who, r.item_name, sourceOf(r, me), mapOf(r)].join("\n"));
   return (!tier || r.item.startsWith(`T${tier}_`)) && words.every((word) => text.includes(word));
 }
@@ -75,7 +92,7 @@ function LootTable(props: {
   const words = createMemo(() => fold(search()).split(/\s+/).filter(Boolean));
   const filtering = () => words().length > 0 || tier() !== "";
   const shown = createMemo(() =>
-    props.records.filter((r) => matches(r, props.me, words(), tier())),
+    props.records.filter((r) => matches(r, props.me, props.others, words(), tier())),
   );
   const found = () => {
     let amount = 0;
@@ -163,7 +180,9 @@ function LootTable(props: {
               {(r) => (
                 <tr>
                   <Show when={props.others}>
-                    <td>{r().by}</td>
+                    <td>
+                      <Taker name={r().by} />
+                    </td>
                     <td>{guildText(r().by_guild, r().by_alliance) || "–"}</td>
                   </Show>
                   <td>
@@ -217,7 +236,9 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
             <For each={props.takers} keyed={(t) => t.name}>
               {(t) => (
                 <tr>
-                  <td>{t().name}</td>
+                  <td>
+                    <Taker name={t().name} />
+                  </td>
                   <td>{guildText(t().guild, t().alliance) || "–"}</td>
                   <td class="num">{formatInt(t().amount)}</td>
                   <td class="whitespace-nowrap">{formatDateTime(t().last)}</td>
@@ -371,8 +392,9 @@ function LootPanel(props: {
     >
       <Show when={props.others} fallback={<OwnCards totals={now()} />}>
         <p class="mt-4 text-xs text-mist">
-          The game tells only what people near you take, and not who took what from a chest shared
-          by a group, so this may not be all of it.
+          The game tells only what people near you take, so this may not be all of it. From a chest
+          shared by your party, it shows what is taken after you open it. “Party” means that it was
+          not possible to tell which member took the item.
         </p>
         <ExportButton name={props.name} server={props.server} period={props.period} />
         <TakerTable takers={now().takers} />

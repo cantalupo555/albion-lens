@@ -26,10 +26,12 @@ func TestLootLog(t *testing.T) {
 			From: "Ally", FromGuild: "Bears", FromAlliance: "XYZ", First: at, Last: at.Add(time.Minute), Amount: 1200,
 		},
 		{By: "Loner", Item: "T5;ROCK", From: "@MOB\r\nX", First: at, Amount: 1},
+		{Party: true, Item: "T4_RUNE", From: "CHEST", First: at, Amount: 2},
 	}, func(unique string) string { return "name of " + unique })
 	want := lootLogHeader +
 		"2026-12-28T22:05:06.007Z;ABC;Wolves;Rival;T4_BAG;name of T4_BAG;1200;XYZ;Bears;Ally\n" +
-		"2026-12-28T22:05:06.007Z;;;Loner;T5 ROCK;name of T5 ROCK;1;;;@MOB  X\n"
+		"2026-12-28T22:05:06.007Z;;;Loner;T5 ROCK;name of T5 ROCK;1;;;@MOB  X\n" +
+		"2026-12-28T22:05:06.007Z;;;@PARTY;T4_RUNE;name of T4_RUNE;2;;;CHEST\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

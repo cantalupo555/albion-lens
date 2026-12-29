@@ -42,6 +42,7 @@ func TestLootMatchesFixture(t *testing.T) {
 			{By: "Rival", ByGuild: "Wolves", ByAlliance: "ABC", Item: "T5_SPEAR", From: "Hero", Map: "9999-X", First: at(12, 27, 20, 0), Last: at(12, 27, 20, 0), Amount: 1},
 			{By: "Rival", ByGuild: "Wolves", ByAlliance: "ABC", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 1), Last: at(12, 28, 9, 1), Amount: 6},
 			{By: "Ally", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 0), Last: at(12, 28, 9, 4), Amount: 5},
+			{Party: true, Item: "T4_RUNE", From: "AVALON_CHEST", Map: dungeon, First: at(12, 20, 9, 0), Last: at(12, 20, 9, 0), Amount: 30, Value: 30 * 105813},
 			{By: "Ally", Item: "T4_SOUL", From: "Rival", Map: "9999-X", First: at(12, 28, 9, 2), Last: at(12, 28, 9, 2), Amount: 1},
 		}},
 		{Name: "Alt", Server: serverdetect.ServerLocationAsia, Records: []handlers.Loot{
@@ -153,7 +154,9 @@ func TestLootTakers(t *testing.T) {
 		{By: "Bob", Amount: 5},
 		{By: "Ann", ByGuild: "Bears", Amount: 1},
 		{By: "Zoe", Amount: 1}, // not known this time
+		{Party: true, Amount: 2},
 		{Amount: 9},
+		{Party: true, Amount: 1},
 	} {
 		l.Item, l.First, l.Last = "T4_RUNE", at, at
 		records = append(records, l)
@@ -161,6 +164,7 @@ func TestLootTakers(t *testing.T) {
 	got := toLootTotalsDTO(records, func(unique string) string { return unique }).Takers
 	want := []LootTakerDTO{
 		{Name: "Bob", Amount: 5, Last: at},
+		{Name: "", Amount: 3, Last: at},                    // someone of the party
 		{Name: "Ann", Guild: "Bears", Amount: 2, Last: at}, // moved to a guild without an alliance
 		{Name: "Zoe", Guild: "Wolves", Alliance: "ABC", Amount: 2, Last: at},
 	}

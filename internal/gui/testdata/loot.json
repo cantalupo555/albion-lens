@@ -223,7 +223,7 @@
         }
       ],
       "others": {
-        "since": "2026-12-27T20:00:00Z",
+        "since": "2026-12-20T09:00:00Z",
         "periods": {
           "session": {
             "records": 3,
@@ -298,13 +298,23 @@
             ]
           },
           "month": {
-            "records": 4,
-            "amount": 13,
-            "value": 0,
+            "records": 5,
+            "amount": 43,
+            "value": 317,
             "unvalued": 13,
             "active_ms": 240000,
-            "best": null,
+            "best": {
+              "name": "name of T4_RUNE",
+              "value": 10
+            },
             "takers": [
+              {
+                "name": "",
+                "guild": "",
+                "alliance": "",
+                "amount": 30,
+                "last": "2026-12-20T09:00:00Z"
+              },
               {
                 "name": "Rival",
                 "guild": "Wolves",
@@ -322,13 +332,23 @@
             ]
           },
           "all": {
-            "records": 4,
-            "amount": 13,
-            "value": 0,
+            "records": 5,
+            "amount": 43,
+            "value": 317,
             "unvalued": 13,
             "active_ms": 240000,
-            "best": null,
+            "best": {
+              "name": "name of T4_RUNE",
+              "value": 10
+            },
             "takers": [
+              {
+                "name": "",
+                "guild": "",
+                "alliance": "",
+                "amount": 30,
+                "last": "2026-12-20T09:00:00Z"
+              },
               {
                 "name": "Rival",
                 "guild": "Wolves",
@@ -414,6 +434,23 @@
             "amount": 1,
             "value": 0,
             "valued": false
+          },
+          {
+            "by": "",
+            "by_guild": "",
+            "by_alliance": "",
+            "item": "T4_RUNE",
+            "item_name": "name of T4_RUNE",
+            "quality": 0,
+            "from": "AVALON_CHEST",
+            "from_name": "name of AVALON_CHEST",
+            "map": "@RANDOMDUNGEON@5a3fa",
+            "map_name": "Random Dungeon",
+            "first": "2026-12-20T09:00:00Z",
+            "last": "2026-12-20T09:00:00Z",
+            "amount": 30,
+            "value": 317,
+            "valued": true
           }
         ]
       }

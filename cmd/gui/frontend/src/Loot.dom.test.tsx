@@ -379,6 +379,27 @@ it("searches what others took", async () => {
   expect(found().status).toBe("Nothing found");
 });
 
+it("shows what the party took without a known name", async () => {
+  await open(read());
+  tab("Others' loot");
+  press("30 days");
+  expect(table("loot-takers")[1]?.slice(0, 3)).toEqual(["Party", "–", "30"]);
+  expect(table("loot-items").at(-1)?.slice(0, 5)).toEqual([
+    "Party",
+    "–",
+    "name of T4_RUNE",
+    "30",
+    "name of AVALON_CHEST",
+  ]);
+  search("party rune");
+  expect([table("loot-items").length, found().status]).toEqual([2, "Found 30 items"]);
+  search("party");
+  tab("My loot");
+  expect(table("loot-items").length).toBeGreaterThan(1);
+  search("party"); // the own loot has no taker to search
+  expect(found().status).toBe("Nothing found");
+});
+
 it("moves between the tabs with the arrow keys", async () => {
   await open(read());
   const key = (name: string, held: KeyboardEventInit = {}) => {
@@ -434,7 +455,7 @@ it("tells apart no loot of the player and none of others", async () => {
   await open(data);
   expect(text()).toContain("No loot yet.");
   tab("Others' loot");
-  expect(text()).toContain("chest shared by a group");
+  expect(text()).toContain("chest shared by your party");
   const select = document.querySelector("select") as HTMLSelectElement;
   select.value = "Asia/Alt";
   select.dispatchEvent(new Event("change", { bubbles: true }));
