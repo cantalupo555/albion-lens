@@ -22,11 +22,14 @@ const maxOthersLoot = 5000
 // Loot is one item that a character took from bags or chests of one kind on one
 // map, without a long pause.
 type Loot struct {
-	// By is who took it, and is empty in the character's own loot.
+	// By is who took it, and is empty in the character's own loot and with Party.
 	By string `json:"by,omitempty"`
 	// ByGuild and ByAlliance are empty too when they are not known.
 	ByGuild    string `json:"by_guild,omitempty"`
 	ByAlliance string `json:"by_alliance,omitempty"`
+	// Party means that a member of the party took it, and that it is not known who. By
+	// is empty then.
+	Party bool `json:"party,omitempty"`
 
 	Item string `json:"item"` // unique name, or "#979" when it is not known
 	// Quality goes from 1, normal, to 5, masterpiece. It is 0 for items without one.
@@ -140,9 +143,10 @@ type openBag struct {
 // lootTracker follows how the player empties bags and chests. The numbers of
 // objects are only good on one map. The caller holds fameMu.
 type lootTracker struct {
-	sources map[int64]string    // bags and chests on the map, by object
-	stacks  map[int64]itemStack // by object
-	bags    map[string]*openBag // open ones, by the id of the container
+	sources map[int64]string      // bags and chests on the map, by object
+	stacks  map[int64]itemStack   // by object
+	bags    map[string]*openBag   // open ones, by the id of the container
+	chests  map[int64]*partyChest // the ones with shares for the party, by object
 }
 
 func (t *lootTracker) addSource(params photon.Params) {
@@ -349,12 +353,15 @@ func (h *AlbionHandler) LootHistory() map[string][]Loot {
 // others take, by name of the character and in the order it began. The game tells
 // only about people nearby, so it is not all that they took.
 func (h *AlbionHandler) OthersLootHistory() map[string][]Loot {
+	h.fameMu.Lock()
+	h.decideOldLocked(false)
+	h.fameMu.Unlock()
 	return h.othersLoot.snapshot()
 }
 
 // SaveLoot writes what was taken to path.
 func (h *AlbionHandler) SaveLoot(path string) error {
-	return storage.Save(path, lootFile{Characters: h.loot.snapshot(), Others: h.othersLoot.snapshot()})
+	return storage.Save(path, lootFile{Characters: h.loot.snapshot(), Others: h.OthersLootHistory()})
 }
 
 // ReadLoot returns what the characters in path took and what they saw others take,

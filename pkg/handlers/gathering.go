@@ -162,6 +162,7 @@ func (h *AlbionHandler) forgetLocalObject() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.localObject = 0
+	h.decideOldLocked(true)
 	h.looting = lootTracker{}
 	h.players.changeMap()
 	h.party.changeMap()
