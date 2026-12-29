@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,10 +50,28 @@ func (s *Service) ExportOthersLoot(name, server, period string) (string, error) 
 	if err != nil || path == "" {
 		return "", err
 	}
-	if err := os.WriteFile(path, []byte(lootLog(records, sess.ItemName)), 0o644); err != nil {
+	if err := replaceFile(path, lootLog(records, sess.ItemName)); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// replaceFile writes content to path. A file that is already there stays whole when
+// the new one cannot be written, as with a full disk.
+func replaceFile(path, content string) error {
+	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = temporary.WriteString(content)
+	err = errors.Join(err, temporary.Chmod(0o644), temporary.Close())
+	if err == nil {
+		err = os.Rename(temporary.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(temporary.Name())
+	}
+	return err
 }
 
 // lootLog has one line for each record, with the time it began. The format has no

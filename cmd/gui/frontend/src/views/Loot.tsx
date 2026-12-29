@@ -235,23 +235,26 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
 // outlive this one.
 let exporting = false;
 const [exportingShown, setExportingShown] = createSignal(false);
-const [exported, setExported] = createSignal("");
-const [exportError, setExportError] = createSignal("");
+const [exported, setExported] = createSignal<{ of: string; path?: string; error?: string }>();
 
 /** Saves what others took in the period to a file. */
 function ExportButton(props: { name: string; server: string; period: keyof LootPeriods }) {
+  // The result belongs to what was exported, not to what is chosen now.
+  const chosen = () => JSON.stringify([props.server, props.name, props.period]);
+  const result = () => (exported()?.of === chosen() ? exported() : undefined);
   const onClick = async () => {
     if (exporting) {
       return;
     }
     exporting = true;
     setExportingShown(true);
-    setExported("");
-    setExportError("");
+    setExported(undefined);
+    const of = chosen();
     try {
-      setExported(await exportOthersLoot(props.name, props.server, props.period));
+      const path = await exportOthersLoot(props.name, props.server, props.period);
+      setExported({ of, path });
     } catch (err: unknown) {
-      setExportError(err instanceof Error ? err.message : String(err));
+      setExported({ of, error: err instanceof Error ? err.message : String(err) });
     } finally {
       exporting = false;
       setExportingShown(false);
@@ -277,15 +280,15 @@ function ExportButton(props: { name: string; server: string; period: keyof LootP
         role="status"
         class="w-full break-all text-xs text-fg empty:hidden"
       >
-        {exported() && `Saved to ${exported()}`}
+        {result()?.path && `Saved to ${result()?.path}`}
       </p>
-      <Show when={exportError()}>
+      <Show when={result()?.error}>
         <p
           id="loot-export-error"
           role="alert"
           class="w-full rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
         >
-          {exportError()}
+          {result()?.error}
         </p>
       </Show>
     </div>

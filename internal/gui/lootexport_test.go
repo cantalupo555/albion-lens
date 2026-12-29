@@ -94,6 +94,8 @@ func TestExportOthersLoot(t *testing.T) {
 	for _, args := range [][3]string{{"Nobody", "Asia", "all"}, {"Hero", "Americas", "all"}, {"Hero", "Asia", "year"}} {
 		if got, err := svc.ExportOthersLoot(args[0], args[1], args[2]); err == nil || got != "" {
 			t.Errorf("%v = %q, %v; want an error", args, got, err)
+		} else if args[2] == "all" && !errors.Is(err, sess.lootErr) {
+			t.Errorf("%v = %v, without why the loot was not read", args, err)
 		}
 	}
 	if len(asked) > 0 {
@@ -111,6 +113,39 @@ func TestExportOthersLoot(t *testing.T) {
 	picked, pickErr = filepath.Join(path, "not a folder"), nil
 	if got, err := svc.ExportOthersLoot("Hero", "Asia", "all"); got != "" || err == nil {
 		t.Errorf("a file that cannot be written = %q, %v", got, err)
+	}
+}
+
+func TestReplaceFile(t *testing.T) {
+	folder := t.TempDir()
+	path := filepath.Join(folder, "loot.txt")
+	for _, content := range []string{"a long first export", "second"} {
+		if err := replaceFile(path, content); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); string(got) != content || err != nil {
+			t.Errorf("file = %q, %v; want %q", got, err, content)
+		}
+	}
+	// Another name of the first file shows whether it was written over in place.
+	other := filepath.Join(folder, "other.txt")
+	if err := os.Link(path, other); err != nil {
+		t.Skip(err)
+	}
+	if err := replaceFile(path, "third"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(other); string(got) != "second" {
+		t.Errorf("the old file was changed to %q", got)
+	}
+	// A folder cannot be replaced, and nothing is left behind.
+	if err := replaceFile(folder, "x"); err == nil {
+		t.Error("no error")
+	}
+	for _, in := range []string{folder, filepath.Dir(folder)} {
+		if left, _ := filepath.Glob(filepath.Join(in, ".*.tmp")); len(left) > 0 {
+			t.Errorf("left %v", left)
+		}
 	}
 }
 

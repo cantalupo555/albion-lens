@@ -472,8 +472,11 @@ it("exports what others took in the chosen period", async () => {
   click("Export to file…"); // the dialog is still open
   expect(api.exportOthersLoot.mock.calls).toEqual([["Hero", "Europe", "week"]]);
   expect(busy()).toEqual(["true", "true"]);
+  press("Today");
   close("/home/hero/loot.txt");
   await settle();
+  expect([busy(), result()]).toEqual([[null, null], ""]); // it is of the other period
+  press("7 days");
   expect([busy(), result()]).toEqual([[null, null], "Saved to /home/hero/loot.txt"]);
 
   api.exportOthersLoot.mockRejectedValue(new Error("disk full"));
