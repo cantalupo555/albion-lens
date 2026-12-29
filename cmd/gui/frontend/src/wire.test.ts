@@ -10,6 +10,7 @@ describe("wire fixture", () => {
     );
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Snapshot;
     const expected = {
+      version: "0.12.0",
       player: "Tester",
       online: true,
       debug: false,

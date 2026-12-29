@@ -47,6 +47,14 @@ export default function TopBar() {
           )}
         </Show>
       </dl>
+      <Show when={snapshot().version}>
+        <span
+          title="Version of Albion Lens"
+          class="-mr-3 shrink-0 rounded-full border border-gold px-3 py-1 text-xs font-medium text-gold-bright"
+        >
+          {snapshot().version === "dev" ? "Dev build" : `v${snapshot().version}`}
+        </span>
+      </Show>
       <span
         role="status"
         class="flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-panel px-3 py-1 text-xs"

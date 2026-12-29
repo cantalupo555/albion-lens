@@ -2344,10 +2344,13 @@ func TestServiceStartPlaySession(t *testing.T) {
 	if len(emits) != 1 {
 		t.Fatalf("snapshots after the start = %d, want 1", len(emits))
 	}
-	// Both the pushed and the polled snapshot carry the new session.
+	// Both the pushed and the polled snapshot carry the new session and the version.
 	for _, snap := range []Snapshot{emits[0].data.(Snapshot), svc.GetSnapshot()} {
 		if len(snap.PlaySessions) != 1 || snap.PlaySessions[0].Server != "Asia" {
 			t.Errorf("PlaySessions = %+v, want the new session", snap.PlaySessions)
+		}
+		if snap.Version != "dev" {
+			t.Errorf("Version = %q, want dev", snap.Version)
 		}
 	}
 	sess.playErr = errors.New("boom")

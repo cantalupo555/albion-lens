@@ -285,6 +285,7 @@ func (s *Service) GetSnapshot() Snapshot {
 	if snap.Logs == nil {
 		snap.Logs = []LogDTO{}
 	}
+	snap.Version = s.version()
 	s.mergeDebugFilter(&snap)
 
 	s.logMu.Lock()
@@ -434,6 +435,7 @@ func (s *Service) emitSnapshot(src Source) {
 		return
 	}
 	snap := src.Snapshot()
+	snap.Version = s.version()
 	s.mergeDebugFilter(&snap)
 	s.emitter.Emit(EventNameSnapshot, snap)
 }

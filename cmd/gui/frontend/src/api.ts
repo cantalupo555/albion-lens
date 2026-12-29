@@ -75,6 +75,8 @@ export interface GameDataDTO {
 }
 
 export interface Snapshot {
+  /** Of the app, "dev" in a build that is not a release. Empty until the first answer. */
+  version: string;
   player: string;
   online: boolean;
   debug: boolean;

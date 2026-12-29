@@ -124,6 +124,7 @@ type LogDTO struct {
 // RecentRuns, PlaySessions, Logs, and DebugFilter are always non-nil so the frontend
 // never sees JSON null for them.
 type Snapshot struct {
+	Version       string           `json:"version"` // of the app; "dev" in a build that is not a release
 	Player        string           `json:"player"`
 	Online        bool             `json:"online"`
 	Debug         bool             `json:"debug"`

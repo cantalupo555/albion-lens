@@ -25,7 +25,8 @@ tag, so default `go build ./...` is unaffected.
 
 When it opens, the app asks GitHub for the newest release and shows a notice
 that opens its page (`internal/update`). Only builds stamped with
-`-X main.appVersion=<version>`, such as the releases, do it.
+`-X main.appVersion=<version>`, such as the releases, do it. The others show
+"Dev build" where the version would be.
 
 ## Build and run
 

@@ -136,6 +136,18 @@ it("tells who is playing and where", () => {
   expect(status?.querySelector("span")?.className).toContain("bg-emerald-400");
 });
 
+it("shows the version once it is known", () => {
+  const version = () => document.querySelector('[title="Version of Albion Lens"]')?.textContent;
+  open();
+  expect(version()).toBeUndefined();
+  applySnapshot({ ...emptySnapshot(), version: "0.12.0" });
+  flush();
+  expect(version()).toBe("v0.12.0");
+  applySnapshot({ ...emptySnapshot(), version: "dev" });
+  flush();
+  expect(version()).toBe("Dev build");
+});
+
 it("shows the silver and the gold once the game told them", () => {
   open();
   expect(facts().map(([label]) => label)).toEqual(["Character", "Server", "Zone"]);

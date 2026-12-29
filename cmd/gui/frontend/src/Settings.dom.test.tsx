@@ -46,6 +46,19 @@ it("tells where the item names come from", () => {
   expect(document.body.textContent).not.toContain("was not found");
 });
 
+it("tells the version in use", () => {
+  const text = () => document.body.textContent;
+  expect(text()).not.toContain("You are using");
+  expect(text()).not.toContain("development build");
+  applySnapshot({ ...emptySnapshot(), version: "0.12.0" });
+  flush();
+  expect(text()).toContain("You are using Albion Lens 0.12.0");
+  applySnapshot({ ...emptySnapshot(), version: "dev" });
+  flush();
+  expect(text()).toContain("This is a development build");
+  expect(text()).not.toContain("You are using");
+});
+
 it("opens one folder dialog at a time", async () => {
   let close = () => {};
   h.chooseGameFolder.mockReturnValue(new Promise((resolve) => (close = resolve)));
