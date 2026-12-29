@@ -1,10 +1,18 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { getLoot, type LootPeriods, type LootRecordDTO, type LootTotalsDTO } from "../api";
+import {
+  getLoot,
+  type LootListDTO,
+  type LootPeriods,
+  type LootRecordDTO,
+  type LootTakerDTO,
+  type LootTotalsDTO,
+} from "../api";
 import CharacterSelect, { characterKey } from "../components/CharacterSelect";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
 import SummaryCard from "../components/SummaryCard";
+import Tabs from "../components/Tabs";
 import Toggle from "../components/Toggle";
 import { formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { createHistory } from "../history";
@@ -30,7 +38,8 @@ function valuePerHour(t: LootTotalsDTO) {
   return formatInt((t.value * 3_600_000) / t.active_ms);
 }
 
-const recordKey = (r: LootRecordDTO) => [r.first, r.item, r.quality, r.from, r.map].join("\n");
+const recordKey = (r: LootRecordDTO) =>
+  [r.first, r.by, r.item, r.quality, r.from, r.map].join("\n");
 
 const TIERS = [1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -38,21 +47,30 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLo
 
 // The texts of the columns, which are also what the search looks at.
 const qualityOf = (r: LootRecordDTO) => QUALITIES[r.quality - 1] ?? "–";
-const sourceOf = (r: LootRecordDTO) => r.from_name || "Unknown";
+const sourceOf = (r: LootRecordDTO, me: string) =>
+  r.from === me ? "You" : r.from_name || "Unknown";
 const mapOf = (r: LootRecordDTO) => r.map_name || "Unknown";
 
-/** Every word must be in the item, its quality, the source or the map. */
-function matches(r: LootRecordDTO, words: string[], tier: string) {
-  const text = fold([r.item_name, qualityOf(r), sourceOf(r), mapOf(r)].join("\n"));
+/** Every word must be in one of the columns with text. */
+function matches(r: LootRecordDTO, me: string, words: string[], tier: string) {
+  const text = fold([r.by || qualityOf(r), r.item_name, sourceOf(r, me), mapOf(r)].join("\n"));
   return (!tier || r.item.startsWith(`T${tier}_`)) && words.every((word) => text.includes(word));
 }
 
-function LootTable(props: { records: LootRecordDTO[]; total: number }) {
+/** The records of a period, of the character `me` or of the others that they saw. */
+function LootTable(props: {
+  records: LootRecordDTO[];
+  total: number;
+  me: string;
+  others?: boolean;
+}) {
   const [search, setSearch] = createSignal("");
   const [tier, setTier] = createSignal("");
   const words = createMemo(() => fold(search()).split(/\s+/).filter(Boolean));
   const filtering = () => words().length > 0 || tier() !== "";
-  const shown = createMemo(() => props.records.filter((r) => matches(r, words(), tier())));
+  const shown = createMemo(() =>
+    props.records.filter((r) => matches(r, props.me, words(), tier())),
+  );
   const found = () => {
     let amount = 0;
     let value = 0;
@@ -66,6 +84,9 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
       return "Nothing found";
     }
     const items = `Found ${formatInt(amount)} ${amount === 1 ? "item" : "items"}`;
+    if (props.others) {
+      return items;
+    }
     if (unvalued === amount) {
       return `${items}, unknown value`;
     }
@@ -75,7 +96,7 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
   return (
     <section aria-labelledby="loot-items" class="mt-6">
       <h3 id="loot-items" class="section-title">
-        What you took
+        {props.others ? "What others took" : "What you took"}
       </h3>
       <Show when={props.records.length < props.total}>
         <p class="mt-1 text-xs text-mist">
@@ -87,7 +108,7 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
         <input
           type="search"
           aria-label="Search the loot"
-          placeholder="Item, source or map"
+          placeholder={props.others ? "Player, item, source or map" : "Item, source or map"}
           class="w-64 rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
           onInput={(e) => setSearch(e.currentTarget.value)}
         />
@@ -110,14 +131,21 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
         <table class="data-table">
           <thead>
             <tr>
+              <Show when={props.others}>
+                <th scope="col">Looted by</th>
+              </Show>
               <th scope="col">Item</th>
-              <th scope="col">Quality</th>
+              <Show when={!props.others}>
+                <th scope="col">Quality</th>
+              </Show>
               <th scope="col" class="num">
                 Amount
               </th>
-              <th scope="col" class="num">
-                Est. value
-              </th>
+              <Show when={!props.others}>
+                <th scope="col" class="num">
+                  Est. value
+                </th>
+              </Show>
               <th scope="col">From</th>
               <th scope="col">Map</th>
               <th scope="col">When</th>
@@ -127,16 +155,25 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
             <For each={shown()} keyed={recordKey}>
               {(r) => (
                 <tr>
+                  <Show when={props.others}>
+                    <td>{r().by}</td>
+                  </Show>
                   <td>
                     <span class="flex items-center gap-2">
                       <ItemIcon name={r().item.startsWith("#") ? "" : r().item} />
                       {r().item_name}
                     </span>
                   </td>
-                  <td>{qualityOf(r())}</td>
+                  <Show when={!props.others}>
+                    <td>{qualityOf(r())}</td>
+                  </Show>
                   <td class="num">{formatInt(r().amount)}</td>
-                  <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
-                  <td>{sourceOf(r())}</td>
+                  <Show when={!props.others}>
+                    <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
+                  </Show>
+                  <td class={r().from === props.me ? "font-medium text-gold-bright" : ""}>
+                    {sourceOf(r(), props.me)}
+                  </td>
                   <td>{mapOf(r())}</td>
                   <td class="whitespace-nowrap">{formatDateTime(r().last)}</td>
                 </tr>
@@ -149,10 +186,136 @@ function LootTable(props: { records: LootRecordDTO[]; total: number }) {
   );
 }
 
+function TakerTable(props: { takers: LootTakerDTO[] }) {
+  return (
+    <section aria-labelledby="loot-takers" class="mt-4">
+      <h3 id="loot-takers" class="section-title">
+        By player
+      </h3>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
+      <section tabindex="0" aria-labelledby="loot-takers" class="scroll-list max-h-[30vh]">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Player</th>
+              <th scope="col" class="num">
+                Items
+              </th>
+              <th scope="col">Last</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={props.takers} keyed={(t) => t.name}>
+              {(t) => (
+                <tr>
+                  <td>{t().name}</td>
+                  <td class="num">{formatInt(t().amount)}</td>
+                  <td class="whitespace-nowrap">{formatDateTime(t().last)}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </section>
+    </section>
+  );
+}
+
+function OwnCards(props: { totals: LootTotalsDTO }) {
+  return (
+    <div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <SummaryCard
+        label="Estimated value"
+        value={noValue(props.totals) ? "–" : formatInt(props.totals.value)}
+        note={
+          props.totals.unvalued
+            ? `Without ${formatInt(props.totals.unvalued)} of unknown value`
+            : "Silver"
+        }
+      />
+      <SummaryCard
+        label="Value per hour"
+        value={valuePerHour(props.totals)}
+        note={`Silver, in ${formatElapsedMs(props.totals.active_ms)} without long pauses`}
+      />
+      <SummaryCard
+        label="Most valuable item"
+        value={props.totals.best?.name ?? "–"}
+        note={
+          props.totals.best ? `${formatInt(props.totals.best.value)} silver each` : "No known value"
+        }
+      />
+      <SummaryCard
+        label="Items"
+        value={formatInt(props.totals.amount)}
+        note="From mobs, chests and players"
+      />
+    </div>
+  );
+}
+
+type Whose = "mine" | "others";
+
+const TABS: { id: Whose; label: string }[] = [
+  { id: "mine", label: "My loot" },
+  { id: "others", label: "Others' loot" },
+];
+
+/** One tab: the chosen period of the character's loot, or of what others took. */
+function LootPanel(props: {
+  list: LootListDTO;
+  name: string;
+  period: keyof LootPeriods;
+  others?: boolean;
+}) {
+  const now = () => props.list.periods[props.period];
+  const empty = () =>
+    props.others
+      ? {
+          title: "No loot of others yet.",
+          hint: "What people near you take shows up here, with who took it.",
+        }
+      : {
+          title: "No loot yet.",
+          hint: "Take something from a mob or a chest with Albion Lens open. If it does not show up, change maps once.",
+        };
+  return (
+    <Show
+      when={now().records > 0}
+      fallback={
+        <Show
+          when={props.list.periods.all.records > 0}
+          fallback={<EmptyState title={empty().title} hint={empty().hint} />}
+        >
+          <EmptyState
+            title="No loot in this period."
+            hint={`${props.others ? `The loot of others seen by ${props.name} is kept` : `${props.name} has a history`} since ${formatDateTime(props.list.since)}.`}
+          />
+        </Show>
+      }
+    >
+      <Show when={props.others} fallback={<OwnCards totals={now()} />}>
+        <p class="mt-4 text-xs text-mist">
+          The game tells only what people near you take, and not who took what from a chest shared
+          by a group, so this may not be all of it.
+        </p>
+        <TakerTable takers={now().takers} />
+      </Show>
+      <LootTable
+        records={props.list.records.slice(0, now().records)}
+        total={now().records}
+        me={props.name}
+        others={props.others}
+      />
+    </Show>
+  );
+}
+
 export default function Loot() {
   const { data, error } = createHistory(getLoot);
   const [picked, setPicked] = createSignal("");
   const [period, setPeriod] = createSignal<keyof LootPeriods>("today");
+  const [whose, setWhose] = createSignal<Whose>("mine");
 
   const characters = () => data()?.characters ?? [];
   // Without a pick, the first one: who is playing, or who took something last.
@@ -164,7 +327,7 @@ export default function Loot() {
     <div class="mx-auto w-full max-w-6xl p-6">
       <PageHeader
         title="Loot"
-        description="What you took from bags and chests with Albion Lens open. The value is the game's estimate at the time, not what a sale gives."
+        description="What you and the people near you took from bags and chests with Albion Lens open. The value is the game's estimate at the time, not what a sale gives."
       >
         <CharacterSelect characters={characters()} selected={character()} onPick={setPicked} />
       </PageHeader>
@@ -187,10 +350,10 @@ export default function Loot() {
           </Show>
         }
       >
-        {(c) => {
-          const now = () => c().periods[period()];
-          return (
-            <>
+        {(c) => (
+          <>
+            <Tabs id="loot" label="Whose loot" tabs={TABS} selected={whose()} onPick={setWhose} />
+            <div role="tabpanel" id="loot-panel" aria-labelledby={`loot-${whose()}`}>
               <fieldset class="flex flex-wrap gap-2">
                 <legend class="sr-only">Period</legend>
                 <For each={PERIODS}>
@@ -204,49 +367,14 @@ export default function Loot() {
                 </For>
               </fieldset>
               <Show
-                when={now().records > 0}
-                fallback={
-                  <EmptyState
-                    title="No loot in this period."
-                    hint={`${c().name} has a history since ${formatDateTime(c().since)}.`}
-                  />
-                }
+                when={whose() === "others"}
+                fallback={<LootPanel list={c()} name={c().name} period={period()} />}
               >
-                <div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
-                  <SummaryCard
-                    label="Estimated value"
-                    value={noValue(now()) ? "–" : formatInt(now().value)}
-                    note={
-                      now().unvalued
-                        ? `Without ${formatInt(now().unvalued)} of unknown value`
-                        : "Silver"
-                    }
-                  />
-                  <SummaryCard
-                    label="Value per hour"
-                    value={valuePerHour(now())}
-                    note={`Silver, in ${formatElapsedMs(now().active_ms)} without long pauses`}
-                  />
-                  <SummaryCard
-                    label="Most valuable item"
-                    value={now().best?.name ?? "–"}
-                    note={
-                      now().best
-                        ? `${formatInt(now().best?.value ?? 0)} silver each`
-                        : "No known value"
-                    }
-                  />
-                  <SummaryCard
-                    label="Items"
-                    value={formatInt(now().amount)}
-                    note="From mobs, chests and players"
-                  />
-                </div>
-                <LootTable records={c().records.slice(0, now().records)} total={now().records} />
+                <LootPanel list={c().others} name={c().name} period={period()} others />
               </Show>
-            </>
-          );
-        }}
+            </div>
+          </>
+        )}
       </Show>
     </div>
   );
