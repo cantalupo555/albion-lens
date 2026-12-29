@@ -847,3 +847,43 @@ func TestLootOfOthersDuringMapChanges(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestLootOfOthersHasTheGuildOfTheBody(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	othersTake(h, int16(979), byte(1), "Victim", "Rival")
+	meet(h, "Victim", "Bears", "XYZ")
+	meet(h, "Rival", "Wolves", "ABC")
+	othersTake(h, int16(979), byte(1), "Victim", "Rival")
+	want := Loot{
+		By: "Rival", ByGuild: "Wolves", ByAlliance: "ABC", Item: "T5_ROCK",
+		From: "Victim", FromGuild: "Bears", FromAlliance: "XYZ", Map: "3205", First: now, Last: now, Amount: 2,
+	}
+	checkOthersLoot(t, h, want)
+	h.players = knownPlayers{}
+	othersTake(h, int16(979), byte(1), "Victim", "Rival")
+	want.Amount = 3
+	checkOthersLoot(t, h, want)
+
+	path := filepath.Join(t.TempDir(), "loot.json")
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	checkOthersLoot(t, h, want)
+}
+
+// The guild of the body fills an older record also without an alliance, and when that
+// of who took it is not known.
+func TestLootOfOthersGetsOnlyTheGuildOfTheBody(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	othersTake(h, int16(979), byte(1), "Victim", "Rival")
+	meet(h, "Victim", "Bears", "")
+	othersTake(h, int16(979), byte(1), "Victim", "Rival")
+	checkOthersLoot(t, h, Loot{
+		By: "Rival", Item: "T5_ROCK", From: "Victim", FromGuild: "Bears", Map: "3205", First: now, Last: now, Amount: 2,
+	})
+}

@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import {
+  exportOthersLoot,
   getLoot,
   type LootListDTO,
   type LootPeriods,
@@ -230,6 +231,70 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
   );
 }
 
+// The dialog stays open while the user looks at other views, so its state and result
+// outlive this one.
+let exporting = false;
+const [exportingShown, setExportingShown] = createSignal(false);
+const [exported, setExported] = createSignal<{ of: string; path?: string; error?: string }>();
+
+/** Saves what others took in the period to a file. */
+function ExportButton(props: { name: string; server: string; period: keyof LootPeriods }) {
+  // The result belongs to what was exported, not to what is chosen now.
+  const chosen = () => JSON.stringify([props.server, props.name, props.period]);
+  const result = () => (exported()?.of === chosen() ? exported() : undefined);
+  const onClick = async () => {
+    if (exporting) {
+      return;
+    }
+    exporting = true;
+    setExportingShown(true);
+    setExported(undefined);
+    const of = chosen();
+    try {
+      const path = await exportOthersLoot(props.name, props.server, props.period);
+      setExported({ of, path });
+    } catch (err: unknown) {
+      setExported({ of, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      exporting = false;
+      setExportingShown(false);
+    }
+  };
+  return (
+    <div class="mt-4 flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-disabled={exportingShown() ? "true" : undefined}
+        aria-busy={exportingShown() ? "true" : undefined}
+        aria-describedby="loot-export-help"
+        class="rounded-full border border-gold px-3 py-1 text-xs text-gold-bright focus-visible:outline-2 focus-visible:outline-gold-bright"
+      >
+        Export to file…
+      </button>
+      <p id="loot-export-help" class="text-xs text-mist">
+        All of this period, in the format of AO Loot Logger. The search does not change it.
+      </p>
+      <p
+        id="loot-export-result"
+        role="status"
+        class="w-full break-all text-xs text-fg empty:hidden"
+      >
+        {result()?.path && `Saved to ${result()?.path}`}
+      </p>
+      <Show when={result()?.error}>
+        <p
+          id="loot-export-error"
+          role="alert"
+          class="w-full rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
+        >
+          {result()?.error}
+        </p>
+      </Show>
+    </div>
+  );
+}
+
 function OwnCards(props: { totals: LootTotalsDTO }) {
   return (
     <div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -274,6 +339,7 @@ const TABS: { id: Whose; label: string }[] = [
 function LootPanel(props: {
   list: LootListDTO;
   name: string;
+  server: string;
   period: keyof LootPeriods;
   others?: boolean;
 }) {
@@ -308,6 +374,7 @@ function LootPanel(props: {
           The game tells only what people near you take, and not who took what from a chest shared
           by a group, so this may not be all of it.
         </p>
+        <ExportButton name={props.name} server={props.server} period={props.period} />
         <TakerTable takers={now().takers} />
       </Show>
       <LootTable
@@ -377,9 +444,17 @@ export default function Loot() {
               </fieldset>
               <Show
                 when={whose() === "others"}
-                fallback={<LootPanel list={c()} name={c().name} period={period()} />}
+                fallback={
+                  <LootPanel list={c()} name={c().name} server={c().server} period={period()} />
+                }
               >
-                <LootPanel list={c().others} name={c().name} period={period()} others />
+                <LootPanel
+                  list={c().others}
+                  name={c().name}
+                  server={c().server}
+                  period={period()}
+                  others
+                />
               </Show>
             </div>
           </>

@@ -28,6 +28,7 @@ vi.mock("@wailsio/runtime", () => ({
 import {
   checkUpdate,
   chooseGameFolder,
+  exportOthersLoot,
   getGathering,
   getLoot,
   getProgress,
@@ -113,6 +114,21 @@ describe("api runtime wrappers", () => {
   it("setDebugHidden propagates ByName rejection", async () => {
     h.nextError = new Error("boom");
     await expect(setDebugHidden(3, true)).rejects.toThrow("boom");
+  });
+
+  it("exportOthersLoot passes on what to export, and the path of the file", async () => {
+    h.nextValue = "/home/hero/loot.txt";
+    await expect(exportOthersLoot("Hero", "Europe", "week")).resolves.toBe("/home/hero/loot.txt");
+    expect(h.byNameCalls).toEqual([
+      [
+        "github.com/cantalupo555/albion-lens/internal/gui.Service.ExportOthersLoot",
+        "Hero",
+        "Europe",
+        "week",
+      ],
+    ]);
+    h.nextError = new Error("disk full");
+    await expect(exportOthersLoot("Hero", "Europe", "week")).rejects.toThrow("disk full");
   });
 
   it("startPlaySession calls ByName with the full FQN", async () => {

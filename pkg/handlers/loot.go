@@ -30,12 +30,16 @@ type Loot struct {
 
 	Item string `json:"item"` // unique name, or "#979" when it is not known
 	// Quality goes from 1, normal, to 5, masterpiece. It is 0 for items without one.
-	Quality int64     `json:"quality,omitempty"`
-	From    string    `json:"from,omitempty"` // as the game sends it: a mob, a chest or a player
-	Map     string    `json:"map"`            // cluster index, empty when it is not known
-	First   time.Time `json:"first"`
-	Last    time.Time `json:"last"`
-	Amount  int64     `json:"amount"`
+	Quality int64  `json:"quality,omitempty"`
+	From    string `json:"from,omitempty"` // as the game sends it: a mob, a chest or a player
+	// FromGuild and FromAlliance are of a player, and only known in the loot of others.
+	FromGuild    string `json:"from_guild,omitempty"`
+	FromAlliance string `json:"from_alliance,omitempty"`
+
+	Map    string    `json:"map"` // cluster index, empty when it is not known
+	First  time.Time `json:"first"`
+	Last   time.Time `json:"last"`
+	Amount int64     `json:"amount"`
 	// Value is the game's estimate for Amount at the time, in ten-thousandths of
 	// silver, 0 when it is not known.
 	Value int64 `json:"value,omitempty"`
@@ -78,6 +82,9 @@ func (f *lootHistory) add(name string, l Loot) {
 		r.Value += l.Value
 		if l.ByGuild != "" { // it may not have been known before
 			r.ByGuild, r.ByAlliance = l.ByGuild, l.ByAlliance
+		}
+		if l.FromGuild != "" {
+			r.FromGuild, r.FromAlliance = l.FromGuild, l.FromAlliance
 		}
 		return
 	}
@@ -302,9 +309,10 @@ func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
 	if name == "" || by == "" || by == name || by == from || amount <= 0 {
 		return
 	}
-	of := h.players.get(by)
+	taker, owner := h.players.get(by), h.players.get(from)
 	h.othersLoot.add(name, Loot{
-		By: by, ByGuild: of.guild, ByAlliance: of.alliance, Item: h.uniqueName(item), From: from,
+		By: by, ByGuild: taker.guild, ByAlliance: taker.alliance, Item: h.uniqueName(item),
+		From: from, FromGuild: owner.guild, FromAlliance: owner.alliance,
 		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(), Amount: amount,
 	})
 }

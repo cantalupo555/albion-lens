@@ -468,6 +468,21 @@ export function getLoot(): Promise<LootDTO> {
   return Call.ByName(METHOD_GET_LOOT) as Promise<LootDTO>;
 }
 
+export const METHOD_EXPORT_OTHERS_LOOT =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.ExportOthersLoot";
+
+/**
+ * Asks the user for a file and writes there what others took in a period. Resolves to
+ * the path, or to nothing when the user gives up.
+ */
+export function exportOthersLoot(
+  name: string,
+  server: string,
+  period: keyof LootPeriods,
+): Promise<string> {
+  return Call.ByName(METHOD_EXPORT_OTHERS_LOOT, name, server, period) as Promise<string>;
+}
+
 export const METHOD_GET_GATHERING =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.GetGathering";
 

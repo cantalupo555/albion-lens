@@ -59,6 +59,9 @@ type ServiceOptions struct {
 	// PickFolder asks the user for the game's folder, and returns nothing when
 	// they give up.
 	PickFolder func() (string, error)
+	// PickNewFile asks the user where to save a file, with name as a suggestion. It
+	// returns nothing when they give up.
+	PickNewFile func(name string) (string, error)
 	// Updates tells about new releases. Without it none is announced.
 	Updates UpdateChecker
 	// OpenURL shows an address in the user's browser.
@@ -77,6 +80,7 @@ type ServiceOptions struct {
 type Service struct {
 	newSession  func(notify func(level, message string)) SessionHandle
 	pickFolder  func() (string, error)
+	pickNewFile func(name string) (string, error)
 	updates     UpdateChecker
 	openURL     func(url string) error
 	emitter     Emitter
@@ -128,6 +132,7 @@ func NewService(opts ServiceOptions) *Service {
 	return &Service{
 		newSession:  opts.NewSession,
 		pickFolder:  opts.PickFolder,
+		pickNewFile: opts.PickNewFile,
 		updates:     opts.Updates,
 		openURL:     opts.OpenURL,
 		emitter:     opts.Emitter,

@@ -211,13 +211,23 @@ func pickGameFolder(app *application.App, window application.Window) (string, er
 		PromptForSingleSelection())
 }
 
+// pickNewFile asks where to save a file. It returns nothing when the user gives up.
+// The dialog stays in front of window.
+func pickNewFile(app *application.App, window application.Window, name string) (string, error) {
+	return withoutCancelError(app.Dialog.SaveFile().
+		AttachToWindow(window).
+		SetFilename(name).
+		CanCreateDirectories(true).
+		PromptForSingleSelection())
+}
+
 // withoutCancelError hides that Wails reports a closed dialog as an error on
 // Windows.
-func withoutCancelError(folder string, err error) (string, error) {
+func withoutCancelError(path string, err error) (string, error) {
 	if err != nil && strings.Contains(err.Error(), "cancelled by user") {
 		return "", nil
 	}
-	return folder, err
+	return path, err
 }
 
 // appSteps are the parts of a run, in the order they happen.
@@ -282,6 +292,7 @@ func main() {
 	var window application.Window
 	options := serviceOptions(backendOpts, *discoverFlag, emitter)
 	options.PickFolder = func() (string, error) { return pickGameFolder(app, window) }
+	options.PickNewFile = func(name string) (string, error) { return pickNewFile(app, window, name) }
 	options.OpenURL = func(url string) error { return app.Browser.OpenURL(url) }
 	svc := gui.NewService(options)
 
