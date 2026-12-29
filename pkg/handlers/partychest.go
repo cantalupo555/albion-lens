@@ -131,7 +131,6 @@ func (h *AlbionHandler) handlePartyLootItemTypesRemoved(params photon.Params) {
 	if c == nil {
 		return
 	}
-	h.decideLocked(c, nil)
 	qualities, amounts := numbers(params, 2), numbers(params, 4)
 	var gone []Loot
 	for i, item := range numbers(params, 1) {
@@ -149,6 +148,10 @@ func (h *AlbionHandler) handlePartyLootItemTypesRemoved(params photon.Params) {
 		c.shares[j].amount -= amount
 		gone = append(gone, h.shareLootLocked(number(params, 0), c.shares[j], amount))
 	}
+	if len(gone) == 0 {
+		return // the last ones may still be decided
+	}
+	h.decideLocked(c, nil)
 	h.leaveLocked(c, gone)
 	c.missed = c.waiting
 	if len(c.waiting) == 1 {

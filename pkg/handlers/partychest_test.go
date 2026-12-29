@@ -140,7 +140,6 @@ func TestPartyChestOfUnknownTaker(t *testing.T) {
 		},
 		"nothing more":            func(h *AlbionHandler, now *time.Time) { *now = now.Add(togetherWindow + 1) },
 		"the player left the map": func(h *AlbionHandler, _ *time.Time) { h.forgetLocalObject() },
-		"another item":            func(h *AlbionHandler, _ *time.Time) { leaveChest(h) },
 		"the chest opened again": func(h *AlbionHandler, _ *time.Time) {
 			chestShares(h, rune5)
 		},
@@ -168,6 +167,29 @@ func TestPartyChestWaitsForWhoFinished(t *testing.T) {
 	checkOthersLoot(t, h)
 	chestWaits(h, bob, hero)
 	checkOthersLoot(t, h, sword.from("Ann", 1, at))
+}
+
+// The one who finished took only what left last.
+func TestPartyChestOfTwoTakers(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, rune5, sword)
+	leaveChest(h, sword)
+	leaveChest(h, rune5)
+	chestWaits(h, bob, hero)
+	checkOthersLoot(t, h, sword.from("", 1, *now), rune5.from("Ann", 309, *now))
+}
+
+// A message with nothing to read does not come between an item and who finished.
+func TestPartyChestIgnoresAnEmptyMessage(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, sword)
+	leaveChest(h, sword)
+	leaveChest(h)
+	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: int16(partyChestObject), 1: []int16{5174}})
+	chestWaits(h, bob, hero)
+	checkOthersLoot(t, h, sword.from("Ann", 1, *now))
 }
 
 func TestPartyChestTakenWhileClosed(t *testing.T) {
@@ -307,7 +329,7 @@ func TestPartyChestOfPartlyReadableLists(t *testing.T) {
 // Without anyone who had a share, it is not a chest of the party.
 func TestPartyChestOfNobody(t *testing.T) {
 	h, now := chestParty(t)
-	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: []byte{}, 5: []byte{}})
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: []byte{}, 5: guidList(bob)})
 	chestShares(h, sword)
 	leaveChest(h, sword)
 	*now = now.Add(time.Second)
