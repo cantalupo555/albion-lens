@@ -32,6 +32,8 @@ type partyChest struct {
 	undecided   []Loot
 	undecidedAt time.Time
 	character   string // whose loot history has undecided
+	// left is what the chest had when the player closed it, if nothing was reserved.
+	left []itemStack
 }
 
 // handleUpdateLootChest keeps who has a share of the chest [0]: [3] has everyone who had
@@ -50,6 +52,11 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 		// The shares are over, and anyone may take what is left.
 		h.decideLocked(c, nil)
 		delete(h.looting.chests, object)
+		for _, bag := range h.looting.bags {
+			if bag.free == c {
+				bag.free = nil
+			}
+		}
 		return
 	}
 	if c == nil {

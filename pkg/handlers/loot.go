@@ -138,6 +138,8 @@ type openBag struct {
 	from   string
 	slots  []int64         // the stack in each slot, 0 when it is empty
 	wanted map[int64]int64 // how many of each stack the player asked for
+	// free is set for a chest of the party where nothing is reserved.
+	free *partyChest
 }
 
 // lootTracker follows how the player empties bags and chests. The numbers of
@@ -180,8 +182,8 @@ func (h *AlbionHandler) handleItemStack(params photon.Params, equipment bool) {
 }
 
 // handleOpenContainer starts to follow a bag or chest. [0] is its object, [1] its id
-// and [3] what is in each slot. The bank and the player's own bags come here too,
-// and have no source.
+// and [3] what is in each slot. [2] has the player when it is their share of a chest. The
+// bank and the player's own bags come here too, and have no source.
 func (h *AlbionHandler) handleOpenContainer(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
@@ -194,14 +196,23 @@ func (h *AlbionHandler) handleOpenContainer(params photon.Params) {
 	if h.looting.bags == nil {
 		h.looting.bags = make(map[string]*openBag)
 	}
-	h.looting.bags[id] = &openBag{from: from, slots: numbers(params, 3), wanted: make(map[int64]int64)}
+	bag := &openBag{from: from, slots: numbers(params, 3), wanted: make(map[int64]int64)}
+	h.looting.bags[id] = bag
+	if c := h.looting.chests[number(params, 0)]; c != nil && getID(params, 2) == "" {
+		bag.free = c
+		h.openFreeLocked(bag)
+	}
 }
 
 // handleCloseContainer has the id of the container in [0].
 func (h *AlbionHandler) handleCloseContainer(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	delete(h.looting.bags, getID(params, 0))
+	id := getID(params, 0)
+	if bag := h.looting.bags[id]; bag != nil && bag.free != nil {
+		bag.free.left = h.stacksLocked(bag)
+	}
+	delete(h.looting.bags, id)
 }
 
 // handleMoveItem is the player's request to move the stack in slot [0] of the
@@ -246,6 +257,7 @@ func (h *AlbionHandler) handleContainerState(params photon.Params) {
 	for _, object := range slices.Clone(bag.slots) {
 		if !slices.Contains(left, object) {
 			h.takeLocked(bag, object)
+			h.takeFreeLocked(bag, object)
 		}
 	}
 	bag.slots = left
@@ -266,12 +278,18 @@ func (h *AlbionHandler) handlePutItem(params photon.Params) {
 }
 
 // handleDeleteItem tells that the stack [0] is gone. This also answers a request for
-// one stack, when it joins another in the player's bag.
+// one stack, when it joins another in the player's bag, and then it has a number in [1].
+// Without it, someone else took the stack, even if the player asked for it too.
 func (h *AlbionHandler) handleDeleteItem(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
+	object, own := number(params, 0), number(params, 1) != 0
 	for _, bag := range h.looting.bags {
-		h.takeLocked(bag, number(params, 0))
+		if bag.free != nil && !own {
+			h.takeFreeLocked(bag, object)
+			continue
+		}
+		h.takeLocked(bag, object)
 	}
 }
 
