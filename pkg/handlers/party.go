@@ -157,12 +157,9 @@ func (p *partyRoster) isMember(guid string) bool {
 }
 
 // handlePartyJoined handles EventPartyJoined (230). The game lists the party
-// members as user ids in [8] and names in [9]; older clients use [5] and [6].
+// members as user ids in [8] and names in [9].
 func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
 	guids, names := getGUIDs(params, 8), getStrings(params, 9)
-	if len(guids) == 0 {
-		guids, names = getGUIDs(params, 5), getStrings(params, 6)
-	}
 	if len(guids) == 0 {
 		return
 	}

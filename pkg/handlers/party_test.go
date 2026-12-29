@@ -131,17 +131,17 @@ func TestPartyJoinedBuildsRoster(t *testing.T) {
 		t.Error("local player counted as another party member")
 	}
 
-	// Older clients use params 5/6, and a missing name stays empty until known.
+	// A new list replaces the party, and a missing name stays empty until known.
 	other, missing := testGUID(4), testGUID(5)
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{
-		5: guidList(other, missing),
-		6: []string{"Other"},
+		8: guidList(other, missing),
+		9: []string{"Other"},
 	})
 	if h.party.isMember(string(partner)) {
 		t.Error("a new party list kept the previous member")
 	}
 	if got := h.party.name(string(other)); got != "Other" {
-		t.Errorf("older layout name = %q, want %q", got, "Other")
+		t.Errorf("name in the new list = %q, want %q", got, "Other")
 	}
 	if !h.party.isMember(string(missing)) || h.party.name(string(missing)) != "" {
 		t.Errorf("missing member isMember=%v name=%q, want member without name", h.party.isMember(string(missing)), h.party.name(string(missing)))
@@ -394,6 +394,42 @@ func TestPartyListBeforeJoin(t *testing.T) {
 	}
 	if got := h.party.name(string(partner)); got != "Partner" {
 		t.Errorf("party list before Join was dropped: partner name = %q, want %q", got, "Partner")
+	}
+}
+
+// A full list keeps the party only for the Join that follows it. Later, a character
+// that was in that list must not inherit the party of the one before.
+func TestPartyListIsForgotten(t *testing.T) {
+	local, other, partner := testGUID(1), testGUID(2), testGUID(3)
+	tests := map[string]func(h *AlbionHandler){
+		"after Join":            func(h *AlbionHandler) { joinLocal(h, "Hero", local) },
+		"after Join without id": func(h *AlbionHandler) { joinLocal(h, "Hero", nil) },
+		"member left": func(h *AlbionHandler) {
+			sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: other})
+		},
+		"local player left": func(h *AlbionHandler) {
+			sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: local})
+		},
+		"disbanded": func(h *AlbionHandler) {
+			sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
+		},
+	}
+	for name, forget := range tests {
+		t.Run(name, func(t *testing.T) {
+			h := NewAlbionHandler()
+			joinLocal(h, "Hero", local)
+			sendEvent(h, events.EventPartyJoined, photon.MapParams{
+				8: guidList(local, other),
+				9: []string{"Hero", "Other"},
+			})
+			forget(h)
+			sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+
+			joinLocal(h, "Other", other)
+			if h.party.isMember(string(partner)) {
+				t.Error("the previous character's party stayed after the switch")
+			}
+		})
 	}
 }
 
