@@ -733,3 +733,93 @@ func TestLootOfOthersHasALimit(t *testing.T) {
 		t.Errorf("kept %q, want %q", got, want)
 	}
 }
+
+// meet sends the message in the form of the recording, which leaves out the guild of
+// a player without one, but not the alliance.
+func meet(h *AlbionHandler, name, guild, alliance string) {
+	params := photon.MapParams{0: int32(21486), 1: name, 51: alliance}
+	if guild != "" {
+		params[8] = guild
+	}
+	sendEvent(h, events.EventNewCharacter, params)
+}
+
+func TestLootOfOthersHasTheirGuild(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	take := func(by string) { othersTake(h, int16(979), byte(1), mobName, by) }
+	take("Late")
+	meet(h, "Late", "Wolves", "ABC")
+	take("Late")
+	meet(h, "Loner", "", "")
+	take("Loner")
+	meet(h, "Mover", "Wolves", "ABC")
+	take("Mover")
+	meet(h, "Mover", "Bears", "") // to a guild without an alliance
+	take("Mover")
+	meet(h, "Quitter", "Wolves", "ABC")
+	meet(h, "Quitter", "", "")
+	take("Quitter")
+	meet(h, "", "Nobody", "")
+	take("Stranger")
+
+	loot := func(by, guild, alliance, cluster string, amount int64) Loot {
+		return Loot{By: by, ByGuild: guild, ByAlliance: alliance, Item: "T5_ROCK", From: mobName, Map: cluster, First: now, Last: now, Amount: amount}
+	}
+	want := []Loot{
+		loot("Late", "Wolves", "ABC", "3205", 2),
+		loot("Loner", "", "", "3205", 1),
+		loot("Mover", "Bears", "", "3205", 2),
+		loot("Quitter", "", "", "3205", 1),
+		loot("Stranger", "", "", "3205", 1),
+	}
+	checkOthersLoot(t, h, want...)
+
+	// Those already on the new map come before the response that tells of it.
+	meet(h, "Early", "Bears", "XYZ")
+	enterMap(h, gatherer, "3206")
+	take("Early")
+	want = append(want, loot("Early", "Bears", "XYZ", "3206", 1))
+	checkOthersLoot(t, h, want...)
+
+	path := filepath.Join(t.TempDir(), "loot.json")
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	checkOthersLoot(t, h, want...)
+
+	enterMap(h, gatherer, "3207")
+	take("Early") // two maps ago
+	want = append(want, loot("Early", "", "", "3207", 1))
+	checkOthersLoot(t, h, want...)
+
+	// Someone who is not known any more keeps the guild of the record.
+	meet(h, "Early", "Bears", "XYZ")
+	take("Early")
+	enterMap(h, gatherer, "3207")
+	enterMap(h, gatherer, "3207")
+	take("Early")
+	want[len(want)-1] = loot("Early", "Bears", "XYZ", "3207", 3)
+	checkOthersLoot(t, h, want...)
+
+	// Someone who left the guild since the last map has none.
+	meet(h, "Leaver", "Bears", "XYZ")
+	enterMap(h, gatherer, "3208")
+	meet(h, "Leaver", "", "")
+	take("Leaver")
+	checkOthersLoot(t, h, append(want, loot("Leaver", "", "", "3208", 1))...)
+}
+
+func TestGuildsAreOfOneServer(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	meet(h, "Rival", "Wolves", "ABC")
+	h.ResetPersistedState()
+	othersTake(h, int16(979), byte(1), mobName, "Rival")
+	if got := h.OthersLootHistory()["Hero"]; len(got) != 1 || got[0].ByGuild != "" {
+		t.Errorf("others took %+v, want one item without a guild", got)
+	}
+}

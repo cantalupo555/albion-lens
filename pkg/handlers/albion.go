@@ -434,6 +434,8 @@ type AlbionHandler struct {
 	othersLoot lootHistory
 	// looting follows the open bag, under fameMu.
 	looting lootTracker
+	// players tells the guild of who takes loot, under fameMu.
+	players knownPlayers
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
@@ -1341,6 +1343,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	clear(h.itemValues) // each server has its own market
 	h.localObject = 0
 	h.looting = lootTracker{}
+	h.players = knownPlayers{}
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},
@@ -1652,11 +1655,6 @@ func toInt64(val interface{}) int64 {
 // handleHealthUpdate handles health update events (debug only, no callback)
 func (h *AlbionHandler) handleHealthUpdate(params photon.Params) {
 	// Health updates are too frequent to notify, used only for debug
-}
-
-// handleNewCharacter handles new character events (debug only, no callback)
-func (h *AlbionHandler) handleNewCharacter(params photon.Params) {
-	// New character events are informational only
 }
 
 // handleOtherGrabbedLoot handles when another player loots something

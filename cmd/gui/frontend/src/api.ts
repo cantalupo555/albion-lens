@@ -414,6 +414,8 @@ export interface LootTotalsDTO {
 /** What one person took. */
 export interface LootTakerDTO {
   name: string;
+  guild: string; // the last known, empty without one
+  alliance: string;
   amount: number;
   last: string;
 }
@@ -423,6 +425,8 @@ export type LootPeriods = Record<"session" | "today" | "week" | "month" | "all",
 /** An item taken from one kind of source on one map, without a long pause. */
 export interface LootRecordDTO {
   by: string; // who took it, empty in the own loot
+  by_guild: string; // empty when there is none or it is not known
+  by_alliance: string;
   item: string; // unique name
   item_name: string;
   quality: number; // 1 to 5, or 0 for items without one

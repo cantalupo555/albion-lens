@@ -23,7 +23,11 @@ const maxOthersLoot = 5000
 // map, without a long pause.
 type Loot struct {
 	// By is who took it, and is empty in the character's own loot.
-	By   string `json:"by,omitempty"`
+	By string `json:"by,omitempty"`
+	// ByGuild and ByAlliance are empty too when they are not known.
+	ByGuild    string `json:"by_guild,omitempty"`
+	ByAlliance string `json:"by_alliance,omitempty"`
+
 	Item string `json:"item"` // unique name, or "#979" when it is not known
 	// Quality goes from 1, normal, to 5, masterpiece. It is 0 for items without one.
 	Quality int64     `json:"quality,omitempty"`
@@ -72,6 +76,9 @@ func (f *lootHistory) add(name string, l Loot) {
 		r.Last = now
 		r.Amount += l.Amount
 		r.Value += l.Value
+		if l.ByGuild != "" { // it may not have been known before
+			r.ByGuild, r.ByAlliance = l.ByGuild, l.ByAlliance
+		}
 		return
 	}
 	if f.characters == nil {
@@ -293,8 +300,11 @@ func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
 	if name == "" || by == "" || by == name || by == from || amount <= 0 {
 		return
 	}
+	h.fameMu.Lock()
+	of := h.players.get(by)
+	h.fameMu.Unlock()
 	h.othersLoot.add(name, Loot{
-		By: by, Item: h.uniqueName(item), From: from,
+		By: by, ByGuild: of.guild, ByAlliance: of.alliance, Item: h.uniqueName(item), From: from,
 		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(), Amount: amount,
 	})
 }

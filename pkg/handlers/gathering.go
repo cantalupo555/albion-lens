@@ -162,6 +162,7 @@ func (h *AlbionHandler) forgetLocalObject() {
 	defer h.fameMu.Unlock()
 	h.localObject = 0
 	h.looting = lootTracker{}
+	h.players.changeMap()
 }
 
 // handleHarvest keeps a harvest of the local player. Those of nearby players
