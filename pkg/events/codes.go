@@ -745,8 +745,9 @@ const (
 // the byte space but identify request/response types rather than events.
 const (
 	// OperationJoin is the server response sent when the local player joins a
-	// game server. Its parameters carry the local player's identity, notably
-	// parameters[2] (Username). Used to identify the local player.
+	// game server. Its parameters carry the local player's identity: parameters[2]
+	// (Username) and parameters[1] (16-byte user id). Used to identify the local
+	// player.
 	OperationJoin = 2
 
 	// OperationInventoryMoveItem is the client request to move one stack of items:

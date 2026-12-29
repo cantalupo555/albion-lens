@@ -155,14 +155,16 @@ func (h *AlbionHandler) setLocalObject(params photon.Params) {
 }
 
 // forgetLocalObject comes before a map change, since objects have other numbers on
-// the new map. It also forgets the bags and items of the old one. Without our
-// object, no harvest is kept until the player and the map have both changed.
+// the new map. It also forgets the bags and items of the old one, and rotates the
+// remembered character names into the previous-map cache. Without our object, no
+// harvest is kept until the player and the map have both changed.
 func (h *AlbionHandler) forgetLocalObject() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.localObject = 0
 	h.looting = lootTracker{}
 	h.players.changeMap()
+	h.party.changeMap()
 }
 
 // handleHarvest keeps a harvest of the local player. Those of nearby players

@@ -11,19 +11,43 @@ const guidWidth = 16
 type partyRoster struct {
 	localGUID string            // the local player's user id, empty until OpJoin has one
 	members   map[string]string // party members by user id; "" until their name is known
+	// names and before hold the names of the characters described on this map and
+	// the one before, by user id. The game describes players before the party list.
+	names, before map[string]string
 }
 
-// setLocalGUID records the local player's user id. Another character has
-// another party, so the members of the previous one are dropped. An empty id
-// keeps what is known.
-func (p *partyRoster) setLocalGUID(guid string) {
+// setLocal records the local player's user id. When the character changed, the
+// previous character's party is dropped unless the new party list arrived first
+// and already includes this user id. The name cache is kept across maps.
+func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	if guid == "" {
+		if characterChanged {
+			p.localGUID = ""
+			p.members = nil
+		}
 		return
 	}
-	if p.localGUID != "" && p.localGUID != guid {
-		p.members = nil
+	if characterChanged || (p.localGUID != "" && p.localGUID != guid) {
+		if _, ok := p.members[guid]; !ok {
+			p.members = nil
+		}
 	}
 	p.localGUID = guid
+}
+
+// changeMap keeps the names of this map as the previous map's names.
+func (p *partyRoster) changeMap() {
+	if p.names != nil {
+		p.names, p.before = nil, p.names
+	}
+}
+
+// knownName returns the name seen for a user id on this or the previous map.
+func (p *partyRoster) knownName(guid string) string {
+	if name := p.names[guid]; name != "" {
+		return name
+	}
+	return p.before[guid]
 }
 
 // setMembers replaces the roster with the list that the game sends when the
@@ -41,15 +65,25 @@ func (p *partyRoster) setMembers(guids, names []string) {
 		if i < len(names) {
 			name = names[i]
 		}
-		if name == "" {
-			name = p.members[guid]
-		}
-		members[guid] = name
+		members[guid] = p.resolveName(guid, name)
 	}
 	p.members = members
 }
 
-// addMember adds or updates one member. An empty name keeps the existing name.
+// resolveName keeps the name the game sent, falling back to the known member
+// name, then the name cached from this or the previous map.
+func (p *partyRoster) resolveName(guid, name string) string {
+	if name != "" {
+		return name
+	}
+	if name = p.members[guid]; name != "" {
+		return name
+	}
+	return p.knownName(guid)
+}
+
+// addMember adds or updates one member. An empty name keeps the existing name,
+// or fills it from the cached map names.
 func (p *partyRoster) addMember(guid, name string) {
 	if guid == "" {
 		return
@@ -57,18 +91,16 @@ func (p *partyRoster) addMember(guid, name string) {
 	if p.members == nil {
 		p.members = make(map[string]string)
 	}
-	if name == "" {
-		name = p.members[guid]
-	}
-	p.members[guid] = name
+	p.members[guid] = p.resolveName(guid, name)
 }
 
-// removeMember forgets one member. When the local player leaves, the party is over.
+// removeMember forgets one member. When the local player leaves, or the local
+// user id is unknown, the party ends.
 func (p *partyRoster) removeMember(guid string) {
 	if guid == "" {
 		return
 	}
-	if guid == p.localGUID {
+	if p.localGUID == "" || guid == p.localGUID {
 		p.members = nil
 		return
 	}
@@ -80,11 +112,16 @@ func (p *partyRoster) clearMembers() {
 	p.members = nil
 }
 
-// learnName sets a party member's name from a character description.
+// learnName caches a character's name by user id for later party lists and
+// updates the member's name if the party already includes that user id.
 func (p *partyRoster) learnName(guid, name string) {
 	if guid == "" || name == "" {
 		return
 	}
+	if p.names == nil {
+		p.names = make(map[string]string)
+	}
+	p.names[guid] = name
 	if _, ok := p.members[guid]; ok {
 		p.members[guid] = name
 	}
@@ -155,7 +192,9 @@ func (h *AlbionHandler) handlePartyDisbanded() {
 }
 
 // handlePartyOnClusterPartyJoined handles EventPartyOnClusterPartyJoined (242),
-// which lists the party members on the new cluster in [0]. Their names may come later.
+// which lists the party members on the new cluster in [0]. Members already known
+// stay, so a partial list does not drop them. Names for the members in [0] may
+// arrive later.
 func (h *AlbionHandler) handlePartyOnClusterPartyJoined(params photon.Params) {
 	guids := getGUIDs(params, 0)
 	if len(guids) == 0 {
@@ -179,7 +218,9 @@ func getGUID(params photon.Params, key byte) string {
 }
 
 // getGUIDs reads a list of user ids. The game packs them in one byte list, 16
-// bytes each; an object list of byte ids is accepted too.
+// bytes each; an object list of byte ids is accepted too. Invalid entries in an
+// object list keep their position as "", so names stay paired with their ids.
+// If no entry is a valid user id, it returns nil so the party list is ignored.
 func getGUIDs(params photon.Params, key byte) []string {
 	if params == nil {
 		return nil
@@ -196,12 +237,17 @@ func getGUIDs(params photon.Params, key byte) []string {
 		}
 		return guids
 	case []interface{}:
-		guids := make([]string, 0, len(v))
-		for _, item := range v {
+		guids := make([]string, len(v))
+		valid := false
+		for i, item := range v {
 			b, _ := item.([]byte)
 			if len(b) == guidWidth {
-				guids = append(guids, string(b))
+				guids[i] = string(b)
+				valid = true
 			}
+		}
+		if !valid {
+			return nil
 		}
 		return guids
 	}

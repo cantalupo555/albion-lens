@@ -157,9 +157,10 @@ func TestPartyDisbandedClearsRoster(t *testing.T) {
 
 func TestPartyOnClusterPartyJoined(t *testing.T) {
 	h := NewAlbionHandler()
-	local, known, unnamed := testGUID(1), testGUID(2), testGUID(3)
+	local, known, unnamed, elsewhere := testGUID(1), testGUID(2), testGUID(3), testGUID(4)
 	joinLocal(h, "Hero", local)
 	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: known, 2: "Known"})
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: elsewhere, 2: "Elsewhere"})
 
 	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(known, unnamed)})
 	if got := h.party.name(string(known)); got != "Known" {
@@ -167,6 +168,10 @@ func TestPartyOnClusterPartyJoined(t *testing.T) {
 	}
 	if !h.party.isMember(string(unnamed)) || h.party.name(string(unnamed)) != "" {
 		t.Errorf("cluster member isMember=%v name=%q, want member without name", h.party.isMember(string(unnamed)), h.party.name(string(unnamed)))
+	}
+	// The cluster list adds members; it does not drop someone already in the party.
+	if got := h.party.name(string(elsewhere)); got != "Elsewhere" {
+		t.Errorf("member outside the cluster list = %q, want %q", got, "Elsewhere")
 	}
 }
 
@@ -247,7 +252,19 @@ func TestPartyObjectGUIDList(t *testing.T) {
 		t.Errorf("object-list third name = %q, want %q", got, "Third")
 	}
 
-	// An entry that is not a full user id is ignored and leaves the roster.
+	// An invalid entry keeps its position, so the names stay paired.
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{
+		8: []interface{}{third, []byte("short"), partner},
+		9: []interface{}{"Third", "Bogus", "Partner"},
+	})
+	if got := h.party.name(string(third)); got != "Third" {
+		t.Errorf("positioned third name = %q, want %q", got, "Third")
+	}
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("positioned partner name = %q, want %q", got, "Partner")
+	}
+
+	// A list with no valid id leaves the roster unchanged.
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{
 		8: []interface{}{[]byte("short")},
 		9: []string{"Bogus"},
@@ -273,6 +290,146 @@ func TestPartyObjectNameList(t *testing.T) {
 	}
 	if got := h.party.name(string(third)); got != "Third" {
 		t.Errorf("third name = %q, want %q", got, "Third")
+	}
+}
+
+func TestPartyNamesFromEarlierCharacters(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(1), testGUID(2)
+	joinLocal(h, "Hero", local)
+
+	// On a new map the game describes the players before the party list and Join.
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3206"})
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "Partner", 7: partner})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, partner)})
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("name from character description before party list = %q, want %q", got, "Partner")
+	}
+
+	joinLocal(h, "Hero", local)
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("name after Join = %q, want %q", got, "Partner")
+	}
+	if len(h.party.names) != 0 || h.party.before[string(partner)] != "Partner" {
+		t.Errorf("after map change names=%v before=%v, want previous map's name only", h.party.names, h.party.before)
+	}
+
+	// The previous map's name still fills a member added without one.
+	sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: partner})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: partner})
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("name from previous map = %q, want %q", got, "Partner")
+	}
+}
+
+func TestPartyListBeforeJoin(t *testing.T) {
+	h := NewAlbionHandler()
+	oldLocal, newLocal, partner := testGUID(1), testGUID(2), testGUID(3)
+	joinLocal(h, "Old", oldLocal)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+
+	// The new character's party list arrives before their Join.
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{
+		8: guidList(newLocal, partner),
+		9: []string{"New", "Partner"},
+	})
+	joinLocal(h, "New", newLocal)
+
+	if got := h.party.localGUID; got != string(newLocal) {
+		t.Errorf("local GUID = %x, want %x", got, newLocal)
+	}
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("party list before Join was dropped: partner name = %q, want %q", got, "Partner")
+	}
+}
+
+func TestPartyNameChangeWithoutGUIDClearsParty(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(1), testGUID(2)
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+
+	joinLocal(h, "Alt", []byte("short"))
+	if h.party.localGUID != "" || h.party.isMember(string(partner)) || h.party.name(string(partner)) != "" {
+		t.Errorf("after name change without GUID local=%x member=%v name=%q, want empty", h.party.localGUID, h.party.isMember(string(partner)), h.party.name(string(partner)))
+	}
+}
+
+func TestPartyLeftWithoutLocalGUIDClearsParty(t *testing.T) {
+	h := NewAlbionHandler()
+	partner, third := testGUID(2), testGUID(3)
+	joinLocal(h, "Hero", nil)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: third, 2: "Third"})
+
+	sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: partner})
+	if h.party.isMember(string(third)) || h.party.name(string(third)) != "" {
+		t.Errorf("party stayed after leave with unknown local GUID: member=%v name=%q", h.party.isMember(string(third)), h.party.name(string(third)))
+	}
+}
+
+func TestPartyFirstJoinKeepsEarlierPartyList(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(1), testGUID(2)
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "Partner", 7: partner})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: partner})
+
+	joinLocal(h, "Hero", local)
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("party list before first Join was dropped: partner name = %q, want %q", got, "Partner")
+	}
+}
+
+func TestPartySwitchAfterUnknownLocalGUIDClears(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(2), testGUID(3)
+	joinLocal(h, "Hero", nil)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+
+	joinLocal(h, "Alt", local)
+	if h.party.isMember(string(partner)) {
+		t.Error("previous character's party stayed after switching from unknown local GUID")
+	}
+}
+
+func TestPartyCurrentMapNameWins(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(1), testGUID(2)
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "Old", 7: partner})
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3206"})
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "New", 7: partner})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: partner})
+
+	if got := h.party.name(string(partner)); got != "New" {
+		t.Errorf("current map name = %q, want %q", got, "New")
+	}
+}
+
+func TestPartyKnownMemberNameBeforeCache(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(1), testGUID(2)
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "Cached", 7: partner})
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: partner, 9: []string{"Partner"}})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: partner})
+
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("known member name lost to cache: got %q, want %q", got, "Partner")
+	}
+}
+
+func TestPartyOlderMapNameDropped(t *testing.T) {
+	h := NewAlbionHandler()
+	local, partner := testGUID(1), testGUID(2)
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "Old", 7: partner})
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3206"})
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{1: "New", 7: partner})
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3207"})
+
+	if got := h.party.knownName(string(partner)); got != "New" {
+		t.Errorf("name from two maps ago = %q, want %q", got, "New")
 	}
 }
 

@@ -587,28 +587,30 @@ func (h *AlbionHandler) SetLocalPlayer(name string) {
 }
 
 // setLocalIdentity records the local player's name and, when the game sends it,
-// their user id. An empty name keeps the current name, and an empty user id
-// keeps the current user id.
+// their user id. An empty name keeps the current name; an empty user id drops
+// the old party on a character change.
 func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 	if name == "" && guid == "" {
 		return
 	}
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if guid != "" {
-		h.party.setLocalGUID(guid)
+	characterChanged := false
+	if name != "" {
+		h.localPlayerMu.Lock()
+		old := h.localPlayer
+		changed := old != name
+		h.localPlayer = name
+		h.localPlayerMu.Unlock()
+		if changed {
+			if old != "" {
+				characterChanged = true
+			}
+			h.balance.Store(nil)
+			h.resetFameBaselineLocked()
+		}
 	}
-	if name == "" {
-		return
-	}
-	h.localPlayerMu.Lock()
-	changed := h.localPlayer != name
-	h.localPlayer = name
-	h.localPlayerMu.Unlock()
-	if changed {
-		h.balance.Store(nil)
-		h.resetFameBaselineLocked()
-	}
+	h.party.setLocal(guid, characterChanged)
 }
 
 // GetLocalPlayer returns the local player's name, or "" if the OpJoin response
