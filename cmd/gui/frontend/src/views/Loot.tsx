@@ -51,9 +51,14 @@ const sourceOf = (r: LootRecordDTO, me: string) =>
   r.from === me ? "You" : r.from_name || "Unknown";
 const mapOf = (r: LootRecordDTO) => r.map_name || "Unknown";
 
+/** The guild after the tag of its alliance, as the game shows them. */
+const guildText = (guild: string, alliance: string) =>
+  alliance ? `[${alliance}] ${guild}`.trim() : guild;
+
 /** Every word must be in one of the columns with text. */
 function matches(r: LootRecordDTO, me: string, words: string[], tier: string) {
-  const text = fold([r.by || qualityOf(r), r.item_name, sourceOf(r, me), mapOf(r)].join("\n"));
+  const who = r.by ? [r.by, guildText(r.by_guild, r.by_alliance)] : [qualityOf(r)];
+  const text = fold([...who, r.item_name, sourceOf(r, me), mapOf(r)].join("\n"));
   return (!tier || r.item.startsWith(`T${tier}_`)) && words.every((word) => text.includes(word));
 }
 
@@ -108,7 +113,7 @@ function LootTable(props: {
         <input
           type="search"
           aria-label="Search the loot"
-          placeholder={props.others ? "Player, item, source or map" : "Item, source or map"}
+          placeholder={props.others ? "Player, guild, item, source or map" : "Item, source or map"}
           class="w-64 rounded-lg border border-white/15 bg-panel-2 px-2 py-1 text-sm text-fg focus-visible:outline-2 focus-visible:outline-gold-bright"
           onInput={(e) => setSearch(e.currentTarget.value)}
         />
@@ -133,6 +138,7 @@ function LootTable(props: {
             <tr>
               <Show when={props.others}>
                 <th scope="col">Looted by</th>
+                <th scope="col">Guild</th>
               </Show>
               <th scope="col">Item</th>
               <Show when={!props.others}>
@@ -157,6 +163,7 @@ function LootTable(props: {
                 <tr>
                   <Show when={props.others}>
                     <td>{r().by}</td>
+                    <td>{guildText(r().by_guild, r().by_alliance) || "–"}</td>
                   </Show>
                   <td>
                     <span class="flex items-center gap-2">
@@ -198,6 +205,7 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
           <thead>
             <tr>
               <th scope="col">Player</th>
+              <th scope="col">Guild</th>
               <th scope="col" class="num">
                 Items
               </th>
@@ -209,6 +217,7 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
               {(t) => (
                 <tr>
                   <td>{t().name}</td>
+                  <td>{guildText(t().guild, t().alliance) || "–"}</td>
                   <td class="num">{formatInt(t().amount)}</td>
                   <td class="whitespace-nowrap">{formatDateTime(t().last)}</td>
                 </tr>

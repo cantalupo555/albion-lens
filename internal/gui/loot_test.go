@@ -39,8 +39,8 @@ func TestLootMatchesFixture(t *testing.T) {
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(11, 29, 0, 0), Last: at(11, 29, 0, 0), Amount: 1, Value: 105813},
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(11, 28, 23, 0), Last: at(11, 28, 23, 0), Amount: 1, Value: 105813},
 		}, Others: []handlers.Loot{
-			{By: "Rival", Item: "T5_SPEAR", From: "Hero", Map: "9999-X", First: at(12, 27, 20, 0), Last: at(12, 27, 20, 0), Amount: 1},
-			{By: "Rival", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 1), Last: at(12, 28, 9, 1), Amount: 6},
+			{By: "Rival", ByGuild: "Wolves", ByAlliance: "ABC", Item: "T5_SPEAR", From: "Hero", Map: "9999-X", First: at(12, 27, 20, 0), Last: at(12, 27, 20, 0), Amount: 1},
+			{By: "Rival", ByGuild: "Wolves", ByAlliance: "ABC", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 1), Last: at(12, 28, 9, 1), Amount: 6},
 			{By: "Ally", Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 9, 0), Last: at(12, 28, 9, 4), Amount: 5},
 			{By: "Ally", Item: "T4_SOUL", From: "Rival", Map: "9999-X", First: at(12, 28, 9, 2), Last: at(12, 28, 9, 2), Amount: 1},
 		}},
@@ -147,14 +147,23 @@ func TestLootPeriodsAfterAnOldPlaySession(t *testing.T) {
 func TestLootTakers(t *testing.T) {
 	var records []handlers.Loot
 	at := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
-	for _, l := range []struct {
-		by     string
-		amount int64
-	}{{"Zoe", 2}, {"Ann", 1}, {"Bob", 5}, {"Ann", 1}, {"", 9}} {
-		records = append(records, handlers.Loot{By: l.by, Item: "T4_RUNE", First: at, Last: at, Amount: l.amount})
+	for _, l := range []handlers.Loot{
+		{By: "Zoe", ByGuild: "Wolves", ByAlliance: "ABC", Amount: 1},
+		{By: "Ann", ByGuild: "Wolves", ByAlliance: "ABC", Amount: 1},
+		{By: "Bob", Amount: 5},
+		{By: "Ann", ByGuild: "Bears", Amount: 1},
+		{By: "Zoe", Amount: 1}, // not known this time
+		{Amount: 9},
+	} {
+		l.Item, l.First, l.Last = "T4_RUNE", at, at
+		records = append(records, l)
 	}
 	got := toLootTotalsDTO(records, func(unique string) string { return unique }).Takers
-	want := []LootTakerDTO{{"Bob", 5, at}, {"Ann", 2, at}, {"Zoe", 2, at}}
+	want := []LootTakerDTO{
+		{Name: "Bob", Amount: 5, Last: at},
+		{Name: "Ann", Guild: "Bears", Amount: 2, Last: at}, // moved to a guild without an alliance
+		{Name: "Zoe", Guild: "Wolves", Alliance: "ABC", Amount: 2, Last: at},
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("takers = %+v, want %+v", got, want)
 	}

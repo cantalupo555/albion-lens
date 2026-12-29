@@ -68,9 +68,11 @@ type LootTotalsDTO struct {
 
 // LootTakerDTO is what one person took.
 type LootTakerDTO struct {
-	Name   string    `json:"name"`
-	Amount int64     `json:"amount"`
-	Last   time.Time `json:"last"`
+	Name     string    `json:"name"`
+	Guild    string    `json:"guild"`    // the last known, empty without one
+	Alliance string    `json:"alliance"` // like Guild
+	Amount   int64     `json:"amount"`
+	Last     time.Time `json:"last"`
 }
 
 // LootBestDTO is an item with the value of one.
@@ -81,19 +83,21 @@ type LootBestDTO struct {
 
 // LootRecordDTO is one item taken from one kind of source on one map.
 type LootRecordDTO struct {
-	By       string    `json:"by"`   // who took it, empty in the character's own loot
-	Item     string    `json:"item"` // unique name
-	ItemName string    `json:"item_name"`
-	Quality  int64     `json:"quality"` // 1 to 5, or 0 for items without one
-	From     string    `json:"from"`    // as the game sends it
-	FromName string    `json:"from_name"`
-	Map      string    `json:"map"` // cluster index, empty when unknown
-	MapName  string    `json:"map_name"`
-	First    time.Time `json:"first"`
-	Last     time.Time `json:"last"`
-	Amount   int64     `json:"amount"`
-	Value    int64     `json:"value"` // silver, for Amount
-	Valued   bool      `json:"valued"`
+	By         string    `json:"by"`          // who took it, empty in the character's own loot
+	ByGuild    string    `json:"by_guild"`    // empty when there is none or it is not known
+	ByAlliance string    `json:"by_alliance"` // like ByGuild
+	Item       string    `json:"item"`        // unique name
+	ItemName   string    `json:"item_name"`
+	Quality    int64     `json:"quality"` // 1 to 5, or 0 for items without one
+	From       string    `json:"from"`    // as the game sends it
+	FromName   string    `json:"from_name"`
+	Map        string    `json:"map"` // cluster index, empty when unknown
+	MapName    string    `json:"map_name"`
+	First      time.Time `json:"first"`
+	Last       time.Time `json:"last"`
+	Amount     int64     `json:"amount"`
+	Value      int64     `json:"value"` // silver, for Amount
+	Valued     bool      `json:"valued"`
 }
 
 // GetLoot returns what every character took. Like GetProgress, it reads files, so it
@@ -149,7 +153,8 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 		slices.SortStableFunc(records, func(a, b handlers.Loot) int { return b.Last.Compare(a.Last) })
 		for _, l := range records[:min(len(records), maxLootRecords)] {
 			dto.Records = append(dto.Records, LootRecordDTO{
-				By: l.By, Item: l.Item, ItemName: itemName(l.Item), Quality: l.Quality,
+				By: l.By, ByGuild: l.ByGuild, ByAlliance: l.ByAlliance,
+				Item: l.Item, ItemName: itemName(l.Item), Quality: l.Quality,
 				From: l.From, FromName: sourceName(l.From),
 				Map: l.Map, MapName: handlers.MapDisplay(l.Map),
 				First: l.First, Last: l.Last,
@@ -193,6 +198,9 @@ func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) Loot
 			t.Takers = append(t.Takers, LootTakerDTO{Name: l.By})
 		}
 		t.Takers[i].Amount += l.Amount
+		if l.ByGuild != "" {
+			t.Takers[i].Guild, t.Takers[i].Alliance = l.ByGuild, l.ByAlliance
+		}
 		if l.Last.After(t.Takers[i].Last) {
 			t.Takers[i].Last = l.Last
 		}
