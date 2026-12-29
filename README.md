@@ -34,7 +34,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 - History of past play sessions in the desktop app, with duration, server and fame per hour
 - Progress page in the desktop app: total fame, fame by type, ReSpec, Might, Favor, challenge and faction points, and standings of each character, day by day
 - Gathering page in the desktop app: resources, bonus yield and estimated value by session, day, resource and map
-- Loot page in the desktop app: what you took from mobs, chests and players, with estimated value, source and map, and in a separate tab what people near you took
+- Loot page in the desktop app: what you took from mobs, chests and players, with estimated value, source and map, and in a separate tab what people near you took, which you can export to a file
 - Item names in loot events
 - Notice of new versions in the desktop app, which can be turned off in Settings
 - Discovery mode, which finds event codes that are still unknown

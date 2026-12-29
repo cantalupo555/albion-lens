@@ -121,32 +121,23 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 	if err != nil {
 		out.Error = err.Error()
 	}
-	year, month, day := now.Local().Date()
-	midnight := func(daysAgo int) time.Time { return time.Date(year, month, day-daysAgo, 0, 0, 0, 0, time.Local) }
 	list := func(records []handlers.Loot) LootListDTO {
-		records = slices.Clone(records) // sorted, in case the clock was set back
-		slices.SortStableFunc(records, func(a, b handlers.Loot) int { return a.First.Compare(b.First) })
-		from := func(start time.Time) LootTotalsDTO {
-			i, _ := slices.BinarySearchFunc(records, start, func(l handlers.Loot, t time.Time) int {
-				return l.First.Compare(t)
-			})
-			return toLootTotalsDTO(records[i:], itemName)
+		records = sortedLoot(records)
+		of := func(period string) LootTotalsDTO {
+			return toLootTotalsDTO(lootOfPeriod(records, period, now, started, played), itemName)
 		}
 		dto := LootListDTO{
 			Periods: LootPeriodsDTO{
-				Session: toLootTotalsDTO(nil, itemName),
-				Today:   from(midnight(0)),
-				Week:    from(midnight(6)),
-				Month:   from(midnight(29)),
-				All:     toLootTotalsDTO(records, itemName),
+				Session: of("session"),
+				Today:   of("today"),
+				Week:    of("week"),
+				Month:   of("month"),
+				All:     of("all"),
 			},
 			Records: make([]LootRecordDTO, 0, min(len(records), maxLootRecords)),
 		}
 		if len(records) > 0 {
 			dto.Since = records[0].First
-		}
-		if played {
-			dto.Periods.Session = from(started)
 		}
 		// A record never goes from one day or play session to the next, so this order
 		// keeps the ones of each period together.
@@ -170,6 +161,40 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 		})
 	}
 	return out
+}
+
+// sortedLoot returns a copy in the order of First, which the clock may have broken when
+// it was set back.
+func sortedLoot(records []handlers.Loot) []handlers.Loot {
+	records = slices.Clone(records)
+	slices.SortStableFunc(records, func(a, b handlers.Loot) int { return a.First.Compare(b.First) })
+	return records
+}
+
+// lootOfPeriod returns the part of records that began in period, which is named as in
+// LootPeriodsDTO. records are in the order of First. An unknown period has none.
+func lootOfPeriod(records []handlers.Loot, period string, now, started time.Time, played bool) []handlers.Loot {
+	year, month, day := now.Local().Date()
+	midnight := func(daysAgo int) time.Time { return time.Date(year, month, day-daysAgo, 0, 0, 0, 0, time.Local) }
+	var start time.Time
+	switch {
+	case period == "session" && played:
+		start = started
+	case period == "today":
+		start = midnight(0)
+	case period == "week":
+		start = midnight(6)
+	case period == "month":
+		start = midnight(29)
+	case period == "all":
+		return records
+	default:
+		return nil
+	}
+	i, _ := slices.BinarySearchFunc(records, start, func(l handlers.Loot, t time.Time) int {
+		return l.First.Compare(t)
+	})
+	return records[i:]
 }
 
 // toLootTotalsDTO adds up records, which are in the order they began.

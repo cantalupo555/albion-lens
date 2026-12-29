@@ -7,7 +7,7 @@ import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LootDTO, LootTotalsDTO } from "./api";
 
-const api = vi.hoisted(() => ({ getLoot: vi.fn() }));
+const api = vi.hoisted(() => ({ exportOthersLoot: vi.fn(), getLoot: vi.fn() }));
 vi.mock("./api", () => api);
 
 import { formatDateTime } from "./format";
@@ -35,6 +35,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
   api.getLoot.mockReset();
+  api.exportOthersLoot.mockReset();
 });
 
 async function settle(ms = 0) {
@@ -233,7 +234,7 @@ const found = () => ({
   items: table("loot-items")
     .slice(1)
     .map((row) => row[0]?.replace("name of ", "")),
-  status: document.querySelector('[role="status"]')?.textContent,
+  status: document.querySelector('[aria-labelledby="loot-items"] [role="status"]')?.textContent,
 });
 
 it("searches by item, quality, source and map, and by tier", async () => {
@@ -453,4 +454,37 @@ it("shows a guild without an alliance", async () => {
   tab("Others' loot");
   expect(table("loot-takers")[1]?.[1]).toBe("Bears");
   expect(table("loot-items")[1]?.[1]).toBe("Bears");
+});
+
+it("exports what others took in the chosen period", async () => {
+  await open(read());
+  expect(document.querySelector("#loot-export-help")).toBeNull(); // not for the own loot
+  tab("Others' loot");
+  press("7 days");
+  const button = () => document.querySelector('[aria-describedby="loot-export-help"]');
+  const result = () => document.querySelector("#loot-export-result")?.textContent;
+  const busy = () => [button()?.getAttribute("aria-busy"), button()?.getAttribute("aria-disabled")];
+  expect([busy(), result()]).toEqual([[null, null], ""]);
+
+  let close = (_path: string) => {};
+  api.exportOthersLoot.mockReturnValue(new Promise((resolve) => (close = resolve)));
+  click("Export to file…");
+  click("Export to file…"); // the dialog is still open
+  expect(api.exportOthersLoot.mock.calls).toEqual([["Hero", "Europe", "week"]]);
+  expect(busy()).toEqual(["true", "true"]);
+  close("/home/hero/loot.txt");
+  await settle();
+  expect([busy(), result()]).toEqual([[null, null], "Saved to /home/hero/loot.txt"]);
+
+  api.exportOthersLoot.mockRejectedValue(new Error("disk full"));
+  click("Export to file…");
+  await settle();
+  expect(result()).toBe("");
+  expect(document.querySelector("#loot-export-error")?.textContent).toBe("disk full");
+
+  api.exportOthersLoot.mockResolvedValue(""); // given up
+  click("Export to file…");
+  await settle();
+  expect(result()).toBe("");
+  expect(document.querySelector("#loot-export-error")).toBeNull();
 });
