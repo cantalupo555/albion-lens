@@ -18,6 +18,7 @@ var hero, ann, bob, cid = testGUID(1), testGUID(2), testGUID(3), testGUID(4)
 func chestParty(t *testing.T) (*AlbionHandler, *time.Time) {
 	t.Helper()
 	h, now, _ := silverHandler()
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3206"})
 	joinLocal(h, "Hero", hero)
 	meet(h, "Ann", "Wolves", "ABC")
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{
@@ -80,7 +81,7 @@ func leaveChest(h *AlbionHandler, shares ...share) {
 func (s share) from(by string, amount int64, at time.Time) Loot {
 	l := Loot{
 		By: by, Party: by == "", Item: fmt.Sprintf("#%d", s.item),
-		From: "AVALON_CHEST", First: at, Last: at, Amount: amount, Value: amount * s.value,
+		From: "AVALON_CHEST", Map: "3206", First: at, Last: at, Amount: amount, Value: amount * s.value,
 	}
 	if s.durability > 0 {
 		l.Quality = int64(s.quality)
@@ -278,6 +279,48 @@ func TestPartyChestOfUnreadableMessages(t *testing.T) {
 	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: object, 1: []int16{5174}})
 	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: object, 1: []int16{5174}, 2: []byte{2}, 4: []int16{-1}})
 	checkOthersLoot(t, h)
+	leaveChest(h, sword)
+	checkOthersLoot(t, h, sword.from("Bob", 1, *now))
+}
+
+// A list may miss what is not known of an item, and a negative number means nothing.
+func TestPartyChestOfPartlyReadableLists(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, bob, hero)
+	object := int16(partyChestObject)
+	sendEvent(h, events.EventPartyLootItems, photon.MapParams{0: object, 2: []int16{2005, 2030}, 9: []byte{3, 4}})
+	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: object, 1: []int16{2005}, 2: []byte{0}})
+	sendEvent(h, events.EventPartyLootItemTypesRemoved, photon.MapParams{0: object, 1: []int16{2005}, 4: []byte{1}})
+	checkOthersLoot(t, h)
+	sendEvent(h, events.EventPartyLootItems, photon.MapParams{
+		0: object, 2: []int16{2030, 5174}, 4: []int16{0, 1}, 5: []int32{-1, -1}, 9: []int16{-4, 1}, 11: []int64{0, -1},
+	})
+	chest := func(item string, amount int64) Loot {
+		return Loot{By: "Bob", Item: item, From: "AVALON_CHEST", Map: "3206", First: *now, Last: *now, Amount: amount}
+	}
+	want := []Loot{chest("#2005", 3), chest("#2030", 4)}
+	checkOthersLoot(t, h, want...)
+	chestShares(h)
+	checkOthersLoot(t, h, append(want, chest("#5174", 1))...)
+}
+
+// Without anyone who had a share, it is not a chest of the party.
+func TestPartyChestOfNobody(t *testing.T) {
+	h, now := chestParty(t)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: []byte{}, 5: []byte{}})
+	chestShares(h, sword)
+	leaveChest(h, sword)
+	*now = now.Add(time.Second)
+	checkOthersLoot(t, h)
+}
+
+// An id that cannot be read is not one more who could have taken the item.
+func TestPartyChestWithAnUnreadableID(t *testing.T) {
+	h, now := chestParty(t)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{
+		0: int16(partyChestObject), 3: guidList(bob, hero), 5: []any{bob, []byte("short"), hero},
+	})
+	chestShares(h, sword)
 	leaveChest(h, sword)
 	checkOthersLoot(t, h, sword.from("Bob", 1, *now))
 }
