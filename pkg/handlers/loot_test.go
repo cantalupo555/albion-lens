@@ -906,3 +906,18 @@ func TestLootOfOthersHasTheLastValue(t *testing.T) {
 	// What has no value stays apart, or the others would look worth less.
 	checkOthersLoot(t, h, loot("#5", 1, 0), loot("T5_ROCK", 3, 0), loot("T5_ROCK", 4, 2*5000+2*7000))
 }
+
+// In any order, a stack only joins one that also has a value, or that also has none.
+func TestLootHistoryKeepsUnknownValuesApart(t *testing.T) {
+	loot := func(amount, value int64) Loot {
+		return Loot{Item: "T5_ROCK", First: fameDay1, Last: fameDay1, Amount: amount, Value: value}
+	}
+	var f lootHistory
+	for _, l := range []Loot{loot(1, 5000), loot(2, 0), loot(3, 15000), loot(4, 0)} {
+		f.add("Me", l)
+	}
+	want := []Loot{loot(4, 20000), loot(6, 0)}
+	if got := f.characters["Me"]; !slices.Equal(got, want) {
+		t.Errorf("history = %+v, want %+v", got, want)
+	}
+}
