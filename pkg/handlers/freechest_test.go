@@ -204,3 +204,53 @@ func TestFreeChestOfWhoTakesAll(t *testing.T) {
 	checkOthersLoot(t, h, want)
 	checkOwnRunes(t, h, 0)
 }
+
+func TestFreeChestIgnoresOtherItems(t *testing.T) {
+	h, _ := freeParty(t, ann)
+	openFree(h, 211)
+	goneFrom(h, 77) // from the player's bag
+	checkOthersLoot(t, h)
+}
+
+func TestFreeChestWithoutACharacter(t *testing.T) {
+	h := NewAlbionHandler()
+	h.party.setLocal(string(hero), false)
+	sendEvent(h, events.EventNewLootChest, photon.MapParams{0: int16(partyChestObject), 3: "AVALON_CHEST"})
+	freeWaits(h, hero, ann)
+	openFree(h, 211)
+	goneFrom(h, 211)
+	if got := h.OthersLootHistory(); len(got) != 0 {
+		t.Errorf("kept %+v", got)
+	}
+}
+
+// A list that cannot be read is not an empty chest.
+func TestFreeChestWithUnreadableSlots(t *testing.T) {
+	h, now := freeParty(t, ann)
+	openFree(h, 211)
+	closeFree(h)
+	sendEvent(h, events.EventAttachItemContainer, photon.MapParams{0: int16(partyChestObject), 1: chestID, 3: "cut"})
+	checkOthersLoot(t, h)
+
+	openFree(h, 211)
+	closeFree(h)
+	openFree(h, []byte{}...)
+	checkOthersLoot(t, h, freeLoot("Ann", "#522", 8, 0, *now))
+}
+
+func TestFreeChestWithOnlyThePartyList(t *testing.T) {
+	h, now := freeParty(t, ann)
+	delete(h.looting.chests, partyChestObject)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 3: guidList(hero, ann), 5: []byte{}})
+	openFree(h, 211)
+	goneFrom(h, 211)
+	checkOthersLoot(t, h, freeLoot("Ann", "#522", 8, 0, *now))
+}
+
+func TestFreeChestTellsItemsApart(t *testing.T) {
+	h, now := freeParty(t, ann)
+	openFree(h, 211, 213)
+	closeFree(h)
+	openFree(h, 0, 213)
+	checkOthersLoot(t, h, freeLoot("Ann", "#522", 8, 0, *now))
+}
