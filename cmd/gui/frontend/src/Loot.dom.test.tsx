@@ -417,7 +417,8 @@ it("tells since when the loot of others is kept", async () => {
   await open(data);
   tab("Others' loot");
   expect(text()).toContain("No loot in this period.");
-  expect(text()).toContain("The loot of others seen by Hero is kept since 2026-12-27");
+  const since = formatDateTime(hero?.others.since ?? "");
+  expect(text()).toContain(`The loot of others seen by Hero is kept since ${since}.`);
 });
 
 it("tells apart no loot of the player and none of others", async () => {
