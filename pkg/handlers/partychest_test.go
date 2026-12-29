@@ -260,6 +260,16 @@ func TestPartyChestOpenToAnyone(t *testing.T) {
 	checkOthersLoot(t, h, want...)
 }
 
+// A message without the list of who had a share does not mean that the shares are over.
+func TestPartyChestWithoutTheListOfShares(t *testing.T) {
+	h, now := chestParty(t)
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, sword)
+	leaveChest(h, sword)
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 5: guidList(bob, hero)})
+	checkOthersLoot(t, h, sword.from("Ann", 1, *now))
+}
+
 func TestPartyChestTakenWhileClosed(t *testing.T) {
 	h, now := chestParty(t)
 	chestWaits(h, ann, bob, hero)
