@@ -491,3 +491,47 @@ it("exports what others took in the chosen period", async () => {
   expect(result()).toBe("");
   expect(document.querySelector("#loot-export-error")).toBeNull();
 });
+
+it("keeps an export and its result while the user looks elsewhere", async () => {
+  const data = read();
+  const hero = data.characters[0];
+  if (hero) {
+    data.characters = [hero, { ...hero, server: "Asia" }, { ...hero, name: "Other" }];
+  }
+  const openOthers = async () => {
+    await open(data);
+    tab("Others' loot");
+  };
+  const choose = (value: string) => {
+    const select = document.querySelector("select") as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    flush();
+  };
+  const result = () => document.querySelector("#loot-export-result")?.textContent;
+  let close = (_path: string) => {};
+  api.exportOthersLoot.mockImplementation(() => new Promise((resolve) => (close = resolve)));
+
+  await openOthers();
+  click("Export to file…");
+  dispose?.(); // another page of the app
+  document.body.replaceChildren();
+  await openOthers();
+  click("Export to file…");
+  expect(api.exportOthersLoot).toHaveBeenCalledTimes(1);
+  close("/home/hero/loot.txt");
+  await settle();
+  expect(result()).toBe("Saved to /home/hero/loot.txt");
+  choose("Asia/Hero");
+  expect(result()).toBe("");
+  choose("Europe/Other");
+  expect(result()).toBe("");
+  choose("Europe/Hero");
+  expect(result()).toBe("Saved to /home/hero/loot.txt");
+
+  click("Export to file…");
+  expect(result()).toBe(""); // not that of the last one while the dialog is open
+  close("");
+  await settle();
+  expect(result()).toBe("");
+});

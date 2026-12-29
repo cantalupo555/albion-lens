@@ -127,6 +127,8 @@ describe("api runtime wrappers", () => {
         "week",
       ],
     ]);
+    h.nextError = new Error("disk full");
+    await expect(exportOthersLoot("Hero", "Europe", "week")).rejects.toThrow("disk full");
   });
 
   it("startPlaySession calls ByName with the full FQN", async () => {

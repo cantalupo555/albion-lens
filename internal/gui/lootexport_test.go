@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +126,14 @@ func TestReplaceFile(t *testing.T) {
 		}
 		if got, err := os.ReadFile(path); string(got) != content || err != nil {
 			t.Errorf("file = %q, %v; want %q", got, err, content)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Windows has no such permissions.
+		if mode := info.Mode().Perm(); runtime.GOOS != "windows" && mode != 0o644 {
+			t.Errorf("mode = %o, want 644 as for the other files", mode)
 		}
 	}
 	// Another name of the first file shows whether it was written over in place.
