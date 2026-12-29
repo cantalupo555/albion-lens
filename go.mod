@@ -6,7 +6,7 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/charmbracelet/x/ansi v0.12.3
 	github.com/google/gopacket v1.1.19
 	github.com/wailsapp/wails/v3 v3.2.0
 	golang.org/x/sync v0.25.0
