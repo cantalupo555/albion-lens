@@ -483,7 +483,12 @@ it("exports what others took in the chosen period", async () => {
   click("Export to file…");
   await settle();
   expect(result()).toBe("");
-  expect(document.querySelector("#loot-export-error")?.textContent).toBe("disk full");
+  const error = () => document.querySelector('#loot-export-error[role="alert"]')?.textContent;
+  expect(error()).toBe("disk full");
+  api.exportOthersLoot.mockRejectedValue("not an Error");
+  click("Export to file…");
+  await settle();
+  expect(error()).toBe("not an Error");
 
   api.exportOthersLoot.mockResolvedValue(""); // given up
   click("Export to file…");
@@ -517,6 +522,9 @@ it("keeps an export and its result while the user looks elsewhere", async () => 
   dispose?.(); // another page of the app
   document.body.replaceChildren();
   await openOthers();
+  const button = document.querySelector('[aria-describedby="loot-export-help"]');
+  expect(button?.getAttribute("aria-busy")).toBe("true");
+  expect(button?.getAttribute("aria-disabled")).toBe("true");
   click("Export to file…");
   expect(api.exportOthersLoot).toHaveBeenCalledTimes(1);
   close("/home/hero/loot.txt");

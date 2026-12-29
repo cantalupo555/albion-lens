@@ -115,6 +115,11 @@ func TestExportOthersLoot(t *testing.T) {
 	if got, err := svc.ExportOthersLoot("Hero", "Asia", "all"); got != "" || err == nil {
 		t.Errorf("a file that cannot be written = %q, %v", got, err)
 	}
+
+	sess.lastPlay, picked, asked = time.Time{}, path, nil
+	if got, err := svc.ExportOthersLoot("Hero", "Asia", "session"); got != "" || err == nil || len(asked) > 0 {
+		t.Errorf("without a play session = %q, %v, asked %q", got, err, asked)
+	}
 }
 
 func TestReplaceFile(t *testing.T) {
