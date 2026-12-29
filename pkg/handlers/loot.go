@@ -77,6 +77,9 @@ func (f *lootHistory) add(name string, l Loot) {
 		if r.By != l.By || r.Item != l.Item || r.Quality != l.Quality || r.From != l.From || r.Map != l.Map {
 			continue
 		}
+		if (r.Value == 0) != (l.Value == 0) {
+			continue // together, the value would look like the one of the whole amount
+		}
 		if pause := now.Sub(r.Last); pause < 0 || pause >= LootGap || r.First.Before(f.newFrom) {
 			break
 		}
@@ -322,8 +325,9 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 }
 
 // addOthersLoot books an item that someone else took nearby. The game tells neither
-// its quality nor its value. What people dropped is not loot when they pick it up
-// again.
+// its quality nor its value. The value is the last one that came with the same item, which
+// is not kept for equipment, where it depends on the quality. What people dropped is not
+// loot when they pick it up again.
 func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
 	h.fameMu.Lock() // the guild and the history are of the same server
 	defer h.fameMu.Unlock()
@@ -335,7 +339,8 @@ func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
 	h.othersLoot.add(name, Loot{
 		By: by, ByGuild: taker.guild, ByAlliance: taker.alliance, Item: h.uniqueName(item),
 		From: from, FromGuild: owner.guild, FromAlliance: owner.alliance,
-		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(), Amount: amount,
+		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
+		Amount: amount, Value: amount * h.itemValues[item],
 	})
 }
 

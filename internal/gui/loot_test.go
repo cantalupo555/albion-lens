@@ -151,7 +151,9 @@ func TestLootTakers(t *testing.T) {
 	for _, l := range []handlers.Loot{
 		{By: "Zoe", ByGuild: "Wolves", ByAlliance: "ABC", Amount: 1},
 		{By: "Ann", ByGuild: "Wolves", ByAlliance: "ABC", Amount: 1},
-		{By: "Bob", Amount: 5},
+		{By: "Bob", Amount: 5, Value: 15000},
+		{By: "Bob", Amount: 2, Value: 15000},
+		{By: "Bob", Amount: 1},
 		{By: "Ann", ByGuild: "Bears", Amount: 1},
 		{By: "Zoe", Amount: 1}, // not known this time
 		{Party: true, Amount: 2},
@@ -163,10 +165,10 @@ func TestLootTakers(t *testing.T) {
 	}
 	got := toLootTotalsDTO(records, func(unique string) string { return unique }).Takers
 	want := []LootTakerDTO{
-		{Name: "Bob", Amount: 5, Last: at},
-		{Name: "", Amount: 3, Last: at},                    // someone of the party
-		{Name: "Ann", Guild: "Bears", Amount: 2, Last: at}, // moved to a guild without an alliance
-		{Name: "Zoe", Guild: "Wolves", Alliance: "ABC", Amount: 2, Last: at},
+		{Name: "Bob", Amount: 8, Value: 3, Unvalued: 1, Last: at},
+		{Name: "", Amount: 3, Unvalued: 3, Last: at},                    // someone of the party
+		{Name: "Ann", Guild: "Bears", Amount: 2, Unvalued: 2, Last: at}, // moved to a guild without an alliance
+		{Name: "Zoe", Guild: "Wolves", Alliance: "ABC", Amount: 2, Unvalued: 2, Last: at},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("takers = %+v, want %+v", got, want)

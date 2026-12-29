@@ -887,3 +887,22 @@ func TestLootOfOthersGetsOnlyTheGuildOfTheBody(t *testing.T) {
 		By: "Rival", Item: "T5_ROCK", From: "Victim", FromGuild: "Bears", Map: "3205", First: now, Last: now, Amount: 2,
 	})
 }
+
+// The game does not tell the value of what others take, but it came with the same item
+// before.
+func TestLootOfOthersHasTheLastValue(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(1), 1: int16(5), 2: byte(1), 4: int32(9000), 7: byte(4)})
+	othersTake(h, int16(5), byte(1), mobName, "Ally") // equipment, of an unknown quality
+	othersTake(h, int16(979), byte(3), mobName, "Ally")
+	for _, value := range []int32{5000, 7000} {
+		sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: int32(2), 1: int16(979), 2: byte(1), 4: value})
+		othersTake(h, int16(979), byte(2), mobName, "Ally")
+	}
+	loot := func(item string, amount, value int64) Loot {
+		return Loot{By: "Ally", Item: item, From: mobName, Map: "3205", First: now, Last: now, Amount: amount, Value: value}
+	}
+	// What has no value stays apart, or the others would look worth less.
+	checkOthersLoot(t, h, loot("#5", 1, 0), loot("T5_ROCK", 3, 0), loot("T5_ROCK", 4, 2*5000+2*7000))
+}

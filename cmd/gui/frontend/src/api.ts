@@ -417,6 +417,8 @@ export interface LootTakerDTO {
   guild: string; // the last known, empty without one
   alliance: string;
   amount: number;
+  value: number; // silver, as the game estimated it
+  unvalued: number; // the part of amount without a known value
   last: string;
 }
 

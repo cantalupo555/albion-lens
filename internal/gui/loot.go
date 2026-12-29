@@ -27,7 +27,7 @@ type CharacterLootDTO struct {
 	Server  string `json:"server"`
 	Current bool   `json:"current"`
 	LootListDTO
-	// Others is what the character saw others take, without a known value.
+	// Others is what the character saw others take. The value of some is not known.
 	Others LootListDTO `json:"others"`
 }
 
@@ -73,6 +73,8 @@ type LootTakerDTO struct {
 	Guild    string    `json:"guild"`    // the last known, empty without one
 	Alliance string    `json:"alliance"` // like Guild
 	Amount   int64     `json:"amount"`
+	Value    int64     `json:"value"`    // silver
+	Unvalued int64     `json:"unvalued"` // the part of Amount without a known value
 	Last     time.Time `json:"last"`
 }
 
@@ -226,12 +228,19 @@ func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) Loot
 			t.Takers = append(t.Takers, LootTakerDTO{Name: l.By})
 		}
 		t.Takers[i].Amount += l.Amount
+		t.Takers[i].Value += l.Value // in silver at the end, to round only once
+		if l.Value == 0 {
+			t.Takers[i].Unvalued += l.Amount
+		}
 		if l.ByGuild != "" {
 			t.Takers[i].Guild, t.Takers[i].Alliance = l.ByGuild, l.ByAlliance
 		}
 		if l.Last.After(t.Takers[i].Last) {
 			t.Takers[i].Last = l.Last
 		}
+	}
+	for i := range t.Takers {
+		t.Takers[i].Value /= 10000
 	}
 	slices.SortFunc(t.Takers, func(a, b LootTakerDTO) int {
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name))
