@@ -238,6 +238,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:04:00Z"
               },
               {
@@ -245,6 +247,8 @@
                 "guild": "Wolves",
                 "alliance": "ABC",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:01:00Z"
               }
             ]
@@ -262,6 +266,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:04:00Z"
               },
               {
@@ -269,6 +275,8 @@
                 "guild": "Wolves",
                 "alliance": "ABC",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:01:00Z"
               }
             ]
@@ -286,6 +294,8 @@
                 "guild": "Wolves",
                 "alliance": "ABC",
                 "amount": 7,
+                "value": 0,
+                "unvalued": 7,
                 "last": "2026-12-28T09:01:00Z"
               },
               {
@@ -293,6 +303,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:04:00Z"
               }
             ]
@@ -313,6 +325,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 30,
+                "value": 317,
+                "unvalued": 0,
                 "last": "2026-12-20T09:00:00Z"
               },
               {
@@ -320,6 +334,8 @@
                 "guild": "Wolves",
                 "alliance": "ABC",
                 "amount": 7,
+                "value": 0,
+                "unvalued": 7,
                 "last": "2026-12-28T09:01:00Z"
               },
               {
@@ -327,6 +343,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:04:00Z"
               }
             ]
@@ -347,6 +365,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 30,
+                "value": 317,
+                "unvalued": 0,
                 "last": "2026-12-20T09:00:00Z"
               },
               {
@@ -354,6 +374,8 @@
                 "guild": "Wolves",
                 "alliance": "ABC",
                 "amount": 7,
+                "value": 0,
+                "unvalued": 7,
                 "last": "2026-12-28T09:01:00Z"
               },
               {
@@ -361,6 +383,8 @@
                 "guild": "",
                 "alliance": "",
                 "amount": 6,
+                "value": 0,
+                "unvalued": 6,
                 "last": "2026-12-28T09:04:00Z"
               }
             ]

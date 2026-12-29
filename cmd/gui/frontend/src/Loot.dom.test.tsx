@@ -331,30 +331,31 @@ it("keeps what others took in a tab of its own", async () => {
   tab("Others' loot");
   expect(cards()).toEqual([]);
   expect(table("loot-takers")).toEqual([
-    ["Player", "Guild", "Items", "Last"],
-    ["Ally", "–", "6", formatDateTime("2026-12-28T09:04:00Z")],
-    ["Rival", "[ABC] Wolves", "6", formatDateTime("2026-12-28T09:01:00Z")],
+    ["Player", "Guild", "Items", "Est. value", "Last"],
+    ["Ally", "–", "6", "–", formatDateTime("2026-12-28T09:04:00Z")],
+    ["Rival", "[ABC] Wolves", "6", "–", formatDateTime("2026-12-28T09:01:00Z")],
   ]);
-  const heads = ["Looted by", "Guild", "Item", "Amount", "From", "Map", "When"];
+  const heads = ["Looted by", "Guild", "Item", "Amount", "Est. value", "From", "Map", "When"];
   const today = [
-    ["Ally", "–", "name of T4_RUNE", "5", "name of @MOB_KEEPER", "9999-X"],
-    ["Ally", "–", "name of T4_SOUL", "1", "name of Rival", "9999-X"],
-    ["Rival", "[ABC] Wolves", "name of T4_RUNE", "6", "name of @MOB_KEEPER", "9999-X"],
+    ["Ally", "–", "name of T4_RUNE", "5", "–", "name of @MOB_KEEPER", "9999-X"],
+    ["Ally", "–", "name of T4_SOUL", "1", "–", "name of Rival", "9999-X"],
+    ["Rival", "[ABC] Wolves", "name of T4_RUNE", "6", "–", "name of @MOB_KEEPER", "9999-X"],
   ];
   expect(table("loot-items")[0]).toEqual(heads);
   expect(
     table("loot-items")
       .slice(1)
-      .map((row) => row.slice(0, 6)),
+      .map((row) => row.slice(0, 7)),
   ).toEqual(today);
   press("7 days");
   expect(table("loot-takers")[1]?.slice(0, 3)).toEqual(["Rival", "[ABC] Wolves", "7"]);
   // From the player's own body.
-  expect(table("loot-items").at(-1)?.slice(0, 5)).toEqual([
+  expect(table("loot-items").at(-1)?.slice(0, 6)).toEqual([
     "Rival",
     "[ABC] Wolves",
     "name of T5_SPEAR",
     "1",
+    "–",
     "You",
   ]);
   tab("My loot");
@@ -370,11 +371,11 @@ it("searches what others took", async () => {
       .slice(1)
       .map((row) => row[0]);
   search("ally rune");
-  expect([by(), found().status]).toEqual([["Ally"], "Found 5 items"]);
+  expect([by(), found().status]).toEqual([["Ally"], "Found 5 items, unknown value"]);
   search("[abc] wolves rune");
-  expect([by(), found().status]).toEqual([["Rival"], "Found 6 items"]);
+  expect([by(), found().status]).toEqual([["Rival"], "Found 6 items, unknown value"]);
   search("you");
-  expect([by(), found().status]).toEqual([["Rival"], "Found 1 item"]);
+  expect([by(), found().status]).toEqual([["Rival"], "Found 1 item, unknown value"]);
   search("–"); // they have no quality to search
   expect(found().status).toBe("Nothing found");
 });
@@ -383,21 +384,33 @@ it("shows what the party took without a known name", async () => {
   await open(read());
   tab("Others' loot");
   press("30 days");
-  expect(table("loot-takers")[1]?.slice(0, 3)).toEqual(["Party", "–", "30"]);
-  expect(table("loot-items").at(-1)?.slice(0, 5)).toEqual([
+  expect(table("loot-takers")[1]?.slice(0, 4)).toEqual(["Party", "–", "30", "317"]);
+  expect(table("loot-items").at(-1)?.slice(0, 6)).toEqual([
     "Party",
     "–",
     "name of T4_RUNE",
     "30",
+    "317",
     "name of AVALON_CHEST",
   ]);
   search("party rune");
-  expect([table("loot-items").length, found().status]).toEqual([2, "Found 30 items"]);
+  expect([table("loot-items").length, found().status]).toEqual([2, "Found 30 items, 317 silver"]);
   search("party");
   tab("My loot");
   expect(table("loot-items").length).toBeGreaterThan(1);
   search("party"); // the own loot has no taker to search
   expect(found().status).toBe("Nothing found");
+});
+
+it("tells how much of what a player took has no known value", async () => {
+  const data = read();
+  const taker = data.characters[0]?.others.periods.today.takers[0];
+  if (taker) {
+    Object.assign(taker, { amount: 6, value: 1500, unvalued: 2 });
+  }
+  await open(data);
+  tab("Others' loot");
+  expect(table("loot-takers")[1]?.[3]).toBe("1,500without 2 of unknown value");
 });
 
 it("moves between the tabs with the arrow keys", async () => {

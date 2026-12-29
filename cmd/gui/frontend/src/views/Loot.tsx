@@ -29,7 +29,7 @@ const PERIODS: { id: keyof LootPeriods; label: string }[] = [
 // The names that the game gives them, from 1 on.
 const QUALITIES = ["Normal", "Good", "Outstanding", "Excellent", "Masterpiece"];
 
-const noValue = (t: LootTotalsDTO) => t.unvalued === t.amount;
+const noValue = (t: LootTotalsDTO | LootTakerDTO) => t.unvalued === t.amount;
 
 /** A rate of less than a minute would only tell how good the first chest was. */
 function valuePerHour(t: LootTotalsDTO) {
@@ -107,9 +107,6 @@ function LootTable(props: {
       return "Nothing found";
     }
     const items = `Found ${formatInt(amount)} ${amount === 1 ? "item" : "items"}`;
-    if (props.others) {
-      return items;
-    }
     if (unvalued === amount) {
       return `${items}, unknown value`;
     }
@@ -165,11 +162,9 @@ function LootTable(props: {
               <th scope="col" class="num">
                 Amount
               </th>
-              <Show when={!props.others}>
-                <th scope="col" class="num">
-                  Est. value
-                </th>
-              </Show>
+              <th scope="col" class="num">
+                Est. value
+              </th>
               <th scope="col">From</th>
               <th scope="col">Map</th>
               <th scope="col">When</th>
@@ -195,9 +190,7 @@ function LootTable(props: {
                     <td>{qualityOf(r())}</td>
                   </Show>
                   <td class="num">{formatInt(r().amount)}</td>
-                  <Show when={!props.others}>
-                    <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
-                  </Show>
+                  <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
                   <td class={r().from === props.me ? "font-medium text-gold-bright" : ""}>
                     {sourceOf(r(), props.me)}
                   </td>
@@ -229,6 +222,9 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
               <th scope="col" class="num">
                 Items
               </th>
+              <th scope="col" class="num">
+                Est. value
+              </th>
               <th scope="col">Last</th>
             </tr>
           </thead>
@@ -241,6 +237,14 @@ function TakerTable(props: { takers: LootTakerDTO[] }) {
                   </td>
                   <td>{guildText(t().guild, t().alliance) || "–"}</td>
                   <td class="num">{formatInt(t().amount)}</td>
+                  <td class="num">
+                    {noValue(t()) ? "–" : formatInt(t().value)}
+                    <Show when={!noValue(t()) && t().unvalued > 0}>
+                      <span class="block text-xs text-mist">
+                        without {formatInt(t().unvalued)} of unknown value
+                      </span>
+                    </Show>
+                  </td>
                   <td class="whitespace-nowrap">{formatDateTime(t().last)}</td>
                 </tr>
               )}
@@ -394,7 +398,8 @@ function LootPanel(props: {
         <p class="mt-4 text-xs text-mist">
           The game tells only what people near you take, so this may not be all of it. From a chest
           shared by your party, it shows what is taken after you open it. “Party” means that it was
-          not possible to tell which member took the item.
+          not possible to tell which member took the item. The value is missing when the game did
+          not tell it, as for equipment taken from a bag or a body.
         </p>
         <ExportButton name={props.name} server={props.server} period={props.period} />
         <TakerTable takers={now().takers} />

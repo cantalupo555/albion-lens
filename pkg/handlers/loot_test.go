@@ -887,3 +887,37 @@ func TestLootOfOthersGetsOnlyTheGuildOfTheBody(t *testing.T) {
 		By: "Rival", Item: "T5_ROCK", From: "Victim", FromGuild: "Bears", Map: "3205", First: now, Last: now, Amount: 2,
 	})
 }
+
+// The game does not tell the value of what others take, but it came with the same item
+// before.
+func TestLootOfOthersHasTheLastValue(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(1), 1: int16(5), 2: byte(1), 4: int32(9000), 7: byte(4)})
+	othersTake(h, int16(5), byte(1), mobName, "Ally") // equipment, of an unknown quality
+	othersTake(h, int16(979), byte(3), mobName, "Ally")
+	for _, value := range []int32{5000, 7000} {
+		sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: int32(2), 1: int16(979), 2: byte(1), 4: value})
+		othersTake(h, int16(979), byte(2), mobName, "Ally")
+	}
+	loot := func(item string, amount, value int64) Loot {
+		return Loot{By: "Ally", Item: item, From: mobName, Map: "3205", First: now, Last: now, Amount: amount, Value: value}
+	}
+	// What has no value stays apart, or the others would look worth less.
+	checkOthersLoot(t, h, loot("#5", 1, 0), loot("T5_ROCK", 3, 0), loot("T5_ROCK", 4, 2*5000+2*7000))
+}
+
+// In any order, a stack only joins one that also has a value, or that also has none.
+func TestLootHistoryKeepsUnknownValuesApart(t *testing.T) {
+	loot := func(amount, value int64) Loot {
+		return Loot{Item: "T5_ROCK", First: fameDay1, Last: fameDay1, Amount: amount, Value: value}
+	}
+	var f lootHistory
+	for _, l := range []Loot{loot(1, 5000), loot(2, 0), loot(3, 15000), loot(4, 0)} {
+		f.add("Me", l)
+	}
+	want := []Loot{loot(4, 20000), loot(6, 0)}
+	if got := f.characters["Me"]; !slices.Equal(got, want) {
+		t.Errorf("history = %+v, want %+v", got, want)
+	}
+}
