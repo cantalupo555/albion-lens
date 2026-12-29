@@ -49,6 +49,23 @@ func TestPartyIdentityFromOpJoin(t *testing.T) {
 	if short.party.localGUID != "" {
 		t.Errorf("short param 1 local GUID = %x, want empty", short.party.localGUID)
 	}
+
+	rejoin := NewAlbionHandler()
+	joinLocal(rejoin, "Hero", local)
+	sendEvent(rejoin, events.EventPartyPlayerJoined, photon.MapParams{1: testGUID(2), 2: "Partner"})
+	joinLocal(rejoin, "Hero", nil)
+	if got := rejoin.party.localGUID; got != string(local) {
+		t.Errorf("same character rejoin without GUID local GUID = %x, want %x", got, local)
+	}
+	if got := rejoin.party.name(string(testGUID(2))); got != "Partner" {
+		t.Errorf("same character rejoin without GUID partner = %q, want %q", got, "Partner")
+	}
+
+	oversized := NewAlbionHandler()
+	joinLocal(oversized, "Hero", append(testGUID(1), 0))
+	if oversized.party.localGUID != "" {
+		t.Errorf("17-byte param 1 local GUID = %x, want empty", oversized.party.localGUID)
+	}
 }
 
 func TestPartySwitchesWithCharacter(t *testing.T) {
@@ -68,6 +85,28 @@ func TestPartySwitchesWithCharacter(t *testing.T) {
 	}
 	if h.party.isMember(string(partner)) {
 		t.Error("the old character's party stayed after switching character")
+	}
+
+	sameName := NewAlbionHandler()
+	joinLocal(sameName, "Hero", local)
+	sendEvent(sameName, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+	joinLocal(sameName, "Hero", alt)
+	if got := sameName.party.localGUID; got != string(alt) {
+		t.Errorf("same-name new GUID local GUID = %x, want %x", got, alt)
+	}
+	if sameName.party.isMember(string(partner)) {
+		t.Error("same-name new GUID kept the old party")
+	}
+
+	missing := NewAlbionHandler()
+	joinLocal(missing, "Hero", local)
+	sendEvent(missing, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+	joinLocal(missing, "Hero", nil)
+	if got := missing.party.localGUID; got != string(local) {
+		t.Errorf("same-name rejoin without GUID local GUID = %x, want %x", got, local)
+	}
+	if got := missing.party.name(string(partner)); got != "Partner" {
+		t.Errorf("same-name rejoin without GUID partner = %q, want %q", got, "Partner")
 	}
 }
 
@@ -272,6 +311,15 @@ func TestPartyObjectGUIDList(t *testing.T) {
 	if got := h.party.name(string(partner)); got != "Partner" {
 		t.Errorf("invalid object-list entry replaced the roster: partner name = %q, want %q", got, "Partner")
 	}
+
+	// Non-byte entries in an object list do not panic or replace the roster.
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{
+		8: []interface{}{nil, "bad"},
+		9: []interface{}{"Bad", "Bad"},
+	})
+	if got := h.party.name(string(partner)); got != "Partner" {
+		t.Errorf("non-byte object-list entry replaced the roster: partner name = %q, want %q", got, "Partner")
+	}
 }
 
 func TestPartyObjectNameList(t *testing.T) {
@@ -314,6 +362,12 @@ func TestPartyNamesFromEarlierCharacters(t *testing.T) {
 		t.Errorf("after map change names=%v before=%v, want previous map's name only", h.party.names, h.party.before)
 	}
 
+	// A second map change with no descriptions keeps the previous map's names.
+	h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: "3207"})
+	if got := h.party.before[string(partner)]; got != "Partner" {
+		t.Errorf("after empty map change before name = %q, want %q", got, "Partner")
+	}
+
 	// The previous map's name still fills a member added without one.
 	sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: partner})
 	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: partner})
@@ -343,6 +397,22 @@ func TestPartyListBeforeJoin(t *testing.T) {
 	}
 }
 
+func TestPartyClusterListBeforeJoinDoesNotKeepOldParty(t *testing.T) {
+	h := NewAlbionHandler()
+	oldLocal, newLocal, partner := testGUID(1), testGUID(2), testGUID(3)
+	joinLocal(h, "Old", oldLocal)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: partner, 2: "Partner"})
+
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(newLocal)})
+	joinLocal(h, "New", newLocal)
+	if got := h.party.localGUID; got != string(newLocal) {
+		t.Errorf("local GUID = %x, want %x", got, newLocal)
+	}
+	if h.party.isMember(string(partner)) || h.party.isMember(string(newLocal)) {
+		t.Errorf("cluster list before Join kept old party: partner=%v new=%v", h.party.isMember(string(partner)), h.party.isMember(string(newLocal)))
+	}
+}
+
 func TestPartyNameChangeWithoutGUIDClearsParty(t *testing.T) {
 	h := NewAlbionHandler()
 	local, partner := testGUID(1), testGUID(2)
@@ -352,6 +422,14 @@ func TestPartyNameChangeWithoutGUIDClearsParty(t *testing.T) {
 	joinLocal(h, "Alt", []byte("short"))
 	if h.party.localGUID != "" || h.party.isMember(string(partner)) || h.party.name(string(partner)) != "" {
 		t.Errorf("after name change without GUID local=%x member=%v name=%q, want empty", h.party.localGUID, h.party.isMember(string(partner)), h.party.name(string(partner)))
+	}
+
+	newLocal, second := testGUID(3), testGUID(4)
+	joinLocal(h, "Alt", newLocal)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: second, 2: "Second"})
+	h.SetLocalPlayer("Other")
+	if h.party.localGUID != "" || h.party.isMember(string(second)) {
+		t.Errorf("SetLocalPlayer name change kept party: local=%x member=%v", h.party.localGUID, h.party.isMember(string(second)))
 	}
 }
 

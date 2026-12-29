@@ -11,27 +11,32 @@ const guidWidth = 16
 type partyRoster struct {
 	localGUID string            // the local player's user id, empty until OpJoin has one
 	members   map[string]string // party members by user id; "" until their name is known
+	// listed has the user ids of the last full PartyJoined list. It lets setLocal
+	// keep a party list that arrived before OpJoin, unlike partial cluster lists.
+	listed map[string]bool
 	// names and before hold the names of the characters described on this map and
 	// the one before, by user id. The game describes players before the party list.
 	names, before map[string]string
 }
 
 // setLocal records the local player's user id. When the character changed, the
-// previous character's party is dropped unless the new party list arrived first
-// and already includes this user id. The name cache is kept across maps.
+// previous character's party is dropped unless a full PartyJoined list arrived
+// first and includes this user id. The name cache is kept across maps.
 func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	if guid == "" {
 		if characterChanged {
 			p.localGUID = ""
 			p.members = nil
 		}
+		p.listed = nil
 		return
 	}
 	if characterChanged || (p.localGUID != "" && p.localGUID != guid) {
-		if _, ok := p.members[guid]; !ok {
+		if !p.listed[guid] {
 			p.members = nil
 		}
 	}
+	p.listed = nil
 	p.localGUID = guid
 }
 
@@ -57,6 +62,7 @@ func (p *partyRoster) setMembers(guids, names []string) {
 		return
 	}
 	members := make(map[string]string, len(guids))
+	listed := make(map[string]bool, len(guids))
 	for i, guid := range guids {
 		if guid == "" {
 			continue
@@ -66,8 +72,10 @@ func (p *partyRoster) setMembers(guids, names []string) {
 			name = names[i]
 		}
 		members[guid] = p.resolveName(guid, name)
+		listed[guid] = true
 	}
 	p.members = members
+	p.listed = listed
 }
 
 // resolveName keeps the name the game sent, falling back to the known member
@@ -102,14 +110,17 @@ func (p *partyRoster) removeMember(guid string) {
 	}
 	if p.localGUID == "" || guid == p.localGUID {
 		p.members = nil
+		p.listed = nil
 		return
 	}
 	delete(p.members, guid)
+	delete(p.listed, guid)
 }
 
 // clearMembers forgets the party while keeping the local user id.
 func (p *partyRoster) clearMembers() {
 	p.members = nil
+	p.listed = nil
 }
 
 // learnName caches a character's name by user id for later party lists and
