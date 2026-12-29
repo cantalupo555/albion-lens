@@ -11,6 +11,7 @@ function zeroStats(): StatValues {
 
 export function emptySnapshot(): Snapshot {
   return {
+    version: "",
     player: "",
     online: false,
     debug: false,

@@ -586,6 +586,7 @@ var updateSnapshotFixture = flag.Bool("update", false, "update testdata/snapshot
 func literalSnapshot() Snapshot {
 	entered := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
 	return Snapshot{
+		Version:     "0.12.0",
 		Player:      "Tester",
 		Online:      true,
 		Debug:       false,

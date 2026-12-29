@@ -100,8 +100,19 @@ export default function Settings() {
 
       <section aria-labelledby="settings-updates-heading" class="mb-6">
         <h3 id="settings-updates-heading" class="section-title">
-          Updates
+          Version
         </h3>
+        <Show when={snapshot().version}>
+          <p class="mt-3 text-sm">
+            <Show
+              when={snapshot().version !== "dev"}
+              fallback="This is a development build, without a version number."
+            >
+              You are using Albion Lens{" "}
+              <span class="font-medium text-gold-bright">{snapshot().version}</span>
+            </Show>
+          </p>
+        </Show>
         <label class="mt-3 flex min-h-6 items-center gap-2 text-sm">
           <input
             id="settings-updates-toggle"

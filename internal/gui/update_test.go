@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+
+	"github.com/cantalupo555/albion-lens/internal/update"
 )
 
 type contextKey struct{}
@@ -55,5 +57,13 @@ func TestOpenUpdatePage(t *testing.T) {
 	}
 	if NewService(ServiceOptions{}).OpenUpdatePage() == nil {
 		t.Error("no error without a browser")
+	}
+}
+
+func TestSnapshotHasTheVersion(t *testing.T) {
+	for want, updates := range map[string]UpdateChecker{"0.10.0": fakeUpdates{}, "dev": update.New("")} {
+		if got := NewService(ServiceOptions{Updates: updates}).GetSnapshot().Version; got != want {
+			t.Errorf("version = %q, want %q", got, want)
+		}
 	}
 }

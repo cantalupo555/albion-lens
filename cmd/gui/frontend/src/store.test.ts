@@ -29,6 +29,7 @@ const TS = "2026-12-06T15:04:05Z";
 describe("store", () => {
   it("emptySnapshot is the all-zero golden", () => {
     expect(store.emptySnapshot()).toEqual({
+      version: "",
       player: "",
       online: false,
       debug: false,

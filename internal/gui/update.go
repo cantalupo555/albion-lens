@@ -21,6 +21,14 @@ type UpdateDTO struct {
 	Current string `json:"current"`
 }
 
+// version returns the running version, or "dev" in a build that is not a release.
+func (s *Service) version() string {
+	if s.updates == nil || s.updates.Current() == "" {
+		return "dev"
+	}
+	return s.updates.Current()
+}
+
 // CheckUpdate returns nil when there is no newer release.
 func (s *Service) CheckUpdate(ctx context.Context) (*UpdateDTO, error) {
 	if s.updates == nil {
