@@ -24,6 +24,38 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("settingsStorage reset of the damage meter", () => {
+  const key = "albion-lens.damage-reset.v1";
+
+  it("is off until it is chosen, and remembers", () => {
+    expect(storage.loadDamageResetPreference()).toBe(false);
+    storage.saveDamageResetPreference(true);
+    expect(fakeStore.get(key)).toBe("on");
+    expect(storage.loadDamageResetPreference()).toBe(true);
+    storage.saveDamageResetPreference(false);
+    expect(storage.loadDamageResetPreference()).toBe(false);
+  });
+
+  it("keeps the choice for this run while storage fails", () => {
+    const denied = () => {
+      throw new Error("denied");
+    };
+    vi.stubGlobal("localStorage", { getItem: denied, setItem: denied });
+    expect(storage.loadDamageResetPreference()).toBe(false);
+    storage.saveDamageResetPreference(true);
+    expect(storage.loadDamageResetPreference()).toBe(true);
+    storage.saveDamageResetPreference(false);
+    expect(storage.loadDamageResetPreference()).toBe(false);
+    storage.saveDamageResetPreference(true);
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => fakeStore.get(k) ?? null,
+      setItem: (k: string, v: string) => fakeStore.set(k, v),
+    });
+    storage.saveDamageResetPreference(false); // stored again
+    expect(storage.loadDamageResetPreference()).toBe(false);
+  });
+});
+
 describe("settingsStorage debug preference", () => {
   it("round-trips true and false through localStorage", () => {
     expect(storage.loadDebugPreference()).toBeUndefined();

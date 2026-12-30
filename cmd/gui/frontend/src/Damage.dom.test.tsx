@@ -183,7 +183,7 @@ it("shows the weapon of each player, and follows a change", async () => {
     ["Elder's Broadsword", "/icons/T8_MAIN_SWORD@1.png"],
     ["Weapon not known yet", undefined],
     ["Weapon not known yet", undefined],
-    ["Weapon not known yet", undefined],
+    ["T4_NEW_WEAPON", "/icons/T4_NEW_WEAPON.png"], // has no name yet
   ]);
   document.querySelector("#damage-meter img")?.dispatchEvent(new Event("error"));
   flush();
@@ -209,7 +209,10 @@ it("sums up the fight in one line", () => {
   );
   expect(summary([hero, ally], "hps")).toContain("Healing: 1. Ally");
   expect(summary([{ ...hero, combat_ms: 0 }], "damage")).toBe("Damage: 1. Hero 6,000 (100.0%)");
-  expect(summary(Array(7).fill(hero), "damage").split(" | ")).toHaveLength(5);
+  // The shares are of everyone, not only of those in the line.
+  expect(summary(Array(8).fill(hero), "damage")).toBe(
+    `Damage: ${[1, 2, 3, 4, 5].map((n) => `${n}. Hero 6,000 (12.5%, 150 DPS)`).join(" | ")}`,
+  );
   expect(summary([{ ...hero, healing: 0 }], "healing")).toBe("");
 });
 
@@ -232,6 +235,15 @@ it("copies what the bars show", async () => {
   await settle();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("no clipboard");
   expect(button()?.textContent).toBe("Copy summary");
+  press("Copy summary");
+  await settle();
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  await settle(1500);
+  press("Copied"); // again, which starts the two seconds anew
+  await settle(1500);
+  expect(button()?.textContent).toBe("Copied");
+  await settle(500);
+  expect(button()?.textContent).toBe("Copy summary");
 });
 
 it("resets on each map only when it is chosen, and remembers it", async () => {
@@ -247,13 +259,20 @@ it("resets on each map only when it is chosen, and remembers it", async () => {
   await settle();
   expect(on()).toBe("false");
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("not started");
+  await open(read());
+  expect(on()).toBe("false"); // what was refused is not remembered
+  api.setDamageResetOnMap.mockRejectedValueOnce(new Error("not started"));
   press(label);
   await settle();
+  press(label);
+  press(label); // a double click is one choice
+  await settle();
   expect(on()).toBe("true");
+  expect(document.querySelector('[role="alert"]')).toBeNull();
   await open(read());
   expect(on()).toBe("true");
   press(label);
   await settle();
   expect(on()).toBe("false");
-  expect(api.setDamageResetOnMap.mock.calls).toEqual([[true], [true], [false]]);
+  expect(api.setDamageResetOnMap.mock.calls).toEqual([[true], [true], [true], [false]]);
 });

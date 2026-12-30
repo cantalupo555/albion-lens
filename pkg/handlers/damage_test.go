@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -409,4 +410,32 @@ func TestDamageResetOnMap(t *testing.T) {
 	f.hit(heroObject, mobObject, -10, 90)
 	f.after(time.Minute).enter(heroObject, "3206")
 	f.check(t)
+	f.SetDamageResetOnMap(false)
+	f.hit(heroObject, mobObject, -10, 90)
+	f.combat(heroObject, false, false)
+	f.after(time.Minute).enter(heroObject, "3205")
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10})
+}
+
+// The new map describes its players before we know our number on it, and one of them
+// can have the number that was ours.
+func TestWeaponOfAStrangerWithOurOldNumber(t *testing.T) {
+	f := newFight()
+	f.itemDB.Store(nil)
+	f.wear(heroObject, 7749)
+	f.hit(heroObject, mobObject, -10, 90)
+	sendEvent(f.AlbionHandler, events.EventNewCharacter, photon.MapParams{0: int32(heroObject), 1: "Stranger", 7: testGUID(3), 40: []int16{8413}})
+	if got := f.weapons()["Hero"]; got != "#7749" {
+		t.Errorf("weapon = %q, want our own", got)
+	}
+}
+
+func TestWeaponHasItsName(t *testing.T) {
+	f := newFight()
+	f.LoadGameData(&gamedata.Data{Items: []gamedata.Item{{Index: 7749, UniqueName: "T4_2H_BOW"}}})
+	f.wear(heroObject, 7749)
+	f.hit(heroObject, mobObject, -10, 90)
+	if got := f.weapons()["Hero"]; got != "T4_2H_BOW" {
+		t.Errorf("weapon = %q", got)
+	}
 }

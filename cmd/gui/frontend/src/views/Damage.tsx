@@ -96,7 +96,7 @@ function MeterTable(props: { fighters: FighterDTO[] }) {
                   <div class="flex items-center gap-3">
                     <Show keyed when={f().weapon || "unknown"}>
                       {(weapon) => (
-                        <span title={f().weapon_name || "Weapon not known yet"}>
+                        <span title={f().weapon_name || f().weapon || "Weapon not known yet"}>
                           <ItemIcon name={weapon === "unknown" ? "" : weapon} fallback="⚔️" />
                         </span>
                       )}
@@ -162,7 +162,12 @@ export default function Damage() {
     }
   };
 
+  let changing = false;
   const onPerMap = async () => {
+    if (changing) {
+      return; // a double click would send the same choice twice
+    }
+    changing = true;
     const on = !perMap();
     setResetError("");
     try {
@@ -171,6 +176,8 @@ export default function Damage() {
       setPerMap(on);
     } catch (err: unknown) {
       setResetError(`Could not change when the damage meter resets: ${String(err)}`);
+    } finally {
+      changing = false;
     }
   };
 

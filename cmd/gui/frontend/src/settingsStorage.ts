@@ -110,19 +110,24 @@ export function saveUpdatesPreference(enabled: boolean): void {
 
 const DAMAGE_RESET_KEY = "albion-lens.damage-reset.v1";
 
+// Set only while storage fails, so an older stored choice cannot replace it.
+let unsavedDamageReset: string | undefined;
+
 /** The damage meter goes on over the maps until the user wants each one apart. */
 export function loadDamageResetPreference(): boolean {
   try {
-    return globalThis.localStorage.getItem(DAMAGE_RESET_KEY) === "on";
+    return (unsavedDamageReset ?? globalThis.localStorage.getItem(DAMAGE_RESET_KEY)) === "on";
   } catch {
     return false;
   }
 }
 
 export function saveDamageResetPreference(on: boolean): void {
+  const value = on ? "on" : "off";
   try {
-    globalThis.localStorage.setItem(DAMAGE_RESET_KEY, on ? "on" : "off");
+    globalThis.localStorage.setItem(DAMAGE_RESET_KEY, value);
+    unsavedDamageReset = undefined;
   } catch {
-    // The choice still counts, only for this run.
+    unsavedDamageReset = value; // for this run only
   }
 }

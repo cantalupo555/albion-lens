@@ -216,8 +216,9 @@ func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params
 		if health, ok := amount(params, 22); ok {
 			h.damage.setHealth(object, health, now)
 		}
-		if key, _, ok := h.fighterOf(object); ok {
-			h.damage.setWeapon(key, numbers(params, 40))
+		// Not by the object: right before a map change ours may be of someone else.
+		if guid := getGUID(params, 7); h.party.isMember(guid) {
+			h.damage.setWeapon(guid, numbers(params, 40))
 		}
 	case events.EventCharacterEquipmentChanged:
 		if key, _, ok := h.fighterOf(object); ok {
