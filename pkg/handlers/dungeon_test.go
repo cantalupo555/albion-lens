@@ -901,6 +901,7 @@ func TestDungeonLevelAndKindFromMobs(t *testing.T) {
 		// As in the game.
 		MobHealth: gamedata.MobHealth{Levels: []float64{1, 1.16, 1.36, 1.58, 1.84}, Zones: []float64{1, 1.05, 1.1, 1.15, 1.2, 1.25}},
 	})
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(solo + inGameMobIndexOffset), 14: int64(994)}) // outside
 	type seen struct {
 		mob    int
 		health int64
@@ -918,7 +919,8 @@ func TestDungeonLevelAndKindFromMobs(t *testing.T) {
 		{"level 1", []seen{{solo, 1153}}, DungeonModeSolo, 1},
 		{"level 2 of a dangerous map", []seen{{solo, 1622}}, DungeonModeSolo, 2},
 		{"level 4", []seen{{solo, 1828}}, DungeonModeSolo, 4},
-		{"unknown health", []seen{{solo, 1300}}, DungeonModeSolo, -1},
+		{"unknown health", []seen{{solo, 1300}, {solo, 992}, {solo, 996}}, DungeonModeSolo, -1},
+		{"cut to a whole number", []seen{{solo, 995}}, DungeonModeSolo, 0},
 		{"the first level stays", []seen{{solo, 994}, {solo, 1153}}, DungeonModeSolo, 0},
 		{"too small to tell", []seen{{small, 44}}, DungeonModeSolo, -1},
 		{"another one tells", []seen{{small, 44}, {solo, 1153}}, DungeonModeSolo, 1},

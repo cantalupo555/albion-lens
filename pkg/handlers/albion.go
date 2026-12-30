@@ -716,9 +716,9 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 	h.currentZone = newZone
 	h.zoneMu.Unlock()
 
-	// Detect random dungeon entry/exit for run tracking. Guard against
-	// double-entry when both Join and ChangeCluster fire for the same
-	// dungeon transition (prev and new both RandomDungeon → skip).
+	// Detect random dungeon entry/exit for run tracking. Between two maps of
+	// random dungeons the run goes on, and the new one is another floor. Join and
+	// ChangeCluster for the same map do not both get here.
 	now := h.nowFunc()
 	if newZone.MapType == MapTypeRandomDungeon && prev.MapType != MapTypeRandomDungeon {
 		h.enterDungeon(now, cmp.Or(newZone.Source, prev.ClusterIndex), newZone.ClusterIndex)

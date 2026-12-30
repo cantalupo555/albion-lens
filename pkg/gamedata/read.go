@@ -333,7 +333,7 @@ func readMobHealth(folder string) MobHealth {
 			}
 		})
 	})
-	if err != nil {
+	if err != nil || len(zones) == 0 {
 		return MobHealth{}
 	}
 	factors := make(map[string]float64)

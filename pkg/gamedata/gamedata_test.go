@@ -305,7 +305,8 @@ func TestLoadWithoutMobHealth(t *testing.T) {
 		{"randomdungeons": strings.Replace(gametest.Dungeons, `level="2"`, `level="4"`, 1)},
 		{"gamedata": "<gamedata"},
 		{"gamedata": strings.Replace(gametest.Settings, "ZONE_Q2", "UNKNOWN", 1)},
-		{"spells": "<spells"},
+		{"gamedata": "<gamedata />"},
+		{"spells": strings.TrimSuffix(gametest.Spells, "</spells>")},
 	} {
 		if data := load(changes); len(data.MobHealth.Levels) != 0 || len(data.MobHealth.Zones) != 0 {
 			t.Errorf("%v: %+v", changes, data.MobHealth)
@@ -313,18 +314,27 @@ func TestLoadWithoutMobHealth(t *testing.T) {
 	}
 	folder := t.TempDir()
 	gametest.Write(t, folder, nil)
-	before, err := Load(folder)
+	last, err := Load(folder)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := t.TempDir() // the rest of the game must stay as it was
-	gametest.Write(t, other, map[string]string{"spells": strings.Replace(gametest.Spells, `"0.25"`, `"0.375" more="for another size"`, 1)})
-	if err := os.Rename(filepath.Join(other, spellsFile), filepath.Join(folder, spellsFile)); err != nil {
-		t.Fatal(err)
-	}
-	after, err := Load(folder) // as after an update of the game
-	if err != nil || before.MobHealth.Levels[1] != 1.25 || after.MobHealth.Levels[1] != 1.375 {
-		t.Errorf("before %+v, after %+v, %v", before.MobHealth, after.MobHealth, err)
+	for _, update := range []struct{ file, name, content, old, changed string }{
+		{dungeonsFile, "randomdungeons", gametest.Dungeons, `mobmodifier="DUNGEON_02"`, `mobmodifier="MISTS_01"`},
+		{settingsFile, "gamedata", gametest.Settings, `mobbuff="ZONE_Q2"`, `mobbuff="DUNGEON_01"`},
+		{spellsFile, "spells", gametest.Spells, `"0.25"`, `"0.375"`},
+	} {
+		content := strings.Replace(update.content, update.old, update.changed, 1)
+		content = strings.Replace(content, "?>", "?><!-- for another size -->", 1)
+		other := t.TempDir() // the rest of the game must stay as it was
+		gametest.Write(t, other, map[string]string{update.name: content})
+		if err := os.Rename(filepath.Join(other, update.file), filepath.Join(folder, update.file)); err != nil {
+			t.Fatal(err)
+		}
+		data, err := Load(folder)
+		if err != nil || len(data.MobHealth.Levels) == 0 || reflect.DeepEqual(data.MobHealth, last.MobHealth) {
+			t.Errorf("after an update of %s: %+v, %v", update.file, data.MobHealth, err)
+		}
+		last = data
 	}
 }
 
