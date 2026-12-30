@@ -1064,8 +1064,16 @@ func TestBuildSnapshotBalance(t *testing.T) {
 }
 
 func TestDungeonLootValue(t *testing.T) {
-	got := toDungeonRunDTO(handlers.DungeonRun{Loot: 5, LootValue: 449999, LootUnvalued: 2})
-	if got.Loot != 5 || got.LootValue != 44 || got.LootUnvalued != 2 { // cut, as the game does
-		t.Errorf("loot = %d, %d silver, %d without a value", got.Loot, got.LootValue, got.LootUnvalued)
+	for run, want := range map[handlers.DungeonRun][2]int64{
+		{Loot: 5, LootValue: 449999, LootUnvalued: 2}: {44, 2}, // cut, as the game does
+		{Loot: 5, LootValue: 9999}:                    {0, 0},  // less than one silver is still a value
+		{Loot: 5, LootUnvalued: 5}:                    {0, 5},
+		{Loot: 5}:                                     {0, 5}, // saved by an older version
+		{}:                                            {0, 0},
+	} {
+		got := toDungeonRunDTO(run)
+		if got.Loot != run.Loot || [2]int64{got.LootValue, got.LootUnvalued} != want {
+			t.Errorf("%d items = %d silver, %d without a value, want %v", got.Loot, got.LootValue, got.LootUnvalued, want)
+		}
 	}
 }

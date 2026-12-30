@@ -322,6 +322,9 @@ func toPlaySessionDTOs(sessions []session.PlaySessionInfo) []PlaySessionDTO {
 }
 
 func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
+	if r.LootValue == 0 && r.LootUnvalued == 0 {
+		r.LootUnvalued = int64(r.Loot) // a run from before the value was kept
+	}
 	return DungeonRunDTO{
 		EnteredAt:    r.EnteredAt,
 		ExitedAt:     r.ExitedAt,

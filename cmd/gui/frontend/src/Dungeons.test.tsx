@@ -379,7 +379,12 @@ describe("Dungeons view", () => {
       "Loot: 44 silver (5 items, 2 without a value)",
       "44 silver 5 items, 2 without a value",
     ]);
-    expect(text(3, 0, 0)).toEqual(["Loot: value unknown (3 items)", "value unknown 3 items"]);
+    expect(text(3, 0, 3)).toEqual(["Loot: value unknown (3 items)", "value unknown 3 items"]);
+    expect(text(3, 0, 0)).toEqual(["Loot: 0 silver (3 items)", "0 silver 3 items"]); // worth less than one
+    expect(text(3, 0, 2)).toEqual([
+      "Loot: 0 silver (3 items, 2 without a value)",
+      "0 silver 3 items, 2 without a value",
+    ]);
     expect(text(0, 0, 0)).toEqual(["Loot: 0 silver (0 items)", "0 silver 0 items"]);
   });
 

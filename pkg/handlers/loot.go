@@ -321,8 +321,7 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 		Map: h.GetCurrentZone().ClusterIndex, First: now,
 		Amount: amount, Value: amount * stack.value,
 	})
-	h.stats.addLoot(amount, now)
-	h.addRunLoot(amount, amount*stack.value)
+	h.countLoot(amount, amount*stack.value, now)
 }
 
 // addOthersLoot books an item that someone else took nearby. The game tells neither

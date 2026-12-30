@@ -250,7 +250,7 @@ func (h *AlbionHandler) EnterDungeon(now time.Time) {
 
 	// Snapshot the session counters once, consistently, so the per-run delta
 	// computed on exit is coherent (no mix of pre/post-update values).
-	snap := h.stats.snapshot()
+	snap := h.stats.total()
 	run := &DungeonRun{
 		EnteredAt:        now,
 		Mode:             DungeonModeUnknown,
@@ -304,7 +304,7 @@ func (h *AlbionHandler) closeActiveRunLocked(now time.Time, status RunStatus) {
 func (h *AlbionHandler) activeWithGainsLocked() DungeonRun {
 	r := *h.activeRun
 	// One consistent snapshot, so every gain is of the same point in time.
-	cur := h.stats.snapshot()
+	cur := h.stats.total()
 	r.Fame = cur.Fame - r.snapFame
 	r.Silver = cur.Silver - r.snapSilver
 	r.Respec = cur.Respec - r.snapRespec
@@ -315,11 +315,12 @@ func (h *AlbionHandler) activeWithGainsLocked() DungeonRun {
 	return r
 }
 
-// addRunLoot keeps what the loot of the active run is worth. Its amount comes from the
-// counters, like the rest.
-func (h *AlbionHandler) addRunLoot(amount, value int64) {
+// countLoot counts what the player took, in all and in the active run. Both change under
+// the lock that the runs are read with, so a run never has items without their value.
+func (h *AlbionHandler) countLoot(amount, value int64, now time.Time) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
+	h.stats.addLoot(amount, now)
 	if h.activeRun == nil {
 		return
 	}

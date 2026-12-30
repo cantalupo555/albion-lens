@@ -110,6 +110,21 @@ func (c *totalCounters) snapshot() TotalStats {
 	}
 }
 
+// total returns the seven counters at one point in time, without the buckets.
+func (c *totalCounters) total() StatValues {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.totalLocked()
+}
+
+func (c *totalCounters) totalLocked() StatValues {
+	return StatValues{
+		Fame: c.fame, Silver: c.silver, Respec: c.respec,
+		RespecSilver: c.respecSilver, Kills: c.kills,
+		Deaths: c.deaths, Loot: c.loot,
+	}
+}
+
 // current returns the session, today's bucket and the totals under one read
 // lock, without copying the Daily/Hourly maps.
 func (c *totalCounters) current(now time.Time) CurrentStats {
@@ -118,12 +133,8 @@ func (c *totalCounters) current(now time.Time) CurrentStats {
 	return CurrentStats{
 		Session: c.session,
 		Today:   c.daily[now.Format("2006-01-02")],
-		Total: StatValues{
-			Fame: c.fame, Silver: c.silver, Respec: c.respec,
-			RespecSilver: c.respecSilver, Kills: c.kills,
-			Deaths: c.deaths, Loot: c.loot,
-		},
-		Since: c.since,
+		Total:   c.totalLocked(),
+		Since:   c.since,
 	}
 }
 

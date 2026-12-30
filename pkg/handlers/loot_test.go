@@ -160,6 +160,37 @@ func TestLootValueOfADungeon(t *testing.T) {
 	}
 }
 
+// A run is read and closed by other goroutines while loot comes in.
+func TestLootValueComesWithItsItems(t *testing.T) {
+	h := NewAlbionHandler()
+	now := fameDay1
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 20000 {
+			h.countLoot(1, 10000, now)
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		h.EnterDungeon(now)
+		for range 5 {
+			if r := h.GetActiveDungeon(); int64(r.Loot)*10000 != r.LootValue {
+				t.Fatalf("%d items are worth %d", r.Loot, r.LootValue)
+			}
+		}
+		h.ExitDungeon(now)
+		runs := h.GetDungeonRuns()
+		if r := runs[len(runs)-1]; int64(r.Loot)*10000 != r.LootValue {
+			t.Fatalf("closed with %d items worth %d", r.Loot, r.LootValue)
+		}
+	}
+}
+
 func TestSourceName(t *testing.T) {
 	h := NewAlbionHandler()
 	if got := h.SourceName(mobName); got != mobName {

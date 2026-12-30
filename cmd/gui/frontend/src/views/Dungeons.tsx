@@ -18,16 +18,16 @@ function durationMs(run: DungeonRunDTO, now: number): number {
   return end - entered;
 }
 
-/** What the loot is worth. Older runs did not keep it. */
+/** What the loot is worth, unless the value of every item is missing. */
 function lootValue(run: DungeonRunDTO): string {
-  return run.loot > 0 && run.loot_value === 0
+  return run.loot > 0 && run.loot_unvalued === run.loot
     ? "value unknown"
     : `${formatInt(run.loot_value)} silver`;
 }
 
 function lootItems(run: DungeonRunDTO): string {
   const items = `${formatInt(run.loot)} ${run.loot === 1 ? "item" : "items"}`;
-  return run.loot_unvalued > 0 && run.loot_value > 0
+  return run.loot_unvalued > 0 && run.loot_unvalued < run.loot
     ? `${items}, ${formatInt(run.loot_unvalued)} without a value`
     : items;
 }
