@@ -125,8 +125,22 @@ func TestObjectiveInTheMists(t *testing.T) {
 	// The next map has the total of the last gain, which must not count twice.
 	h.fameHistory.mu.Lock()
 	defer h.fameHistory.mu.Unlock()
-	p := h.fameHistory.characters[h.GetLocalPlayer()].Points[StandingBrecilien]
-	if p.Total == nil || *p.Total != 13245486923 {
-		t.Errorf("history = %+v", p)
+	points := h.fameHistory.characters[h.GetLocalPlayer()].Points
+	p, day := points[StandingBrecilien], now.Format("2006-01-02")
+	if p.Total == nil || *p.Total != 13245486923 || p.Days[day].Gained != 2*4676800 || points[StandingDragons].Days[day].Gained != 5 {
+		t.Errorf("history = %+v", points)
+	}
+}
+
+func TestStandingBeforeAnotherCharacter(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	sendEvent(h, events.EventUpdateStanding, photon.MapParams{0: byte(0), 1: int32(4676800)})
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Other", 8: "@MISTS@a"})
+	total := int64(14285806627520)
+	sendEvent(h, events.EventUpdateFame, photon.MapParams{0: gatherer, 1: total})
+	sendEvent(h, events.EventUpdateFame, photon.MapParams{0: gatherer, 1: total, 2: int64(45598800)})
+	if got := h.GetActiveDungeon().Fame; got != 0 {
+		t.Errorf("the standing of another character counted %d fame", got)
 	}
 }

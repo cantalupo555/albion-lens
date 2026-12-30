@@ -1061,7 +1061,7 @@ func TestMistsClosingTime(t *testing.T) {
 	info := photon.MapParams{0: int32(2585), 1: int64(639342648435903990), 5: int64(639342657010390792)}
 	joined(info) // without a run
 	enterFrom(h, "@MISTS@a", "4000")
-	if got := joined(photon.MapParams{0: int32(2585)}); !got.IsZero() {
+	if got := joined(photon.MapParams{0: int32(2585)}); got != (time.Time{}) { // the interface needs it in UTC
 		t.Errorf("closes at %v without a time", got)
 	}
 	want := time.Date(2026, 12, 30, 22, 15, 1, 39079200, time.UTC)
@@ -1071,6 +1071,10 @@ func TestMistsClosingTime(t *testing.T) {
 	enterFrom(h, "@MISTS@b", "@MISTS@a")
 	if got := h.GetActiveDungeon().CloseAt; !got.IsZero() {
 		t.Errorf("the next map closes at %v", got)
+	}
+	enterFrom(h, "@MISTSDUNGEON@a", "@MISTS@b")
+	if got := joined(info); !got.IsZero() {
+		t.Errorf("a late message of the Mists closes the Abbey at %v", got)
 	}
 	enterFrom(h, "@RANDOMDUNGEON@a", "@MISTS@b")
 	if got := joined(info); !got.Equal(now.Add(DungeonCloseTimeout)) {

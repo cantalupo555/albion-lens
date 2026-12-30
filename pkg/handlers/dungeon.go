@@ -504,13 +504,16 @@ func (r *DungeonRun) setMode(mode DungeonMode) {
 }
 
 // handleMistsJoined reads when the map of the Mists closes, which depends on when it
-// was opened: [5] is the time in ticks of 100 ns since the year 1, so 0 is the zero time.
+// was opened: [5] is the time in ticks of 100 ns since the year 1.
 func (h *AlbionHandler) handleMistsJoined(params photon.Params) {
 	const unixEpoch = 621355968000000000
 	ticks := number(params, 5) - unixEpoch
+	if ticks <= 0 {
+		return
+	}
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if r := h.activeRun; r != nil && !r.Mode.HasEntrance() {
+	if r := h.activeRun; r != nil && r.Mode == DungeonModeMists { // it may come late, in the next map
 		r.CloseAt = time.Unix(ticks/1e7, ticks%1e7*100)
 	}
 }
@@ -534,7 +537,8 @@ func (h *AlbionHandler) updateFromMob(mode DungeonMode, level int) {
 }
 
 // UpdateActiveRunFaction sets the faction on the active run if it is currently
-// empty. Thread-safe.
+// empty and the mode has enemies of one faction, unlike the Mists and Ancient Lands.
+// Thread-safe.
 func (h *AlbionHandler) UpdateActiveRunFaction(faction string) {
 	if faction == "" {
 		return
@@ -543,7 +547,7 @@ func (h *AlbionHandler) UpdateActiveRunFaction(faction string) {
 	defer h.dungeonMu.Unlock()
 	r := h.activeRun
 	if r == nil || r.Faction != "" || r.Mode == DungeonModeMists || r.Mode == DungeonModeAncientLands {
-		return // these two have enemies of many factions
+		return
 	}
 	r.Faction = faction
 }

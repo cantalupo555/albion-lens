@@ -197,7 +197,10 @@ describe("Dungeons view", () => {
     for (const mode of ["Unknown", "Solo", "Group", "Avalon"]) {
       show({ active_dungeon: active({ mode }) });
       expect(text(cards()[0])).toContain("Entrance closed");
+      expect(text(cards()[0])).not.toContain("This map");
       expect(text(cards()[0].querySelector("header"))).toMatch(/^—/);
+      show({ recent_runs: [run({ mode })] });
+      expect(text(cards()[0])).not.toMatch(/entrance closed/i);
     }
   });
 
