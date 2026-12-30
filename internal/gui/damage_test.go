@@ -19,7 +19,7 @@ func TestDamageDTO(t *testing.T) {
 		{Name: "Ally", Damage: 3000, Healing: 1505, Overhealing: 495, Combat: 10 * time.Second},
 		{Damage: 1000, Combat: 200 * time.Millisecond, Weapon: "#7749"},
 		{Name: "Poison", Weapon: "T4_NEW_WEAPON"}, // has no name yet
-	}, func(unique string) string {
+	}, handlers.DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Ally"}}, func(unique string) string {
 		return map[string]string{"T8_MAIN_SWORD@1": "Elder's Broadsword"}[unique]
 	}), "", "  ")
 	if err != nil {
@@ -60,6 +60,7 @@ func TestDamage(t *testing.T) {
 	if svc.SetDamageResetOnMap(false); sess.damagePerMap {
 		t.Error("the choice did not reach the session")
 	}
+	sess.setup.MidMap = true
 	sess.fighters = []handlers.Fighter{{Name: "Hero", Damage: 7, Weapon: "T4_2H_BOW"}}
 	if got := must(svc.GetDamage()); len(got.Fighters) != 1 || got.Fighters[0].Damage != 7 || got.Fighters[0].DPS != 0 ||
 		got.Fighters[0].Weapon != "T4_2H_BOW" || got.Fighters[0].WeaponName != "item T4_2H_BOW" {
@@ -68,7 +69,7 @@ func TestDamage(t *testing.T) {
 	if err := svc.ResetDamage(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := json.Marshal(must(svc.GetDamage())); err != nil || string(got) != `{"fighters":[],"error":""}` {
+	if got, err := json.Marshal(must(svc.GetDamage())); err != nil || string(got) != `{"fighters":[],"setup":{"mid_map":true,"self":false,"party":false,"waiting":[]},"error":""}` {
 		t.Errorf("after a reset = %s, %v", got, err)
 	}
 }

@@ -318,11 +318,17 @@ func TestManagerHandleFighters(t *testing.T) {
 	handle := NewManagerHandle(mgr)
 	handle.ResetFighters() // must not panic without a handler
 	handle.SetDamageResetOnMap(true)
+	if handle.DamageSetup().MidMap {
+		t.Error("asks for a setup without a handler")
+	}
 	if got := handle.Fighters(); len(got) != 0 {
 		t.Errorf("fighters without a handler = %+v", got)
 	}
 	_ = handle.Start() // capture fails, but the handler is there
 	h := mgr.Service().Handler()
+	if !handle.DamageSetup().MidMap {
+		t.Error("the setup of the handler does not arrive")
+	}
 	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 2: "Hero"})
 	h.OnEvent(byte(events.EventHealthUpdate), photon.MapParams{
 		0: int64(9), 2: float32(-100), 3: float32(500), 6: int64(7),

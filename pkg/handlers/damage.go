@@ -320,6 +320,42 @@ func (h *AlbionHandler) ownWeapon(params photon.Params) int64 {
 	return h.looting.stacks[objects[0]].item
 }
 
+// DamageSetup tells what the damage meter still misses after a start in the middle of a
+// map. A map change brings all of it.
+type DamageSetup struct {
+	MidMap bool // no map loaded since the start, and the rest counts only then
+	Self   bool // our number on the map is known, so our hits count
+	Party  bool // the game told who is in the party
+	// Waiting has the party members whose hits do not count, since the game did not
+	// describe them yet. It does when they come into sight.
+	Waiting []string
+}
+
+// DamageSetup returns what the damage meter still misses.
+func (h *AlbionHandler) DamageSetup() DamageSetup {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if h.party.localGUID != "" { // it comes when a map loads
+		return DamageSetup{}
+	}
+	out := DamageSetup{MidMap: true, Self: h.localObject != 0, Party: len(h.party.members) > 0}
+	local := h.GetLocalPlayer()
+	if local == "" {
+		return out // one of the members is the player, and there is no telling which
+	}
+	seen := make(map[string]bool, len(h.damage.actors))
+	for _, a := range h.damage.actors {
+		seen[a.guid] = true
+	}
+	for guid, name := range h.party.members {
+		if name != "" && name != local && !seen[guid] {
+			out.Waiting = append(out.Waiting, name)
+		}
+	}
+	slices.Sort(out.Waiting)
+	return out
+}
+
 // ResetFighters starts the damage meter from zero.
 func (h *AlbionHandler) ResetFighters() {
 	h.fameMu.Lock()

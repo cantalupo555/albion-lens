@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -441,4 +442,36 @@ func TestWeaponHasItsName(t *testing.T) {
 	if got := f.weapons()["Hero"]; got != "T4_2H_BOW" {
 		t.Errorf("weapon = %q", got)
 	}
+}
+
+func TestDamageSetup(t *testing.T) {
+	h := NewAlbionHandler()
+	want := func(step string, want DamageSetup) {
+		t.Helper()
+		if got := h.DamageSetup(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: setup = %+v, want %+v", step, got, want)
+		}
+	}
+	see := func(object int, guid byte, name string) {
+		sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(object), 1: name, 7: testGUID(guid)})
+	}
+	want("start", DamageSetup{MidMap: true})
+	newBalance(h, heroObject)
+	want("own number", DamageSetup{MidMap: true, Self: true})
+	see(300, 9, "Stranger")
+	see(allyObject, 2, "Ally")
+	want("others in sight", DamageSetup{MidMap: true, Self: true})
+	var guids []byte
+	for i := range byte(4) {
+		guids = append(guids, testGUID(i+1)...)
+	}
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guids, 9: []string{"Hero", "Ally", "Zoe", "Bob"}})
+	want("party without our name", DamageSetup{MidMap: true, Self: true, Party: true})
+	pickUpSilver(h, heroObject, "Hero")
+	newBalance(h, heroObject)
+	want("party", DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Bob", "Zoe"}})
+	see(301, 3, "Zoe")
+	want("one more in sight", DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Bob"}})
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(9), 1: testGUID(1), 2: "Hero", 8: "3205"})
+	want("map change", DamageSetup{})
 }

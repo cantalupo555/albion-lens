@@ -92,6 +92,7 @@ type fakeSession struct {
 	loot          []session.CharacterLoot
 	lootErr       error
 	damagePerMap  bool
+	setup         handlers.DamageSetup
 	fighters      []handlers.Fighter
 	lastPlay      time.Time
 	challenge     *gamedata.Challenge
@@ -140,6 +141,7 @@ func (f *fakeSession) Gathering() ([]session.CharacterGathering, error) {
 }
 func (f *fakeSession) Loot() ([]session.CharacterLoot, error) { return f.loot, f.lootErr }
 func (f *fakeSession) Fighters() []handlers.Fighter           { return f.fighters }
+func (f *fakeSession) DamageSetup() handlers.DamageSetup      { return f.setup }
 func (f *fakeSession) ResetFighters()                         { f.fighters = nil }
 func (f *fakeSession) SetDamageResetOnMap(on bool)            { f.damagePerMap = on }
 func (f *fakeSession) SourceName(from string) string          { return "source " + from }
@@ -1178,6 +1180,7 @@ func (nilSourceSession) GameFolder() string                               { retu
 func (nilSourceSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (nilSourceSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
 func (nilSourceSession) Fighters() []handlers.Fighter                     { return nil }
+func (nilSourceSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (nilSourceSession) ResetFighters()                                   {}
 func (nilSourceSession) SetDamageResetOnMap(bool)                         {}
 func (nilSourceSession) SourceName(from string) string                    { return from }
@@ -1685,6 +1688,7 @@ func (s *closingSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 func (*closingSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (*closingSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
 func (*closingSession) Fighters() []handlers.Fighter                     { return nil }
+func (*closingSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*closingSession) ResetFighters()                                   {}
 func (*closingSession) SetDamageResetOnMap(bool)                         {}
 func (*closingSession) SourceName(from string) string                    { return from }
@@ -1771,6 +1775,7 @@ func (s *stopEnqueueSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 func (*stopEnqueueSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (*stopEnqueueSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
 func (*stopEnqueueSession) Fighters() []handlers.Fighter                     { return nil }
+func (*stopEnqueueSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*stopEnqueueSession) ResetFighters()                                   {}
 func (*stopEnqueueSession) SetDamageResetOnMap(bool)                         {}
 func (*stopEnqueueSession) SourceName(from string) string                    { return from }

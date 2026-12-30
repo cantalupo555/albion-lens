@@ -188,6 +188,12 @@ it("tells how to be recognized until the character is known", () => {
     expect(ways.filter((text) => text?.includes(way))).toHaveLength(1);
   }
   expect(facts()[2]).toEqual(["Zone", "Change maps to see it"]);
+  setActiveView("damage"); // has its own hints
+  flush();
+  expect(notice()).toBeNull();
+  setActiveView("loot");
+  flush();
+  expect(notice()).not.toBeNull();
   applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
   flush();
   expect(notice()).toBeNull();

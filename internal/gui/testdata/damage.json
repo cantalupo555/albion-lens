@@ -49,5 +49,13 @@
       "weapon_name": ""
     }
   ],
+  "setup": {
+    "mid_map": true,
+    "self": true,
+    "party": true,
+    "waiting": [
+      "Ally"
+    ]
+  },
   "error": ""
 }

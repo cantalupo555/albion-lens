@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => api);
 
+import { applySnapshot, emptySnapshot } from "./store";
 import Damage, { summary } from "./views/Damage";
 
 // Written by the backend's test, so that both sides agree on the format.
@@ -27,6 +28,8 @@ const read = (): DamageDTO =>
       "utf8",
     ),
   );
+
+const ready = { mid_map: false, self: false, party: false, waiting: [] };
 
 let dispose: (() => void) | undefined;
 
@@ -131,7 +134,7 @@ it("draws no bars when nobody healed", async () => {
 });
 
 it("follows the fight", async () => {
-  await open({ fighters: [], error: "" });
+  await open({ fighters: [], setup: ready, error: "" });
   expect(text()).toContain("No fights yet.");
   api.getDamage.mockResolvedValue(read());
   await settle(1000); // more often than the histories
@@ -141,7 +144,7 @@ it("follows the fight", async () => {
 
 it("starts again from zero", async () => {
   await open(read());
-  api.getDamage.mockResolvedValue({ fighters: [], error: "" });
+  api.getDamage.mockResolvedValue({ fighters: [], setup: ready, error: "" });
   press("Reset");
   expect(api.resetDamage).toHaveBeenCalledTimes(1);
   await settle(1000);
@@ -218,7 +221,7 @@ it("sums up the fight in one line", () => {
 });
 
 it("copies what the bars show", async () => {
-  await open({ fighters: [], error: "" });
+  await open({ fighters: [], setup: ready, error: "" });
   const button = () =>
     [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Cop"));
   expect(button()?.disabled).toBe(true);
@@ -276,4 +279,50 @@ it("resets on each map only when it is chosen, and remembers it", async () => {
   await settle();
   expect(on()).toBe("false");
   expect(api.setDamageResetOnMap.mock.calls).toEqual([[true], [true], [true], [false]]);
+});
+
+it("hints at what is missing, by what is known so far", async () => {
+  const box = () => document.querySelector("#damage-hints");
+  const hints = () =>
+    [...document.querySelectorAll("#damage-hints dl > div")].map((div) => div.textContent);
+  const game = (online: boolean, player = "") => {
+    applySnapshot({ ...emptySnapshot(), online, player });
+    flush();
+  };
+  const setup = async (more: Partial<DamageDTO["setup"]>) => {
+    api.getDamage.mockResolvedValue({ ...read(), setup: { ...ready, mid_map: true, ...more } });
+    await settle(1000);
+  };
+  const party = "Are you in a party? Leave it and join again, and Albion Lens learns who is in it.";
+
+  await open(read());
+  await setup({});
+  expect(box()).toBeNull(); // the game is closed
+  game(true);
+  expect(box()?.parentElement?.getAttribute("role")).toBe("status");
+  expect(hints()).toEqual([
+    "You Open your profile in the game, where your attributes are. Your damage then counts from the first hit.",
+    party,
+  ]);
+  await setup({ self: true });
+  expect(hints()).toEqual([
+    "You Your damage already counts. Gain some fame or pick up silver alone, and your name appears.",
+    party,
+  ]);
+  game(true, "Hero");
+  expect(hints()).toEqual([party]);
+  await setup({ self: true, party: true, waiting: ["Ally", "Bob"] });
+  expect(hints()).toEqual(["Ally, Bob Damage counts once they come into your sight again."]);
+  await setup({ self: true, party: true });
+  expect(box()).toBeNull(); // nothing is missing
+  await setup({ mid_map: false });
+  expect(box()).toBeNull(); // a map loaded
+  await setup({});
+  expect(hints()).toHaveLength(2);
+  press("Hide");
+  expect(box()).toBeNull();
+  await open(read()); // after a look at another page
+  await setup({});
+  expect(box()).toBeNull();
+  applySnapshot(emptySnapshot());
 });
