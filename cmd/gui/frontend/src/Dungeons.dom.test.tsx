@@ -4,6 +4,7 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DungeonRunDTO, Snapshot } from "./api";
+import { formatDateTime } from "./format";
 import { applySnapshot, emptySnapshot } from "./store";
 import Dashboard from "./views/Dashboard";
 import Dungeons from "./views/Dungeons";
@@ -88,7 +89,9 @@ describe("Dungeons view", () => {
       ["Silver", "1,000"],
       ["Loot value", "500 | 4 items"],
     ]);
-    expect(text(cards()[0].querySelector("header"))).toMatch(/^T5Solo DungeonDone.*30m 0s$/);
+    expect(text(cards()[0].querySelector("header"))).toBe(
+      `T5Solo DungeonDone${formatDateTime("2026-12-06T15:00:00Z")}30m 0s`,
+    );
   });
 
   it("shows points, kills and deaths only when there are some", () => {
@@ -122,6 +125,33 @@ describe("Dungeons view", () => {
     expect(stats()["Total value"]).toBe("1,000 | without the loot");
     show({ recent_runs: [run({ silver: 1000, loot: 5, loot_unvalued: 4, loot_value: 10 })] });
     expect(stats()["Total value"]).toBe("1,010 | 2,020 per hour");
+  });
+
+  it("shows a single kill and a single death", () => {
+    show({ recent_runs: [run({ kills: 1, deaths: 1 })] });
+    expect(stats()).toMatchObject({ "Player kills": "1", Deaths: "1" });
+  });
+
+  it("goes on with each snapshot while it is open", () => {
+    const update = (time: string, fame: number) => {
+      vi.setSystemTime(time);
+      applySnapshot({
+        ...emptySnapshot(),
+        active_dungeon: active({ fame }),
+        recent_runs: [run({ fame })],
+      });
+      flush();
+    };
+    show({ active_dungeon: active({ fame: 1 }), recent_runs: [run({ fame: 1 })] });
+    update("2026-12-06T15:01:00Z", 10);
+    expect(text(cards()[0])).toContain("Entrance closes in 30s");
+    expect(text(cards()[0].querySelector("header"))).toMatch(/1m 0s$/);
+    expect(stats().Fame).toBe("10 | 600 per hour");
+    update("2026-12-06T15:30:00Z", 100);
+    expect(text(cards()[0])).toContain("Entrance closed");
+    expect(text(cards()[0].querySelector("header"))).toMatch(/30m 0s$/);
+    expect(stats().Fame).toBe("100 | 200 per hour");
+    expect(stats(cards()[1]).Fame).toBe("100 | 200 per hour");
   });
 
   it("tells what the loot value leaves out", () => {
