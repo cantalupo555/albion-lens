@@ -427,10 +427,11 @@ type AlbionHandler struct {
 	firstFame firstFame
 	// The last gain without a type, and the recent events that tell one, by the
 	// object of the character. Each waits for its other half.
-	openGain    openGain
-	fameSignals map[int64]fameSignal
-	lastGrowth  time.Time // when the total last grew
-	fishEating  fishEating
+	openGain     openGain
+	fameSignals  map[int64]fameSignal
+	lastGrowth   time.Time // when the total last grew
+	lastStanding time.Time // when one of the Standings was last gained
+	fishEating   fishEating
 	// Each capture device has its own goroutine. fameMu keeps an event from
 	// being compared with the total of one character or server and counted for
 	// another. It is taken before the other locks.
@@ -716,16 +717,16 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 	h.currentZone = newZone
 	h.zoneMu.Unlock()
 
-	// Detect random dungeon entry/exit for run tracking. Between two maps of
-	// random dungeons the run goes on, and the new one is another floor. Join and
-	// ChangeCluster for the same map do not both get here.
+	// Follow the runs. Join and ChangeCluster for the same map do not both get here.
 	now := h.nowFunc()
-	if newZone.MapType == MapTypeRandomDungeon && prev.MapType != MapTypeRandomDungeon {
-		h.enterDungeon(now, cmp.Or(newZone.Source, prev.ClusterIndex), newZone.ClusterIndex)
-	} else if newZone.MapType == MapTypeRandomDungeon {
-		h.enterFloor(newZone.ClusterIndex)
-	} else if newZone.MapType != MapTypeRandomDungeon && prev.MapType == MapTypeRandomDungeon {
+	mode, isRun := dungeonModes[newZone.MapType]
+	switch {
+	case !isRun:
 		h.ExitDungeon(now)
+	case newZone.MapType == prev.MapType && newZone.MapType.hasFloors():
+		h.enterFloor(newZone.ClusterIndex)
+	default:
+		h.enterDungeon(now, mode, cmp.Or(newZone.Source, prev.ClusterIndex), newZone.ClusterIndex)
 	}
 
 	h.notifyEvent("zone", "", &ZoneEventData{
@@ -1138,6 +1139,14 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		h.handleUpdateFactionStanding(parameters)
 		handled = true
 
+	case events.EventUpdateStanding:
+		h.handleUpdateStanding(parameters)
+		handled = true
+
+	case events.EventMistsPlayerJoinedInfo:
+		h.handleMistsJoined(parameters)
+		handled = true
+
 	case events.EventPersonalSeasonPointsGained:
 		h.handleChallengePoints(parameters)
 		handled = true
@@ -1445,7 +1454,7 @@ func (h *AlbionHandler) resetFameBaselineLocked() {
 	h.totalFame.Store(0) // the next event starts a new firstFame
 	h.openGain = openGain{}
 	clear(h.fameSignals)
-	h.lastGrowth = time.Time{}
+	h.lastGrowth, h.lastStanding = time.Time{}, time.Time{}
 	// The stacks stay: the bag may be sent before the character is named.
 	h.fishEating.meal, h.fishEating.rest = fishMeal{}, 0
 }
@@ -1647,6 +1656,7 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 		h.setLocalObject(params)
 	} else {
 		h.mealFameLocked(total, reported, now)
+		h.objectiveFameLocked(total, reported, now)
 	}
 	if gained <= 0 {
 		h.fameMu.Unlock()

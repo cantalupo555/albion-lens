@@ -296,3 +296,27 @@ func TestDungeonsPanelSetSizeSmallDimensions(t *testing.T) {
 		t.Error("expected non-empty view even with small dimensions")
 	}
 }
+
+func TestDungeonsPanelClosing(t *testing.T) {
+	now := time.Now()
+	for _, tt := range []struct {
+		mode    handlers.DungeonMode
+		closeAt time.Time
+		want    string
+	}{
+		{handlers.DungeonModeAvalon, time.Time{}, "Entrance:  stays open"},
+		{handlers.DungeonModeSolo, now.Add(-time.Minute), "Entrance:  closed"},
+		{handlers.DungeonModeMists, time.Time{}, "Map:  closing time not known"},
+		{handlers.DungeonModeMists, now.Add(10*time.Minute + 30*time.Second), "Map:  closes in 10m 30s"},
+		{handlers.DungeonModeMists, now.Add(-time.Minute), "Map:  closed"},
+		{handlers.DungeonModeMistsDungeon, time.Time{}, "Map:  closing time not known"},
+		{handlers.DungeonModeCorrupted, now.Add(5*time.Minute + 30*time.Second), "Map:  closes in 5m 30s"},
+	} {
+		run := &handlers.DungeonRun{EnteredAt: now, Mode: tt.mode, CloseAt: tt.closeAt}
+		d := NewDungeonsPanel().SetSize(80, 24).SetNow(now).SetRuns(nil, run)
+		label, state, _ := strings.Cut(tt.want, "  ") // of two colors
+		if view := d.View(); !strings.Contains(view, label) || !strings.Contains(view, state) {
+			t.Errorf("%v: no %q in %s", tt.mode, tt.want, view)
+		}
+	}
+}

@@ -24,6 +24,7 @@ const (
 	MapTypeMists            MapType = 8
 	MapTypeMistsDungeon     MapType = 9
 	MapTypeAbyssalDepths    MapType = 10
+	MapTypeAncientLands     MapType = 11
 )
 
 // String returns a human-readable name for the map type.
@@ -49,6 +50,8 @@ func (m MapType) String() string {
 		return "Mists Dungeon"
 	case MapTypeAbyssalDepths:
 		return "Abyssal Depths"
+	case MapTypeAncientLands:
+		return "Ancient Lands"
 	default:
 		return "Unknown"
 	}
@@ -81,6 +84,8 @@ func ParseMapType(clusterString string) MapType {
 		return MapTypeMists
 	case strings.Contains(upper, "HELLDUNGEON"):
 		return MapTypeAbyssalDepths
+	case strings.Contains(upper, "DRAGONAREA"):
+		return MapTypeAncientLands
 	default:
 		return MapTypeUnknown
 	}

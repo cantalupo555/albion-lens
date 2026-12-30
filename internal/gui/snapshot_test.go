@@ -1102,8 +1102,10 @@ func TestDungeonRunDTODetails(t *testing.T) {
 		handlers.FactionFortSterling.Standing(): 47289, handlers.FactionFortSterling.Points(): 164202,
 		handlers.FactionThetford.Points(): 20000, handlers.FactionBridgewatch.Points(): 10000, handlers.FactionMartlock.Points(): 30000,
 		handlers.PointsChallenge: 750000, handlers.PointsFavor: 100000, handlers.PointsMight: 419000,
+		handlers.StandingBrecilien: 4676800, handlers.StandingSmugglers: 10000, handlers.StandingAntiquarian: 20000, handlers.StandingDragons: 30000,
 	}}, nil)
 	want := []RunPointsDTO{{"Might", 41.9}, {"Favor", 10}, {"Challenge Points", 75},
+		{"Brecilien Standing", 467.68}, {"Smuggler Standing", 1}, {"Antiquarian Standing", 2}, {"Draconic Insight", 3},
 		{"Bridgewatch Points", 1}, {"Fort Sterling Points", 16.4202}, {"Fort Sterling Standing", 4.7289},
 		{"Martlock Points", 3}, {"Thetford Points", 2}}
 	if !slices.Equal(got.Points, want) {

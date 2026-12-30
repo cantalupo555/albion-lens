@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // DungeonCloseTimeout is how long the entrance stays open for other players after we
@@ -23,8 +24,7 @@ const maxDungeonRuns = 500
 // position in the game's list of mobs.
 const inGameMobIndexOffset = 16
 
-// DungeonMode classifies the type of random dungeon. Matches the reference
-// DungeonMode enum (DungeonData.GetDungeonMode).
+// DungeonMode is the kind of a run. The numbers are saved, so new ones go last.
 type DungeonMode int
 
 const (
@@ -35,7 +35,33 @@ const (
 	DungeonModeCorrupted
 	DungeonModeHellGate
 	DungeonModeAbyssalDepths
+	DungeonModeExpedition
+	DungeonModeMists
+	DungeonModeMistsDungeon
+	DungeonModeAncientLands
 )
+
+// dungeonModes has the maps that are a run, and the kind of it when the map tells.
+var dungeonModes = map[MapType]DungeonMode{
+	MapTypeRandomDungeon:    DungeonModeUnknown, // what is in it tells
+	MapTypeCorruptedDungeon: DungeonModeCorrupted,
+	MapTypeHellGate:         DungeonModeHellGate,
+	MapTypeAbyssalDepths:    DungeonModeAbyssalDepths,
+	MapTypeExpedition:       DungeonModeExpedition,
+	MapTypeMists:            DungeonModeMists,
+	MapTypeMistsDungeon:     DungeonModeMistsDungeon,
+	MapTypeAncientLands:     DungeonModeAncientLands,
+}
+
+// HasEntrance tells whether players enter by an entrance in the open world, which may
+// close while the run goes on. In the other modes the map itself closes.
+func (m DungeonMode) HasEntrance() bool { return m <= DungeonModeAvalon }
+
+// hasFloors tells whether a run goes on in another map of the same type. In the other
+// types each map is a run of its own.
+func (m MapType) hasFloors() bool {
+	return m == MapTypeRandomDungeon || m == MapTypeAbyssalDepths || m == MapTypeExpedition
+}
 
 // String returns a short label for the dungeon mode.
 func (m DungeonMode) String() string {
@@ -52,6 +78,14 @@ func (m DungeonMode) String() string {
 		return "HellGate"
 	case DungeonModeAbyssalDepths:
 		return "Abyssal"
+	case DungeonModeExpedition:
+		return "Expedition"
+	case DungeonModeMists:
+		return "Mists"
+	case DungeonModeMistsDungeon:
+		return "MistsDungeon"
+	case DungeonModeAncientLands:
+		return "AncientLands"
 	default:
 		return "Unknown"
 	}
@@ -82,7 +116,7 @@ func (s RunStatus) String() string {
 	}
 }
 
-// DungeonRun represents a single random dungeon run from entry to exit.
+// DungeonRun is one dungeon, or other content with a map of its own, from entry to exit.
 //
 // JSON tags pin the on-disk field names so the persisted format is stable and
 // additive-only (new fields default to zero when reading old files). The
@@ -96,7 +130,7 @@ type DungeonRun struct {
 	Tier      int         `json:"tier"`    // -1 unknown; 0-7 (mob tier - 1 per reference)
 	Level     int         `json:"level"`   // -1 unknown; 0-4
 	Status    RunStatus   `json:"status"`
-	CloseAt   time.Time   `json:"close_at"` // when the entrance closes, zero if it does not
+	CloseAt   time.Time   `json:"close_at"` // when the entrance closes, or the map if the mode has no entrance, zero if unknown or never
 
 	// What was gained in the run.
 	Fame         int64 `json:"fame"`
@@ -307,10 +341,10 @@ func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 // EnterDungeon starts a new dungeon run. If a run is already active, it is
 // closed (deltas computed, Status=Done) before the new run is created.
 // Session counters are snapshotted for per-run delta attribution.
-func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, "", "") }
+func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, DungeonModeUnknown, "", "") }
 
 // enterDungeon also tells the map that has the entrance and that of the first floor.
-func (h *AlbionHandler) enterDungeon(now time.Time, entrance, floor string) {
+func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, floor string) {
 	h.fameMu.Lock() // the party must not change before the run can follow it
 	defer h.fameMu.Unlock()
 	h.dungeonMu.Lock()
@@ -325,11 +359,9 @@ func (h *AlbionHandler) enterDungeon(now time.Time, entrance, floor string) {
 	snap := h.stats.total()
 	run := &DungeonRun{
 		EnteredAt:        now,
-		Mode:             DungeonModeUnknown,
 		Tier:             -1,
 		Level:            -1,
 		Status:           RunStatusActive,
-		CloseAt:          now.Add(DungeonCloseTimeout),
 		Map:              entrance,
 		Floors:           1,
 		floors:           map[string]bool{floor: true},
@@ -342,6 +374,7 @@ func (h *AlbionHandler) enterDungeon(now time.Time, entrance, floor string) {
 		snapDeaths:       int(snap.Deaths),
 		snapLoot:         int(snap.Loot),
 	}
+	run.setMode(mode)
 	h.activeRun = run
 	h.dungeonRuns = append(h.dungeonRuns, run)
 
@@ -464,9 +497,24 @@ func (h *AlbionHandler) UpdateActiveRunMode(mode DungeonMode) {
 
 func (r *DungeonRun) setMode(mode DungeonMode) {
 	r.Mode = mode
-	r.CloseAt = r.EnteredAt.Add(DungeonCloseTimeout)
-	if mode == DungeonModeAvalon {
-		r.CloseAt = time.Time{} // its entrance does not close
+	r.CloseAt = time.Time{}
+	if mode.HasEntrance() && mode != DungeonModeAvalon { // whose entrance does not close
+		r.CloseAt = r.EnteredAt.Add(DungeonCloseTimeout)
+	}
+}
+
+// handleMistsJoined reads when the map of the Mists closes, which depends on when it
+// was opened: [5] is the time in ticks of 100 ns since the year 1.
+func (h *AlbionHandler) handleMistsJoined(params photon.Params) {
+	const unixEpoch = 621355968000000000
+	ticks := number(params, 5) - unixEpoch
+	if ticks <= 0 {
+		return
+	}
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if r := h.activeRun; r != nil && r.Mode == DungeonModeMists { // a late one must not stay on the next map, which may send none
+		r.CloseAt = time.Unix(ticks/1e7, ticks%1e7*100)
 	}
 }
 
@@ -489,16 +537,19 @@ func (h *AlbionHandler) updateFromMob(mode DungeonMode, level int) {
 }
 
 // UpdateActiveRunFaction sets the faction on the active run if it is currently
-// empty. Thread-safe.
+// empty and the mode has enemies of one faction, unlike the Mists and Ancient Lands.
+// Thread-safe.
 func (h *AlbionHandler) UpdateActiveRunFaction(faction string) {
 	if faction == "" {
 		return
 	}
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if h.activeRun != nil && h.activeRun.Faction == "" {
-		h.activeRun.Faction = faction
+	r := h.activeRun
+	if r == nil || r.Faction != "" || r.Mode == DungeonModeMists || r.Mode == DungeonModeAncientLands {
+		return
 	}
+	r.Faction = faction
 }
 
 // UpdateActiveRunTier sets the tier on the active run. The tier is

@@ -27,6 +27,7 @@ func TestParseMapType(t *testing.T) {
 		{"@MISTSDUNGEON@mists-d-guid", MapTypeMistsDungeon},
 		{"@MISTS@mists-guid", MapTypeMists},
 		{"@HELLDUNGEON@abyss-guid", MapTypeAbyssalDepths},
+		{"@DRAGONAREA@area-guid", MapTypeAncientLands},
 		// Lowercase input must also work (reference uses ToUpper before Contains).
 		{"@island@lc-guid", MapTypeIsland},
 		{"@mistsdungeon@lc-guid", MapTypeMistsDungeon},
@@ -62,6 +63,7 @@ func TestMapTypeString(t *testing.T) {
 		{MapTypeMists, "Mists"},
 		{MapTypeMistsDungeon, "Mists Dungeon"},
 		{MapTypeAbyssalDepths, "Abyssal Depths"},
+		{MapTypeAncientLands, "Ancient Lands"},
 	}
 	for _, tt := range tests {
 		if got := tt.mt.String(); got != tt.want {
