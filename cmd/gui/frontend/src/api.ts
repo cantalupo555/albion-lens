@@ -488,6 +488,36 @@ export function exportOthersLoot(
   return Call.ByName(METHOD_EXPORT_OTHERS_LOOT, name, server, period) as Promise<string>;
 }
 
+/** What the player or a party member did since the last reset of the damage meter. */
+export interface FighterDTO {
+  name: string; // empty until it is known
+  self: boolean;
+  damage: number;
+  healing: number;
+  overhealing: number; // the part of the heals that found the health full
+  combat_ms: number;
+  dps: number; // per second of combat, 0 without any
+  hps: number;
+}
+
+export interface DamageDTO {
+  fighters: FighterDTO[];
+  error: string;
+}
+
+export const METHOD_GET_DAMAGE =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetDamage";
+export const METHOD_RESET_DAMAGE =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.ResetDamage";
+
+export function getDamage(): Promise<DamageDTO> {
+  return Call.ByName(METHOD_GET_DAMAGE) as Promise<DamageDTO>;
+}
+
+export function resetDamage(): Promise<void> {
+  return Call.ByName(METHOD_RESET_DAMAGE) as Promise<void>;
+}
+
 export const METHOD_GET_GATHERING =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.GetGathering";
 

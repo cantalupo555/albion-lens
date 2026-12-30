@@ -731,6 +731,10 @@ describe("store", () => {
     expect(store.viewKeyAction({ key: "8" })).toBe("progress");
     expect(store.viewKeyAction({ key: "9" })).toBe("gathering");
     expect(store.viewKeyAction({ key: "0" })).toBe("loot");
+    expect(store.viewKeyAction({ key: "d" })).toBe("damage");
+    expect(store.viewKeyAction({ key: "D" })).toBe("damage"); // with Caps Lock
+    expect(store.viewKeyAction({ key: "d", ctrlKey: true })).toBeUndefined();
+    expect(store.viewKeyAction({ key: "d", target: { tagName: "INPUT" } })).toBeUndefined();
     expect(store.viewKeyAction({ key: "a" })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", ctrlKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "2", metaKey: true })).toBeUndefined();
