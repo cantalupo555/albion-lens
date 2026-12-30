@@ -136,6 +136,14 @@ func TestHealingInOneEvent(t *testing.T) {
 	f.check(t, Fighter{Name: "Hero", Self: true, Healing: 500, Overhealing: 150})
 }
 
+func TestHealthInWholeNumbers(t *testing.T) {
+	f := newFight()
+	sendEvent(f.AlbionHandler, events.EventRegenerationHealthChanged, photon.MapParams{0: int32(allyObject), 2: int16(960)})
+	sendEvent(f.AlbionHandler, events.EventHealthUpdate, photon.MapParams{0: int32(allyObject), 2: byte(100), 3: int16(1000), 6: byte(heroObject)})
+	sendEvent(f.AlbionHandler, events.EventHealthUpdate, photon.MapParams{0: int32(mobObject), 2: int16(-300), 3: int16(700), 6: byte(heroObject)})
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 300, Healing: 40, Overhealing: 60})
+}
+
 func TestHealing(t *testing.T) {
 	f := newFight()
 	heal := func(health float32, healing, over int64) {
@@ -306,6 +314,12 @@ func TestDamageReset(t *testing.T) {
 	f.check(t)
 	f.after(2*time.Second).hit(heroObject, mobObject, -30, 60)
 	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 30, Combat: 2 * time.Second})
+
+	f.combat(heroObject, false, false)
+	f.ResetFighters() // between two fights
+	f.after(5*time.Second).hit(heroObject, mobObject, -30, 60)
+	f.after(5 * time.Second)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 30})
 
 	f.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(9), 1: testGUID(5), 2: "Other", 8: "3205"})
 	f.check(t) // another character
