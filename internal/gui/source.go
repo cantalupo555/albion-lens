@@ -56,6 +56,10 @@ type SessionHandle interface {
 	Gathering() ([]session.CharacterGathering, error)
 	// Loot returns what every character took from bags and chests.
 	Loot() ([]session.CharacterLoot, error)
+	// Fighters returns the damage meter, the most damage first.
+	Fighters() []handlers.Fighter
+	// ResetFighters starts the damage meter from zero.
+	ResetFighters()
 	// SourceName returns the name that players know for the source of a loot.
 	SourceName(from string) string
 	// ItemName returns the name that players know for the unique name of an item.
@@ -113,6 +117,18 @@ func (h managerHandle) GameFolder() string                               { retur
 func (h managerHandle) Characters() ([]session.Character, error)         { return h.mgr.Characters() }
 func (h managerHandle) Gathering() ([]session.CharacterGathering, error) { return h.mgr.Gathering() }
 func (h managerHandle) Loot() ([]session.CharacterLoot, error)           { return h.mgr.Loot() }
+func (h managerHandle) Fighters() []handlers.Fighter {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return nil
+	}
+	return handler.Fighters()
+}
+func (h managerHandle) ResetFighters() {
+	if handler := h.mgr.Service().Handler(); handler != nil {
+		handler.ResetFighters()
+	}
+}
 func (h managerHandle) SourceName(from string) string {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {

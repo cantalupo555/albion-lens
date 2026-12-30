@@ -25,6 +25,7 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
       { view: "sessions", label: "Sessions", icon: "sessions", shortcut: "7" },
       { view: "gathering", label: "Gathering", icon: "gathering", shortcut: "9" },
       { view: "loot", label: "Loot", icon: "loot", shortcut: "0" },
+      { view: "damage", label: "Damage meter", icon: "damage", shortcut: "d" },
       { view: "dungeons", label: "Dungeons", icon: "dungeons", shortcut: "5" },
       { view: "zone", label: "Map history", icon: "map", shortcut: "4" },
     ],
@@ -74,7 +75,7 @@ export default function Sidebar() {
       <Icon name={item.icon} />
       <span class={collapsed() ? "sr-only" : "flex-1 text-left"}>{item.label}</span>
       <Show when={!collapsed()}>
-        <kbd class="text-xs opacity-60">{item.shortcut}</kbd>
+        <kbd class="text-xs uppercase opacity-60">{item.shortcut}</kbd>
       </Show>
     </button>
   );

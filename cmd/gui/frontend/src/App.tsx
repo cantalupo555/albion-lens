@@ -12,6 +12,7 @@ import {
   startSnapshotSync,
 } from "./store";
 import { lookForUpdate } from "./updates";
+import Damage from "./views/Damage";
 import Dashboard from "./views/Dashboard";
 import DebugFilter from "./views/DebugFilter";
 import Diagnostics, { diagnosticsLabel } from "./views/Diagnostics";
@@ -102,6 +103,11 @@ export default function App() {
           <Show when={activeView() === "loot"}>
             <Errored fallback={viewFallback}>
               <Loot />
+            </Errored>
+          </Show>
+          <Show when={activeView() === "damage"}>
+            <Errored fallback={viewFallback}>
+              <Damage />
             </Errored>
           </Show>
           <Show when={activeView() === "settings"}>

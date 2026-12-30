@@ -56,7 +56,8 @@ export type ViewName =
   | "sessions"
   | "progress"
   | "gathering"
-  | "loot";
+  | "loot"
+  | "damage";
 
 const [snapshot, setSnapshot] = createSignal<Snapshot>(emptySnapshot());
 const [events, setEvents] = createSignal<EventDTO[]>([]);
@@ -214,8 +215,8 @@ export interface ViewKeyEvent {
   altKey?: boolean;
 }
 
-// viewKeyAction maps a keydown event to a navigation action: "1"-"9"
-// switch views, while modifier chords and keystrokes
+// viewKeyAction maps a keydown event to a navigation action: the digits
+// and "d" switch views, while modifier chords and keystrokes
 // aimed at form fields are ignored. Structural shape so it stays
 // testable without a DOM.
 export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
@@ -256,6 +257,9 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
       return "gathering";
     case "0":
       return "loot";
+    case "d":
+    case "D":
+      return "damage";
     default:
       return undefined;
   }

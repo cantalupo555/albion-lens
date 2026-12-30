@@ -3,8 +3,11 @@ import { createSignal, onSettled } from "solid-js";
 /** The histories change with play, and nothing announces it. */
 export const REFRESH_MS = 5000;
 
-/** Reads a history now and then every REFRESH_MS, keeping the last one that could be read. */
-export function createHistory<T extends { error: string }>(get: () => Promise<T>) {
+/** Reads a history now and then at each interval, keeping the last one that could be read. */
+export function createHistory<T extends { error: string }>(
+  get: () => Promise<T>,
+  interval = REFRESH_MS,
+) {
   const [data, setData] = createSignal<T | undefined>(undefined);
   const [error, setError] = createSignal("");
 
@@ -28,7 +31,7 @@ export function createHistory<T extends { error: string }>(get: () => Promise<T>
         setData(() => read);
       }
       setError(failure);
-      timer = setTimeout(refresh, REFRESH_MS);
+      timer = setTimeout(refresh, interval);
     };
     void refresh();
     return () => {

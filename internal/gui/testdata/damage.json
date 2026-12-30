@@ -1,0 +1,45 @@
+{
+  "fighters": [
+    {
+      "name": "Hero",
+      "self": true,
+      "damage": 6000,
+      "healing": 100,
+      "overhealing": 0,
+      "combat_ms": 40000,
+      "dps": 150,
+      "hps": 3
+    },
+    {
+      "name": "Ally",
+      "self": false,
+      "damage": 3000,
+      "healing": 1505,
+      "overhealing": 495,
+      "combat_ms": 10000,
+      "dps": 300,
+      "hps": 151
+    },
+    {
+      "name": "",
+      "self": false,
+      "damage": 1000,
+      "healing": 0,
+      "overhealing": 0,
+      "combat_ms": 200,
+      "dps": 1000,
+      "hps": 0
+    },
+    {
+      "name": "Poison",
+      "self": false,
+      "damage": 0,
+      "healing": 0,
+      "overhealing": 0,
+      "combat_ms": 0,
+      "dps": 0,
+      "hps": 0
+    }
+  ],
+  "error": ""
+}

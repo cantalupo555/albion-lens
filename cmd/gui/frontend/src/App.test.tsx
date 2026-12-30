@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   throwSessions: false,
   throwProgress: false,
   throwLoot: false,
+  throwDamage: false,
 }));
 
 vi.mock("./api", () => ({
@@ -96,6 +97,13 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
+vi.mock("./views/Damage", () => ({
+  default: () => {
+    if (h.throwDamage) throw new Error("damage boom");
+    return <div>MockDamage</div>;
+  },
+}));
+
 vi.mock("./views/Loot", () => ({
   default: () => {
     if (h.throwLoot) throw new Error("loot boom");
@@ -133,6 +141,7 @@ beforeEach(async () => {
   h.throwSessions = false;
   h.throwProgress = false;
   h.throwLoot = false;
+  h.throwDamage = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
   h.store = store;
@@ -181,6 +190,11 @@ describe("App wiring", () => {
     const lootSeg = html.slice(html.indexOf('data-view="loot"'), dungeonsIdx);
     expect(lootSeg).toContain('aria-keyshortcuts="0"');
     expect(lootSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?0(?:<!--\/>-->)?<\/kbd>/);
+    const damageSeg = html.slice(html.indexOf('data-view="damage"'), dungeonsIdx);
+    expect(damageSeg).toContain('aria-keyshortcuts="d"');
+    expect(damageSeg).toMatch(
+      /<kbd class="[^"]*uppercase[^"]*">(?:<!--\$-->)?d(?:<!--\/>-->)?<\/kbd>/,
+    );
     expect(html).not.toContain("MockSessions");
     expect(html).not.toContain("MockZone");
     expect(html).not.toContain("MockDungeons");
@@ -300,6 +314,7 @@ describe("App wiring", () => {
       ["progress", "MockProgress", "Progress"],
       ["gathering", "MockGathering", "Gathering"],
       ["loot", "MockLoot", "Loot"],
+      ["damage", "MockDamage", "Damage meter"],
     ] as const) {
       h.store.setActiveView(view);
       const seeded = renderToString(() => createComponent(App, {}));
@@ -315,6 +330,7 @@ describe("App wiring", () => {
         "MockProgress",
         "MockGathering",
         "MockLoot",
+        "MockDamage",
       ]) {
         if (other !== marker) {
           expect(seeded).not.toContain(other);
@@ -496,6 +512,19 @@ describe("App wiring", () => {
     expect(html).toContain("Something went wrong:");
     expect(html).toContain('role="alert"');
     expect(html).toContain("loot boom");
+    expect(html).toContain("Overview");
+  });
+
+  it("falls back per-view while navigation survives a Damage crash", async () => {
+    h.throwDamage = true;
+    h.store.setActiveView("damage");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    const html = renderToString(() => createComponent(App, {}));
+    expect(html).toContain("Something went wrong:");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("damage boom");
     expect(html).toContain("Overview");
   });
 
