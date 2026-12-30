@@ -65,6 +65,8 @@ const CHIPS: Record<string, string> = {
 function RunCard(props: { run: DungeonRunDTO; now: number }) {
   const active = () => props.run.status === "Active";
   const ms = () => durationMs(props.run, props.now);
+  // The end of an incomplete run was not seen, so its time says little.
+  const rate = (value: number) => (props.run.status === "Incomplete" ? "" : perHour(value, ms()));
   const details = () =>
     [
       props.run.faction && `${props.run.faction} enemies`,
@@ -100,23 +102,22 @@ function RunCard(props: { run: DungeonRunDTO; now: number }) {
         </p>
       </Show>
       <dl class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-3">
-        <Stat
-          main
-          label="Fame"
-          value={formatInt(props.run.fame)}
-          note={perHour(props.run.fame, ms())}
-        />
+        <Stat main label="Fame" value={formatInt(props.run.fame)} note={rate(props.run.fame)} />
         <Stat
           main
           label="ReSpec"
           value={formatInt(props.run.respec)}
-          note={perHour(props.run.respec, ms())}
+          note={rate(props.run.respec)}
         />
         <Stat
           main
           label="Total value"
           value={formatInt(props.run.silver + props.run.loot_value)}
-          note={perHour(props.run.silver + props.run.loot_value, ms())}
+          note={
+            noLootValue(props.run)
+              ? "without the loot"
+              : rate(props.run.silver + props.run.loot_value)
+          }
         />
         <Stat label="Silver" value={formatInt(props.run.silver)} />
         <Stat

@@ -1092,15 +1092,20 @@ func TestDungeonRunDTODetails(t *testing.T) {
 	h.LoadGameData(&gamedata.Data{Zones: []gamedata.Zone{{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}}})
 	got := toDungeonRunDTO(handlers.DungeonRun{Map: "3205", Party: 3, Points: map[handlers.PointKind]int64{
 		handlers.FactionFortSterling.Standing(): 47289, handlers.FactionFortSterling.Points(): 164202,
+		handlers.FactionThetford.Points(): 20000, handlers.FactionBridgewatch.Points(): 10000, handlers.FactionMartlock.Points(): 30000,
 		handlers.PointsChallenge: 750000, handlers.PointsFavor: 100000, handlers.PointsMight: 419000,
 	}})
 	want := []RunPointsDTO{{"Might", 41.9}, {"Favor", 10}, {"Challenge Points", 75},
-		{"Fort Sterling Points", 16.4202}, {"Fort Sterling Standing", 4.7289}}
+		{"Bridgewatch Points", 1}, {"Fort Sterling Points", 16.4202}, {"Fort Sterling Standing", 4.7289},
+		{"Martlock Points", 3}, {"Thetford Points", 2}}
 	if !slices.Equal(got.Points, want) {
 		t.Errorf("points = %v, want %v", got.Points, want)
 	}
 	if got.Map != "Skysand Ridge · T5 · Black" || got.Party != 3 {
 		t.Errorf("map %q, party of %d", got.Map, got.Party)
+	}
+	if got := toDungeonRunDTO(handlers.DungeonRun{Map: "@MISTS@06a1a448-166d-4022-a4b1-ae3cc7ba1144"}).Map; got == "" || strings.Contains(got, "@") {
+		t.Errorf("a map made for the visit is shown as %q", got)
 	}
 	if got := toDungeonRunDTO(handlers.DungeonRun{}); got.Map != "" || got.Points == nil || len(got.Points) != 0 {
 		t.Errorf("an old run has map %q and points %v", got.Map, got.Points)

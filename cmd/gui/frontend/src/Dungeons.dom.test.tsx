@@ -112,6 +112,18 @@ describe("Dungeons view", () => {
     ]);
   });
 
+  it("has no rate for a run whose end was not seen", () => {
+    show({ recent_runs: [run({ status: "Incomplete", fame: 100, respec: 40, silver: 7 })] });
+    expect(stats()).toMatchObject({ Fame: "100", ReSpec: "40", "Total value": "7" });
+  });
+
+  it("does not pass off the silver as the whole value", () => {
+    show({ recent_runs: [run({ silver: 1000, loot: 5, loot_unvalued: 5 })] });
+    expect(stats()["Total value"]).toBe("1,000 | without the loot");
+    show({ recent_runs: [run({ silver: 1000, loot: 5, loot_unvalued: 4, loot_value: 10 })] });
+    expect(stats()["Total value"]).toBe("1,010 | 2,020 per hour");
+  });
+
   it("tells what the loot value leaves out", () => {
     const loot = (loot: number, loot_value: number, loot_unvalued: number) => {
       show({ recent_runs: [run({ loot, loot_value, loot_unvalued })] });
