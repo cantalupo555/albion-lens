@@ -5,8 +5,12 @@ import PageHeader from "../components/PageHeader";
 import { dungeonName, formatAmount, formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { snapshot } from "../store";
 
-function tierLabel(tier: number): string {
-  return tier >= 0 ? `T${tier + 1}` : "—";
+/** As the game writes it for items: T4.2 is tier 4 and level 2. */
+function tierLabel(run: DungeonRunDTO): string {
+  if (run.tier < 0) {
+    return "—";
+  }
+  return run.level < 0 ? `T${run.tier + 1}` : `T${run.tier + 1}.${run.level}`;
 }
 
 function durationMs(run: DungeonRunDTO, now: number): number {
@@ -71,6 +75,7 @@ function RunCard(props: { run: DungeonRunDTO; now: number }) {
     [
       props.run.faction && `${props.run.faction} enemies`,
       props.run.map && `Entrance in ${props.run.map}`,
+      props.run.floors > 1 && `${props.run.floors} floors`,
       props.run.party > 1 && `Party of ${props.run.party}`,
     ].filter(Boolean);
   return (
@@ -79,7 +84,7 @@ function RunCard(props: { run: DungeonRunDTO; now: number }) {
     >
       <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span class="rounded-md bg-panel-2 px-2 py-0.5 font-semibold text-gold-bright">
-          {tierLabel(props.run.tier)}
+          {tierLabel(props.run)}
         </span>
         <h4 class="text-base font-semibold">
           {dungeonName(props.run.mode, active() ? "Type not known yet" : "Not identified")}
@@ -97,7 +102,7 @@ function RunCard(props: { run: DungeonRunDTO; now: number }) {
       </Show>
       <Show when={active()}>
         <p class="mt-1 text-xs text-mist">
-          {props.run.mode === "Unknown" && "The first chest or shrine in sight tells the type. "}
+          {props.run.mode === "Unknown" && "The first enemy in sight tells the type. "}
           {entranceLabel(props.run.close_at, props.now)}
         </p>
       </Show>

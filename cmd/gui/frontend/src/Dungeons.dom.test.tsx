@@ -31,6 +31,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot_value: 0,
     loot_unvalued: 0,
     map: "",
+    floors: 0,
     party: 1,
     points: [],
     ...partial,
@@ -172,11 +173,12 @@ describe("Dungeons view", () => {
       show({ recent_runs: [run(partial)] });
       return text(cards()[0].querySelector("header + p"));
     };
-    expect(details({ faction: "Morgana", map: "Skysand Ridge", party: 3 })).toBe(
-      "Morgana enemies · Entrance in Skysand Ridge · Party of 3",
+    expect(details({ faction: "Morgana", map: "Skysand Ridge", floors: 2, party: 3 })).toBe(
+      "Morgana enemies · Entrance in Skysand Ridge · 2 floors · Party of 3",
     );
     expect(details({ map: "Skysand Ridge" })).toBe("Entrance in Skysand Ridge");
     expect(details({ party: 1 })).toBeUndefined();
+    expect(details({ floors: 1 })).toBeUndefined();
     expect(details({ party: 0 })).toBeUndefined(); // from an older version
   });
 
@@ -203,7 +205,7 @@ describe("Dungeons view", () => {
   });
 
   it("says why the type is not there yet", () => {
-    const hint = "The first chest or shrine in sight tells the type.";
+    const hint = "The first enemy in sight tells the type.";
     const runs = (mode: string) => ({
       active_dungeon: active({ mode }),
       recent_runs: [run({ mode })],
@@ -236,9 +238,21 @@ describe("Dungeons view", () => {
     ]);
   });
 
-  it("shows the tier, or a dash before it is known", () => {
-    show({ recent_runs: [run({ tier: -1 }), run({ tier: 0 })] });
-    expect(cards().map((card) => text(card.querySelector("header > span")))).toEqual(["T1", "—"]);
+  it("shows the tier and the level that are known", () => {
+    show({
+      recent_runs: [
+        run({ tier: -1, level: 2 }),
+        run({ tier: 0 }),
+        run({ tier: 3, level: 0 }),
+        run({ tier: 4, level: 2 }),
+      ],
+    });
+    expect(cards().map((card) => text(card.querySelector("header > span")))).toEqual([
+      "T5.2",
+      "T4.0",
+      "T1",
+      "—",
+    ]);
   });
 
   it("does not count time backwards", () => {

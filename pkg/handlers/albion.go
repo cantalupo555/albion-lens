@@ -721,7 +721,9 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 	// dungeon transition (prev and new both RandomDungeon → skip).
 	now := h.nowFunc()
 	if newZone.MapType == MapTypeRandomDungeon && prev.MapType != MapTypeRandomDungeon {
-		h.enterDungeon(now, cmp.Or(newZone.Source, prev.ClusterIndex))
+		h.enterDungeon(now, cmp.Or(newZone.Source, prev.ClusterIndex), newZone.ClusterIndex)
+	} else if newZone.MapType == MapTypeRandomDungeon {
+		h.enterFloor(newZone.ClusterIndex)
 	} else if newZone.MapType != MapTypeRandomDungeon && prev.MapType == MapTypeRandomDungeon {
 		h.ExitDungeon(now)
 	}
@@ -893,9 +895,9 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	db.LoadGame(data.Items)
 	h.itemDB.Store(db)
 
-	mobs := &MobDatabase{mobs: make([]mobEntry, len(data.Mobs)), loaded: true}
+	mobs := &MobDatabase{mobs: make([]mobEntry, len(data.Mobs)), health: data.MobHealth, loaded: true}
 	for i, mob := range data.Mobs {
-		mobs.mobs[i] = mobEntry{UniqueName: mob.UniqueName, Tier: mob.Tier}
+		mobs.mobs[i] = mobEntry{UniqueName: mob.UniqueName, Tier: mob.Tier, Health: mob.Health}
 	}
 	h.mobDB.Store(mobs)
 
@@ -2027,6 +2029,7 @@ func (h *AlbionHandler) handleNewMob(params photon.Params) {
 	if tier >= 0 {
 		h.UpdateActiveRunTier(tier)
 	}
+	h.updateFromMob(mobs.RandomDungeonMode(mobIndex), mobs.RandomDungeonLevel(mobIndex, number(params, 14)))
 	if faction := mobs.RandomDungeonFaction(mobIndex); faction != "" {
 		h.UpdateActiveRunFaction(faction)
 	}

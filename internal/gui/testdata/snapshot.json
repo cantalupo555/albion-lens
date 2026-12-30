@@ -79,6 +79,7 @@
     "loot_value": 25,
     "loot_unvalued": 26,
     "map": "Skysand Ridge · T5 · Yellow",
+    "floors": 29,
     "party": 27,
     "points": [
       {
@@ -107,6 +108,7 @@
       "loot_value": 8,
       "loot_unvalued": 9,
       "map": "",
+      "floors": 0,
       "party": 0,
       "points": []
     }

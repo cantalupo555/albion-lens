@@ -40,6 +40,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot_value: 0,
     loot_unvalued: 0,
     map: "",
+    floors: 0,
     party: 0,
     points: [],
     ...partial,

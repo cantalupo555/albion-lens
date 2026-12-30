@@ -608,7 +608,7 @@ func literalSnapshot() Snapshot {
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
 			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26,
-			Map: "Skysand Ridge · T5 · Yellow", Party: 27, Points: []RunPointsDTO{{Name: "Might", Gained: 28.5}},
+			Map: "Skysand Ridge · T5 · Yellow", Floors: 29, Party: 27, Points: []RunPointsDTO{{Name: "Might", Gained: 28.5}},
 		},
 		RecentRuns: []DungeonRunDTO{{
 			EnteredAt: entered, ExitedAt: entered.Add(10 * time.Minute),
@@ -1090,7 +1090,7 @@ func TestDungeonRunDTODetails(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	t.Cleanup(func() { h.LoadGameData(&gamedata.Data{}) }) // the maps are of the whole package
 	h.LoadGameData(&gamedata.Data{Zones: []gamedata.Zone{{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}}})
-	got := toDungeonRunDTO(handlers.DungeonRun{Map: "3205", Party: 3, Points: map[handlers.PointKind]int64{
+	got := toDungeonRunDTO(handlers.DungeonRun{Map: "3205", Floors: 2, Party: 3, Points: map[handlers.PointKind]int64{
 		handlers.FactionFortSterling.Standing(): 47289, handlers.FactionFortSterling.Points(): 164202,
 		handlers.FactionThetford.Points(): 20000, handlers.FactionBridgewatch.Points(): 10000, handlers.FactionMartlock.Points(): 30000,
 		handlers.PointsChallenge: 750000, handlers.PointsFavor: 100000, handlers.PointsMight: 419000,
@@ -1101,8 +1101,8 @@ func TestDungeonRunDTODetails(t *testing.T) {
 	if !slices.Equal(got.Points, want) {
 		t.Errorf("points = %v, want %v", got.Points, want)
 	}
-	if got.Map != "Skysand Ridge · T5 · Black" || got.Party != 3 {
-		t.Errorf("map %q, party of %d", got.Map, got.Party)
+	if got.Map != "Skysand Ridge · T5 · Black" || got.Floors != 2 || got.Party != 3 {
+		t.Errorf("map %q, %d floors, party of %d", got.Map, got.Floors, got.Party)
 	}
 	if got := toDungeonRunDTO(handlers.DungeonRun{Map: "@MISTS@06a1a448-166d-4022-a4b1-ae3cc7ba1144"}).Map; got == "" || strings.Contains(got, "@") {
 		t.Errorf("a map made for the visit is shown as %q", got)

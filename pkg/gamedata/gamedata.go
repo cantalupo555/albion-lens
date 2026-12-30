@@ -29,6 +29,14 @@ type Item struct {
 type Mob struct {
 	UniqueName string `json:"u"`
 	Tier       int    `json:"t"`
+	Health     int    `json:"h,omitempty"` // the most it has, before any bonus
+}
+
+// MobHealth has by how much the game multiplies the health of the mobs of random
+// dungeons. It is empty when the game does not tell all of it.
+type MobHealth struct {
+	Levels []float64 `json:"levels"` // by the level of the dungeon, from 0
+	Zones  []float64 `json:"zones"`  // that the map with the entrance can have, with 1 for most
 }
 
 // Zone is one map. Tier and Area are empty when its file name does not tell them.
@@ -59,6 +67,8 @@ type Data struct {
 	Items []Item `json:"items"`
 	Mobs  []Mob  `json:"mobs"`
 	Zones []Zone `json:"zones"`
+
+	MobHealth MobHealth `json:"mob_health"`
 	// Challenges is empty when the game does not tell them.
 	Challenges []Challenge `json:"challenges"`
 	// Ranks is empty when the game does not tell them.
@@ -78,7 +88,7 @@ type Data struct {
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 7
+const cacheVersion = 8
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -239,7 +249,7 @@ func stampFiles(folder string) ([]fileStamp, error) {
 		}
 		stamps = append(stamps, fileStamp{Size: info.Size(), Modified: info.ModTime()})
 	}
-	for _, name := range []string{challengesFile, factionsFile, standingsFile, chestsFile} {
+	for _, name := range []string{challengesFile, factionsFile, standingsFile, chestsFile, dungeonsFile, settingsFile, spellsFile} {
 		var stamp fileStamp // the app works without this file
 		if info, err := os.Stat(filepath.Join(folder, name)); err == nil {
 			stamp = fileStamp{Size: info.Size(), Modified: info.ModTime()}
@@ -306,6 +316,7 @@ func extract(folder string) (*Data, error) {
 	})
 	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })
 	group.Go(func() error { data.Challenges = readChallenges(folder); return nil })
+	group.Go(func() error { data.MobHealth = readMobHealth(folder); return nil })
 	group.Go(func() error { data.FactionDaily = readFactionDaily(folder); return nil })
 	if err := group.Wait(); err != nil {
 		return nil, err
