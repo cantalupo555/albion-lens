@@ -10,7 +10,7 @@ import type { DamageDTO } from "./api";
 const api = vi.hoisted(() => ({ getDamage: vi.fn(), resetDamage: vi.fn() }));
 vi.mock("./api", () => api);
 
-import Damage, { DAMAGE_REFRESH_MS } from "./views/Damage";
+import Damage from "./views/Damage";
 
 // Written by the backend's test, so that both sides agree on the format.
 const read = (): DamageDTO =>
@@ -99,6 +99,8 @@ it("orders the players and draws the bars by what is chosen", async () => {
   expect(bars()[0]).toEqual(["100%", "healing"]);
   press("HPS");
   expect(names()).toEqual(["Ally", "Hero (you)", "Unknown", "Poison"]);
+  expect(bars().map(([, kind]) => kind)).toEqual(["healing", "healing", "healing", "healing"]);
+  expect(Number.parseFloat(bars()[1]?.[0] ?? "")).toBeCloseTo((100 * 3) / 151, 2);
   await open(read()); // after a look at another page
   expect(names()[0]).toBe("Ally");
   expect(document.querySelector('[aria-pressed="true"]')?.textContent).toBe("HPS");
@@ -117,7 +119,7 @@ it("follows the fight", async () => {
   await open({ fighters: [], error: "" });
   expect(text()).toContain("No fights yet.");
   api.getDamage.mockResolvedValue(read());
-  await settle(DAMAGE_REFRESH_MS);
+  await settle(1000); // more often than the histories
   expect(rows()).toHaveLength(4);
   expect(text()).not.toContain("No fights yet.");
 });
@@ -127,7 +129,7 @@ it("starts again from zero", async () => {
   api.getDamage.mockResolvedValue({ fighters: [], error: "" });
   press("Reset");
   expect(api.resetDamage).toHaveBeenCalledTimes(1);
-  await settle(DAMAGE_REFRESH_MS);
+  await settle(1000);
   expect(text()).toContain("No fights yet.");
   api.resetDamage.mockRejectedValueOnce(new Error("not started"));
   press("Reset");
@@ -136,4 +138,20 @@ it("starts again from zero", async () => {
   press("Reset");
   await settle();
   expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("tells when the meter could not be read", async () => {
+  api.getDamage.mockRejectedValueOnce(new Error("not started"));
+  api.getDamage.mockResolvedValue(read());
+  const root = document.createElement("div");
+  document.body.append(root);
+  dispose = render(() => <Damage />, root);
+  flush();
+  expect(text()).not.toContain("No fights yet."); // nothing was read so far
+  await settle();
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("not started");
+  expect(text()).not.toContain("No fights yet.");
+  await settle(1000);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(rows()).toHaveLength(4);
 });

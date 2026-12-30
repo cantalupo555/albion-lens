@@ -12,8 +12,10 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/internal/storage"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
+	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // TestManagerHandleSourceDelegatesPreStart verifies the production adapter
@@ -305,5 +307,31 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 	}
 	if err == nil || !strings.Contains(err.Error(), "Europe") {
 		t.Errorf("error = %v, want one that names Europe", err)
+	}
+}
+
+func TestManagerHandleFighters(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	mgr := session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	})
+	handle := NewManagerHandle(mgr)
+	handle.ResetFighters() // must not panic without a handler
+	if got := handle.Fighters(); len(got) != 0 {
+		t.Errorf("fighters without a handler = %+v", got)
+	}
+	_ = handle.Start() // capture fails, but the handler is there
+	h := mgr.Service().Handler()
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 2: "Hero"})
+	h.OnEvent(byte(events.EventHealthUpdate), photon.MapParams{
+		0: int64(9), 2: float32(-100), 3: float32(500), 6: int64(7),
+		events.ParamEventCode: int16(events.EventHealthUpdate),
+	})
+	if got := handle.Fighters(); len(got) != 1 || got[0].Name != "Hero" || got[0].Damage != 100 {
+		t.Errorf("fighters = %+v, want 100 damage of Hero", got)
+	}
+	handle.ResetFighters()
+	if got := handle.Fighters(); len(got) != 0 {
+		t.Errorf("fighters after a reset = %+v", got)
 	}
 }
