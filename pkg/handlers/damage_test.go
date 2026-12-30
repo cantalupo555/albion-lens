@@ -425,9 +425,12 @@ func TestWeaponOfAStrangerWithOurOldNumber(t *testing.T) {
 	f.wear(heroObject, 7749)
 	f.hit(heroObject, mobObject, -10, 90)
 	sendEvent(f.AlbionHandler, events.EventNewCharacter, photon.MapParams{0: int32(heroObject), 1: "Stranger", 7: testGUID(3), 40: []int16{8413}})
-	if got := f.weapons()["Hero"]; got != "#7749" {
-		t.Errorf("weapon = %q, want our own", got)
-	}
+	f.wear(heroObject, 8414)
+	f.hit(heroObject, mobObject, -500, 90)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10, Weapon: "#7749"})
+	f.after(time.Minute).enter(heroObject, "3206") // the same number again, and now it is ours
+	f.hit(heroObject, mobObject, -10, 90)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 20, Weapon: "#7749"})
 }
 
 func TestWeaponHasItsName(t *testing.T) {

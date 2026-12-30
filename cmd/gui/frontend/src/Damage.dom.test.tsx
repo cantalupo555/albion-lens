@@ -188,6 +188,7 @@ it("shows the weapon of each player, and follows a change", async () => {
   document.querySelector("#damage-meter img")?.dispatchEvent(new Event("error"));
   flush();
   expect(icons()[0]?.[1]).toBeUndefined(); // no picture of it
+  expect(document.querySelector("#damage-meter tbody td")?.textContent).toContain("⚔️");
   const next = read();
   next.fighters = next.fighters.map((f) => ({ ...f, weapon: "T4_2H_BOW", weapon_name: "Bow" }));
   api.getDamage.mockResolvedValue(next);

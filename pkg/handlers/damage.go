@@ -153,10 +153,12 @@ func (h *AlbionHandler) fighterOf(object int64) (key, name string, ok bool) {
 	if object == 0 {
 		return "", "", false
 	}
-	if object == h.localObject {
+	a := h.damage.actors[object]
+	// The game describes only the others. A new map does it before we know our number on
+	// it, so one of them can have the number that was ours.
+	if object == h.localObject && (a == nil || a.guid == "" || a.guid == h.party.localGUID) {
 		return localFighter, h.GetLocalPlayer(), true
 	}
-	a := h.damage.actors[object]
 	if a == nil || !h.party.isMember(a.guid) {
 		return "", "", false
 	}
@@ -216,9 +218,8 @@ func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params
 		if health, ok := amount(params, 22); ok {
 			h.damage.setHealth(object, health, now)
 		}
-		// Not by the object: right before a map change ours may be of someone else.
-		if guid := getGUID(params, 7); h.party.isMember(guid) {
-			h.damage.setWeapon(guid, numbers(params, 40))
+		if key, _, ok := h.fighterOf(object); ok {
+			h.damage.setWeapon(key, numbers(params, 40))
 		}
 	case events.EventCharacterEquipmentChanged:
 		if key, _, ok := h.fighterOf(object); ok {
