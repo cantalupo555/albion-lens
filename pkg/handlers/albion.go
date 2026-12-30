@@ -110,6 +110,21 @@ func (c *totalCounters) snapshot() TotalStats {
 	}
 }
 
+// total returns the seven counters at one point in time, without the buckets.
+func (c *totalCounters) total() StatValues {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.totalLocked()
+}
+
+func (c *totalCounters) totalLocked() StatValues {
+	return StatValues{
+		Fame: c.fame, Silver: c.silver, Respec: c.respec,
+		RespecSilver: c.respecSilver, Kills: c.kills,
+		Deaths: c.deaths, Loot: c.loot,
+	}
+}
+
 // current returns the session, today's bucket and the totals under one read
 // lock, without copying the Daily/Hourly maps.
 func (c *totalCounters) current(now time.Time) CurrentStats {
@@ -118,12 +133,8 @@ func (c *totalCounters) current(now time.Time) CurrentStats {
 	return CurrentStats{
 		Session: c.session,
 		Today:   c.daily[now.Format("2006-01-02")],
-		Total: StatValues{
-			Fame: c.fame, Silver: c.silver, Respec: c.respec,
-			RespecSilver: c.respecSilver, Kills: c.kills,
-			Deaths: c.deaths, Loot: c.loot,
-		},
-		Since: c.since,
+		Total:   c.totalLocked(),
+		Since:   c.since,
 	}
 }
 
@@ -1291,18 +1302,19 @@ func (h *AlbionHandler) SaveDiscoveredEvents(filename string) error {
 	return os.WriteFile(filename, data, 0644)
 }
 
-// SaveDungeonRuns persists the completed dungeon run history to path as JSON.
-// The active run (if any) is excluded because it is still incomplete. The
+// SaveDungeonRuns persists the dungeon run history to path as JSON. The active run
+// is written as incomplete, so that it is not lost if the app closes first. The
 // snapshot is copied under the dungeon lock and the (potentially slow) atomic
 // write happens without holding it, so dungeon tracking is not blocked on I/O.
 func (h *AlbionHandler) SaveDungeonRuns(path string) error {
 	h.dungeonMu.Lock()
 	toSave := make([]*DungeonRun, 0, len(h.dungeonRuns))
 	for _, r := range h.dungeonRuns {
-		if r.Status == RunStatusActive {
-			continue
-		}
 		cp := *r
+		if r == h.activeRun {
+			cp = h.activeWithGainsLocked()
+			cp.ExitedAt, cp.Status = h.nowFunc(), RunStatusIncomplete
+		}
 		toSave = append(toSave, &cp)
 	}
 	h.dungeonMu.Unlock()
@@ -1999,18 +2011,22 @@ func (h *AlbionHandler) handleNewLootChest(params photon.Params) {
 }
 
 // handleNewMob handles EventNewMob (code 123). The mob index (param[1]) is used
-// for lazy dungeon tier classification via the mob database.
+// for the tier and the faction of the dungeon, via the mob database.
 func (h *AlbionHandler) handleNewMob(params photon.Params) {
 	mobIndex := int(getInt32(params, 1))
 	if mobIndex == 0 {
 		return
 	}
-	tier := h.mobDB.Load().GetRandomDungeonMobTier(mobIndex)
+	mobs := h.mobDB.Load()
+	tier := mobs.GetRandomDungeonMobTier(mobIndex)
 	if h.debug.Load() {
 		h.debugNotify(fmt.Sprintf("NewMob index=%d tier=%d", mobIndex, tier), nil)
 	}
 	if tier >= 0 {
 		h.UpdateActiveRunTier(tier)
+	}
+	if faction := mobs.RandomDungeonFaction(mobIndex); faction != "" {
+		h.UpdateActiveRunFaction(faction)
 	}
 }
 

@@ -103,6 +103,8 @@ describe("store", () => {
       kills: 0,
       deaths: 0,
       loot: 0,
+      loot_value: 0,
+      loot_unvalued: 0,
     };
     store.applySnapshot(snap({ recent_runs: [run] }));
     expect(store.snapshot().recent_runs).toEqual([run]);

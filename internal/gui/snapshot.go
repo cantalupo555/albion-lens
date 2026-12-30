@@ -95,6 +95,8 @@ type DungeonRunDTO struct {
 	Kills        int       `json:"kills"`
 	Deaths       int       `json:"deaths"`
 	Loot         int       `json:"loot"`
+	LootValue    int64     `json:"loot_value"`    // in silver, of the items with a value
+	LootUnvalued int64     `json:"loot_unvalued"` // items without one
 }
 
 // PlaySessionDTO is one period of play on one server. EndedAt is the last game
@@ -320,6 +322,9 @@ func toPlaySessionDTOs(sessions []session.PlaySessionInfo) []PlaySessionDTO {
 }
 
 func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
+	if r.LootValue == 0 && r.LootUnvalued == 0 {
+		r.LootUnvalued = int64(r.Loot) // a run from before the value was kept
+	}
 	return DungeonRunDTO{
 		EnteredAt:    r.EnteredAt,
 		ExitedAt:     r.ExitedAt,
@@ -336,6 +341,8 @@ func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
 		Kills:        r.Kills,
 		Deaths:       r.Deaths,
 		Loot:         r.Loot,
+		LootValue:    r.LootValue / 10000,
+		LootUnvalued: r.LootUnvalued,
 	}
 }
 

@@ -4,7 +4,7 @@ import EmptyState from "../components/EmptyState";
 import EventLine from "../components/EventLine";
 import PageHeader from "../components/PageHeader";
 import StatCard from "../components/StatCard";
-import { formatClock, formatDateTime, formatElapsedMs, formatInt } from "../format";
+import { dungeonName, formatClock, formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { perHour, sessionMs } from "../playSession";
 import { events, snapshot } from "../store";
 
@@ -52,7 +52,8 @@ export default function Dashboard() {
             <div class="mb-6 rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
               <span class="font-semibold text-gold-bright">Active dungeon</span>
               <span class="ml-2 text-mist">
-                {run().mode} · entered {formatClock(run().entered_at)}
+                {dungeonName(run().mode, "Type not known yet")} · entered{" "}
+                {formatClock(run().entered_at)}
               </span>
             </div>
           )}
@@ -100,7 +101,7 @@ export default function Dashboard() {
                   {(run) => (
                     <li class="flex items-baseline gap-3 rounded-lg border border-white/5 bg-panel px-3 py-2 text-sm">
                       <span class="shrink-0 text-mist">{formatClock(run.entered_at)}</span>
-                      <span>{run.mode}</span>
+                      <span>{dungeonName(run.mode, "Not identified")}</span>
                       <span class="text-mist">
                         {[
                           run.fame > 0 ? `${formatInt(run.fame)} fame` : null,

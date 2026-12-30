@@ -57,8 +57,8 @@ func TestDungeonsPanelViewWithActiveRun(t *testing.T) {
 	if !strings.Contains(view, "Solo") {
 		t.Error("expected 'Solo' mode in view")
 	}
-	if !strings.Contains(view, "Close in:") {
-		t.Error("expected 'Close in:' countdown in view")
+	if !strings.Contains(view, "closes in 1m 0s") {
+		t.Error("expected the countdown of the entrance in view")
 	}
 }
 
@@ -70,18 +70,46 @@ func TestDungeonsPanelCountdownAtZero(t *testing.T) {
 		Status:    handlers.RunStatusActive,
 	}
 
-	d := NewDungeonsPanel().
-		SetSize(80, 24).
-		SetNow(t0.Add(handlers.DungeonCloseTimeout+5*time.Second)).
-		SetRuns(nil, run)
-
-	view := d.View()
-
-	if !strings.Contains(view, "Close in:") {
-		t.Error("expected 'Close in:' label")
+	for _, late := range []time.Duration{0, 5 * time.Second} {
+		view := NewDungeonsPanel().
+			SetSize(80, 24).
+			SetNow(t0.Add(handlers.DungeonCloseTimeout+late)).
+			SetRuns(nil, run).
+			View()
+		if !strings.Contains(view, "Entrance:") {
+			t.Error("expected the entrance label")
+		}
+		if !strings.Contains(view, "closed") {
+			t.Errorf("expected the entrance to be closed %v after its time", late)
+		}
 	}
-	if !strings.Contains(view, "0s") {
-		t.Error("expected countdown clamped to 0s")
+}
+
+func TestDungeonsPanelDimsIncompleteRuns(t *testing.T) {
+	const gray, white = "38;5;241m", "38;5;255m"
+	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
+	for status, want := range map[handlers.RunStatus]string{
+		handlers.RunStatusDone: white, handlers.RunStatusIncomplete: gray,
+	} {
+		view := NewDungeonsPanel().SetSize(80, 24).
+			SetRuns([]*handlers.DungeonRun{{EnteredAt: t0, ExitedAt: t0.Add(time.Minute), Faction: "Keeper", Status: status}}, nil).
+			View()
+		for line := range strings.Lines(view) {
+			if strings.Contains(line, "Keeper") && !strings.Contains(line, want) {
+				t.Errorf("%v run = %q, want the color %s", status, line, want)
+			}
+		}
+		if !strings.Contains(view, "Keeper") {
+			t.Errorf("no %v run in the view", status)
+		}
+	}
+}
+
+func TestDungeonsPanelEntranceStaysOpen(t *testing.T) {
+	view := NewDungeonsPanel().SetSize(80, 24).
+		SetRuns(nil, &handlers.DungeonRun{EnteredAt: time.Now(), Mode: handlers.DungeonModeAvalon}).View()
+	if !strings.Contains(view, "stays open") {
+		t.Errorf("view does not tell that the entrance stays open:\n%s", view)
 	}
 }
 

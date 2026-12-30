@@ -37,6 +37,8 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     kills: 0,
     deaths: 0,
     loot: 0,
+    loot_value: 0,
+    loot_unvalued: 0,
     ...partial,
   };
 }
@@ -175,7 +177,7 @@ describe("Dashboard rendering", () => {
     store.applyBatch([{ type: "info", message: "info-msg", timestamp: "2026-12-06T15:04:05Z" }]);
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html).toContain("Active dungeon");
-    expect(html).toContain("Group");
+    expect(html).toContain("Standard Dungeon");
     const seg = (label: string) => {
       const i = html.indexOf(label);
       expect(i, label).toBeGreaterThan(-1);

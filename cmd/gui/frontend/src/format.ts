@@ -62,3 +62,18 @@ export function formatUptime(totalSeconds: number): string {
   }
   return `${pad2(m)}m ${pad2(sec)}s`;
 }
+
+// As StatisticsAnalysis calls them, by the names of the backend.
+const DUNGEON_NAMES: Record<string, string> = {
+  Solo: "Solo Dungeon",
+  Group: "Standard Dungeon",
+  Avalon: "Avalonian Dungeon",
+  Corrupted: "Corrupted",
+  HellGate: "Hellgate",
+  Abyssal: "Abyssal Depths",
+};
+
+/** The name of a kind of dungeon, or fallback while it is not known. */
+export function dungeonName(mode: string, fallback: string): string {
+  return mode === "Unknown" ? fallback : (DUNGEON_NAMES[mode] ?? mode);
+}

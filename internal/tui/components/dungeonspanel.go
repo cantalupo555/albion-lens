@@ -10,7 +10,7 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
-// DungeonsPanel displays the active dungeon run, a 90s close countdown, and a
+// DungeonsPanel displays the active dungeon run, how long its entrance stays open, and a
 // scrollable table of completed runs. It follows the immutable builder pattern.
 type DungeonsPanel struct {
 	viewport         viewport.Model
@@ -158,11 +158,11 @@ func (d DungeonsPanel) renderRunTable() string {
 		Bold(true)
 
 	doneStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("255"))
-	closedStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
+	incompleteStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("241"))
 
 	header := headerStyle.Render(fmt.Sprintf(
 		"%-7s %-8s %3s  %8s  %8s  %4s  %5s",
-		"Mode", "Faction", "Tier", "Duration", "Fame", "Kills", "Loot",
+		"Mode", "Enemies", "Tier", "Duration", "Fame", "Kills", "Loot",
 	))
 
 	lines := []string{header}
@@ -181,8 +181,8 @@ func (d DungeonsPanel) renderRunTable() string {
 		row := fmt.Sprintf("%-7s %-8s %3s  %8s  %8s  %4s  %5s",
 			mode, faction, tier, dur, fame, kills, loot)
 
-		if r.Status == handlers.RunStatusClosed {
-			lines = append(lines, closedStyle.Render(row))
+		if r.Status == handlers.RunStatusIncomplete {
+			lines = append(lines, incompleteStyle.Render(row))
 		} else {
 			lines = append(lines, doneStyle.Render(row))
 		}
@@ -229,14 +229,15 @@ func (d DungeonsPanel) View() string {
 			faction, tier, dur,
 		))
 
-		// Countdown
-		remaining := r.CloseAt.Sub(now)
-		if remaining < 0 {
-			remaining = 0
+		entrance := "closed"
+		if r.CloseAt.IsZero() {
+			entrance = "stays open"
+		} else if remaining := r.CloseAt.Sub(now); remaining > 0 {
+			entrance = "closes in " + formatElapsed(remaining)
 		}
 		activeLines = append(activeLines, fmt.Sprintf("%s  %s",
-			labelStyle.Render("Close in:"),
-			countdownStyle.Render(formatElapsed(remaining)),
+			labelStyle.Render("Entrance:"),
+			countdownStyle.Render(entrance),
 		))
 	} else {
 		emptyActive := lipgloss.NewStyle().
