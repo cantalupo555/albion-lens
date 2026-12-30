@@ -3,6 +3,7 @@ package handlers
 import (
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,7 +118,9 @@ type DungeonRun struct {
 	Map string `json:"map,omitempty"` // index of the map with the entrance, if known
 	// Floors are the ones the player was on, 0 in the runs of older versions.
 	Floors int `json:"floors,omitempty"`
-	Party  int `json:"party,omitempty"` // most players in the party at once, 1 without one
+	// Chests are the ones that the player opened, in that order.
+	Chests []RunChest `json:"chests,omitempty"`
+	Party  int        `json:"party,omitempty"` // most players in the party at once, 1 without one
 
 	// Snapshot of session counters at entry (internal, for delta computation).
 	// These unexported fields are NOT serialized; restored runs always have
@@ -386,21 +389,29 @@ func (h *AlbionHandler) activeWithGainsLocked() DungeonRun {
 	r.Deaths = int(cur.Deaths) - r.snapDeaths
 	r.Loot = int(cur.Loot) - r.snapLoot
 	r.Points = maps.Clone(r.Points)
+	r.Chests = slices.Clone(r.Chests)
+	for i := range r.Chests {
+		r.Chests[i].Items = slices.Clone(r.Chests[i].Items)
+	}
 	return r
 }
 
 // countLoot counts what the player took, in all and in the active run. Both change under
 // the lock that the runs are read with, so a run never has items without their value.
-func (h *AlbionHandler) countLoot(amount, value int64, now time.Time) {
+// chest is the key of the chest that the item came from, empty for a bag.
+func (h *AlbionHandler) countLoot(chest string, item RunItem, now time.Time) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	h.stats.addLoot(amount, now)
+	h.stats.addLoot(item.Amount, now)
 	if h.activeRun == nil {
 		return
 	}
-	h.activeRun.LootValue += value
-	if value == 0 {
-		h.activeRun.LootUnvalued += amount
+	h.activeRun.LootValue += item.Value
+	if item.Value == 0 {
+		h.activeRun.LootUnvalued += item.Amount
+	}
+	if i := h.activeRun.findChest(chest); i >= 0 {
+		h.activeRun.Chests[i].add(item)
 	}
 }
 

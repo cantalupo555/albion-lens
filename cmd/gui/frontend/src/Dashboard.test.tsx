@@ -43,6 +43,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     floors: 0,
     party: 0,
     points: [],
+    chests: [],
     ...partial,
   };
 }

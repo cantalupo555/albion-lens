@@ -109,6 +109,7 @@ describe("store", () => {
       floors: 0,
       party: 0,
       points: [],
+      chests: [],
     };
     store.applySnapshot(snap({ recent_runs: [run] }));
     expect(store.snapshot().recent_runs).toEqual([run]);

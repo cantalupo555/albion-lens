@@ -3,7 +3,11 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DungeonRunDTO, Snapshot } from "./api";
+import type { ChestCountDTO, DungeonRunDTO, RunChestDTO, Snapshot } from "./api";
+
+const api = vi.hoisted(() => ({ getRunChests: vi.fn() }));
+vi.mock("./api", () => api);
+
 import { formatDateTime } from "./format";
 import { applySnapshot, emptySnapshot } from "./store";
 import Dashboard from "./views/Dashboard";
@@ -34,6 +38,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     floors: 0,
     party: 1,
     points: [],
+    chests: [],
     ...partial,
   };
 }
@@ -53,6 +58,7 @@ afterEach(() => {
   dispose = undefined;
   document.body.innerHTML = "";
   vi.useRealTimers();
+  api.getRunChests.mockReset();
 });
 
 function show(partial: Partial<Snapshot>, view = Dungeons) {
@@ -282,5 +288,146 @@ describe("Dungeons view", () => {
     show({ active_dungeon: active({}) });
     expect(text(document.body)).not.toContain("No active dungeon run.");
     expect(text(document.body)).toContain("No dungeon runs yet.");
+  });
+});
+
+describe("chests", () => {
+  const kind = { name: "Common Chest", rarity: "Common", boss: false };
+  const chests: ChestCountDTO[] = [
+    { ...kind, count: 2 },
+    { name: "Rare Chest", rarity: "Rare", boss: true, count: 1 },
+    { name: "Treasure", rarity: "Legendary", boss: false, count: 1 },
+    { name: "Sack", rarity: "", boss: false, count: 1 },
+  ];
+  const item = { item: "T4_BAG", item_name: "Adept's Bag", quality: 2, amount: 1 };
+  const opened: RunChestDTO[] = [
+    {
+      ...kind,
+      opened_at: "2026-12-06T15:03:00Z",
+      items: [
+        { ...item, value: 20143, valued: true },
+        {
+          ...item,
+          item: "T4_SOUL",
+          item_name: "Soul",
+          quality: 0,
+          amount: 1200,
+          value: 155,
+          valued: true,
+        },
+        {
+          ...item,
+          item: "T4_RUNE",
+          item_name: "Rune",
+          quality: 0,
+          amount: 3,
+          value: 0,
+          valued: false,
+        },
+      ],
+    },
+    {
+      name: "Rare Chest",
+      rarity: "Rare",
+      boss: true,
+      opened_at: "2026-12-06T15:04:00Z",
+      items: [],
+    },
+  ];
+  const settle = async (ms = 0) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    flush();
+  };
+  const button = (card = cards()[0]) => card.querySelector("button");
+  const list = (card = cards()[0]) =>
+    [...card.querySelectorAll("section")].map((chest) => ({
+      title: text(chest.querySelector("header")),
+      items: [...chest.querySelectorAll("li")].map((li) =>
+        [...li.querySelectorAll("span.block")].map(text).join(" | "),
+      ),
+      text: text(chest),
+    }));
+
+  it("counts the opened ones by kind", () => {
+    show({ recent_runs: [run({ chests }), run({})] });
+    expect(text(cards()[0])).not.toContain("chests");
+    expect(button()).toBeNull();
+    const counts = [...cards()[1].querySelectorAll("li")];
+    expect(counts.map(text)).toEqual([
+      "2 × Common Chest",
+      "1 × Rare Chest (boss)",
+      "1 × Treasure (legendary)",
+      "1 × Sack",
+    ]);
+    expect(counts[1].className).toContain("text-zone");
+    expect(api.getRunChests).not.toHaveBeenCalled();
+  });
+
+  it("shows the items of one run at a time", async () => {
+    api.getRunChests.mockResolvedValue(opened);
+    const first = run({ entered_at: "2026-12-06T15:00:00Z", chests });
+    const last = run({ entered_at: "2026-12-06T16:00:00Z", chests });
+    show({ recent_runs: [first, last] });
+    button(cards()[1])?.click();
+    await settle();
+    expect(api.getRunChests).toHaveBeenLastCalledWith("2026-12-06T15:00:00Z");
+    expect(button(cards()[1])?.getAttribute("aria-expanded")).toBe("true");
+    expect(list(cards()[0])).toEqual([]);
+    expect(list(cards()[1])).toEqual([
+      {
+        title: "Common Chest20,298 silver",
+        items: [
+          "1 × Adept's Bag | Good · 20,143 silver",
+          "1,200 × Soul | 155 silver",
+          "3 × Rune | Unknown value",
+        ],
+        text: expect.any(String),
+      },
+      { title: "Rare Chest (boss)", items: [], text: "Rare Chest (boss)You took nothing from it." },
+    ]);
+    expect(cards()[1].querySelector("img")?.getAttribute("src")).toBe("/icons/T4_BAG.png");
+
+    // It stays with its run when a new one comes first.
+    const next = run({ entered_at: "2026-12-06T17:00:00Z", chests });
+    applySnapshot({ ...emptySnapshot(), recent_runs: [first, last, next] });
+    flush();
+    await settle();
+    expect(cards().map((card) => list(card).length)).toEqual([0, 0, 2]);
+
+    button(cards()[0])?.click();
+    await settle();
+    expect(api.getRunChests).toHaveBeenLastCalledWith("2026-12-06T17:00:00Z");
+    expect(cards().map((card) => list(card).length)).toEqual([2, 0, 0]);
+    button(cards()[0])?.click();
+    await settle();
+    expect(cards().map((card) => list(card).length)).toEqual([0, 0, 0]);
+  });
+
+  it("does not tell a value that is not known", async () => {
+    api.getRunChests.mockResolvedValue([{ ...opened[0], items: opened[0].items.slice(2) }]);
+    show({ recent_runs: [run({ chests })] });
+    button()?.click();
+    await settle();
+    expect(list()[0]).toMatchObject({ title: "Common Chest", items: ["3 × Rune | Unknown value"] });
+  });
+
+  it("goes on with the active run", async () => {
+    api.getRunChests.mockResolvedValue(opened.slice(1));
+    show({ active_dungeon: active({ chests }) });
+    button()?.click();
+    await settle();
+    expect(list().map((chest) => chest.text)).toEqual(["Rare Chest (boss)Nothing taken yet."]);
+    api.getRunChests.mockResolvedValue(opened);
+    applySnapshot({ ...emptySnapshot(), active_dungeon: active({ chests }) });
+    flush();
+    expect(list()).toHaveLength(1);
+    await settle(5000);
+    expect(list()).toHaveLength(2);
+    expect(api.getRunChests).toHaveBeenCalledTimes(2);
+
+    api.getRunChests.mockRejectedValue("gone");
+    await settle(5000);
+    expect(text(cards()[0])).toContain("Could not read the history: gone");
+    expect(list()).toHaveLength(2);
   });
 });

@@ -84,6 +84,7 @@ describe("wire fixture", () => {
         floors: 29,
         party: 27,
         points: [{ name: "Might", gained: 28.5 }],
+        chests: [{ name: "Rare Chest", rarity: "Rare", boss: true, count: 31 }],
       },
       recent_runs: [
         {
@@ -108,6 +109,7 @@ describe("wire fixture", () => {
           floors: 0,
           party: 0,
           points: [],
+          chests: [],
         },
       ],
       play_sessions: [

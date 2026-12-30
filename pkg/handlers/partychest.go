@@ -42,6 +42,7 @@ type partyChest struct {
 func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
+	h.looting.updateRarity(params)
 	unfinished := getGUIDs(params, 5)
 	if left := numbers(params, 5); unfinished == nil && (left == nil || len(left) > 0) {
 		return // a list that cannot be read does not mean that everyone finished

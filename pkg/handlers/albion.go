@@ -1147,7 +1147,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		handled = true
 
 	case events.EventNewLootChest:
-		h.handleLootSource(parameters)
+		h.handleChestSource(parameters)
 		h.handleNewLootChest(parameters)
 		handled = true
 

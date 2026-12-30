@@ -15,7 +15,7 @@ import PageHeader from "../components/PageHeader";
 import SummaryCard from "../components/SummaryCard";
 import Tabs from "../components/Tabs";
 import Toggle from "../components/Toggle";
-import { formatDateTime, formatElapsedMs, formatInt } from "../format";
+import { formatDateTime, formatElapsedMs, formatInt, QUALITIES } from "../format";
 import { createHistory } from "../history";
 
 const PERIODS: { id: keyof LootPeriods; label: string }[] = [
@@ -25,9 +25,6 @@ const PERIODS: { id: keyof LootPeriods; label: string }[] = [
   { id: "month", label: "30 days" },
   { id: "all", label: "All" },
 ];
-
-// The names that the game gives them, from 1 on.
-const QUALITIES = ["Normal", "Good", "Outstanding", "Excellent", "Masterpiece"];
 
 const noValue = (t: LootTotalsDTO | LootTakerDTO) => t.unvalued === t.amount;
 

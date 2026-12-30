@@ -64,6 +64,9 @@ type SessionHandle interface {
 	ResetFighters()
 	// SetDamageResetOnMap chooses whether each map change does the same.
 	SetDamageResetOnMap(on bool)
+	// RunChests returns the chests that the player opened in the dungeon run that began
+	// at that time.
+	RunChests(entered time.Time) []handlers.RunChest
 	// SourceName returns the name that players know for the source of a loot.
 	SourceName(from string) string
 	// ItemName returns the name that players know for the unique name of an item.
@@ -141,6 +144,13 @@ func (h managerHandle) ResetFighters() {
 	}
 }
 func (h managerHandle) SetDamageResetOnMap(on bool) { h.mgr.Service().SetDamageResetOnMap(on) }
+func (h managerHandle) RunChests(entered time.Time) []handlers.RunChest {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return nil
+	}
+	return handler.RunChests(entered)
+}
 func (h managerHandle) SourceName(from string) string {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {

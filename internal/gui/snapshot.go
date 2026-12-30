@@ -104,6 +104,8 @@ type DungeonRunDTO struct {
 	Party        int       `json:"party"`         // 0 in the runs of older versions
 	// Points are never null, and have only the kinds that were gained.
 	Points []RunPointsDTO `json:"points"`
+	// Chests are never null, and only have the ones that the player opened.
+	Chests []ChestCountDTO `json:"chests"`
 }
 
 // RunPointsDTO is what a run gave of one kind of points.
@@ -311,11 +313,11 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 
 	recent, active := h.RecentDungeonRuns(500)
 	if active != nil {
-		dto := toDungeonRunDTO(*active)
+		dto := toDungeonRunDTO(*active, h.SourceName)
 		snap.ActiveDungeon = &dto
 	}
 	for _, r := range recent {
-		snap.RecentRuns = append(snap.RecentRuns, toDungeonRunDTO(r))
+		snap.RecentRuns = append(snap.RecentRuns, toDungeonRunDTO(r, h.SourceName))
 	}
 	return snap
 }
@@ -334,7 +336,7 @@ func toPlaySessionDTOs(sessions []session.PlaySessionInfo) []PlaySessionDTO {
 	return dtos
 }
 
-func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
+func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) DungeonRunDTO {
 	if r.LootValue == 0 && r.LootUnvalued == 0 {
 		r.LootUnvalued = int64(r.Loot) // a run from before the value was kept
 	}
@@ -359,6 +361,7 @@ func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
 		Floors:       r.Floors,
 		Party:        r.Party,
 		Points:       []RunPointsDTO{},
+		Chests:       countChests(r.Chests, sourceName),
 	}
 	if r.Map != "" {
 		dto.Map = handlers.MapDisplay(r.Map)

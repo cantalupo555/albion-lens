@@ -168,7 +168,7 @@ func TestLootValueComesWithItsItems(t *testing.T) {
 	go func() {
 		defer close(done)
 		for range 20000 {
-			h.countLoot(1, 10000, now)
+			h.countLoot("", RunItem{Amount: 1, Value: 10000}, now)
 		}
 	}()
 	for running := true; running; {
