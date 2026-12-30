@@ -34,7 +34,7 @@ const (
 	Mobs = `<?xml version="1.0"?>
 <Mobs>
   <Mob uniquename="T5_MOB_KEEPER" tier="5"><Loot><Mob uniquename="NESTED" /></Loot></Mob>
-  <Mob uniquename="T4_MOB_RD_UNDEAD" tier="4" namelocatag="@mob_undead" />
+  <Mob uniquename="T4_MOB_RD_UNDEAD" tier="4" hitpointsmax="994" namelocatag="@mob_undead" />
 </Mobs>`
 	Localization = `<?xml version="1.0"?>
 <tmx><body>
@@ -124,6 +124,25 @@ const (
   <LootChest namelocatag="@LOOTCHEST_NAME_STANDARD" />
   <LootChestSpawnpointPersonal uniquename="SPAWN" namelocatag="@LEVEL_3" />
 </LootChests>`
+	Dungeons = `<?xml version="1.0"?>
+<randomdungeons><DifficultyLevels>
+  <difficultygroup name="default">
+    <difficulty level="0" mobmodifier="NONE" /><difficulty level="1" mobmodifier="DUNGEON_01" /><difficulty level="2" mobmodifier="DUNGEON_02" />
+  </difficultygroup>
+  <difficultygroup name="mists"><difficulty level="1" mobmodifier="MISTS_01" /><difficulty level="3" mobmodifier="MISTS_01" /></difficultygroup>
+</DifficultyLevels></randomdungeons>`
+	Settings = `<?xml version="1.0"?>
+<gamedata><ClusterDangerBonusTypes>
+  <ClusterDangerBonus type="black1" /><ClusterDangerBonus type="black2" mobbuff="ZONE_Q2" />
+  <ClusterDangerBonus type="dragon" mobbuff="MISTS_01" /><Other type="black3" mobbuff="MISTS_01" />
+</ClusterDangerBonusTypes></gamedata>`
+	Spells = `<?xml version="1.0"?>
+<spells>
+  <activespell uniquename="DUNGEON_01"><buffovertime type="hitpointsmaxbonus" value="0.25" /><buffovertime type="bonusdamagevsplayers" value="0.9" /></activespell>
+  <activespell uniquename="DUNGEON_02"><buffovertime type="hitpointsmaxbonus" value="0.5" /></activespell>
+  <activespell uniquename="MISTS_01"><buffovertime type="hitpointsmaxbonus" value="0.7" /></activespell>
+  <activespell uniquename="ZONE_Q2"><mobdamagemodifier value="1.9" /><mobhealthmodifier value="1.125"><not /></mobhealthmodifier><mobhealthmodifier /><buffovertime type="hitpointsmaxbonus" value="much" /></activespell>
+</spells>`
 )
 
 // Write puts the game's files in folder, encrypted as the game does. Changes
@@ -132,6 +151,7 @@ func Write(t testing.TB, folder string, changes map[string]string) {
 	t.Helper()
 	for name, content := range map[string]string{
 		"items": Items, "mobs": Mobs, "localization": Localization, "cluster/world": World, "personalseasons": Challenges, "factionwarfare": Factions, "standings": Standings, "lootchests": Chests,
+		"randomdungeons": Dungeons, "gamedata": Settings, "spells": Spells,
 	} {
 		if change, ok := changes[name]; ok {
 			content = change

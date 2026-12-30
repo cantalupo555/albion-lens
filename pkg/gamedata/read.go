@@ -27,6 +27,9 @@ var (
 	factionsFile     = "factionwarfare.bin"
 	standingsFile    = "standings.bin"
 	chestsFile       = "lootchests.bin"
+	dungeonsFile     = "randomdungeons.bin"
+	settingsFile     = "gamedata.bin"
+	spellsFile       = "spells.bin"
 	dataFiles        = []string{itemsFile, mobsFile, localizationFile, worldFile}
 )
 
@@ -283,7 +286,8 @@ func readMobs(folder string) ([]Mob, map[string]string, error) {
 				return
 			}
 			tier, _ := strconv.Atoi(attribute(element, "tier"))
-			mob := Mob{UniqueName: attribute(element, "uniquename"), Tier: tier}
+			health, _ := strconv.Atoi(attribute(element, "hitpointsmax"))
+			mob := Mob{UniqueName: attribute(element, "uniquename"), Tier: tier, Health: health}
 			mobs = append(mobs, mob)
 			key := strings.ToUpper(attribute(element, "namelocatag"))
 			if key == "" {
@@ -296,6 +300,79 @@ func readMobs(folder string) ([]Mob, map[string]string, error) {
 		err = fmt.Errorf("%s: no mobs", mobsFile)
 	}
 	return mobs, sources, err
+}
+
+// readMobHealth finds the spells that the game casts on the mobs of each level and
+// map, and how much health they give.
+func readMobHealth(folder string) MobHealth {
+	levels := make(map[int]string) // spells by level
+	inDefault := false
+	err := parseFile(folder, dungeonsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(_ int, element xml.StartElement) {
+			switch element.Name.Local {
+			case "difficultygroup": // the Mists and others have their own
+				inDefault = attribute(element, "name") == "default"
+			case "difficulty":
+				if level, _ := strconv.Atoi(attribute(element, "level")); inDefault && level > 0 {
+					levels[level] = attribute(element, "mobmodifier")
+				}
+			}
+		})
+	})
+	if err != nil || len(levels) == 0 {
+		return MobHealth{}
+	}
+	var zones []string
+	err = parseFile(folder, settingsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(_ int, element xml.StartElement) {
+			if element.Name.Local != "ClusterDangerBonus" || !strings.HasPrefix(attribute(element, "type"), "black") {
+				return // only the black zones have random dungeons and such a bonus
+			}
+			if spell := attribute(element, "mobbuff"); spell != "" {
+				zones = append(zones, spell)
+			}
+		})
+	})
+	if err != nil || len(zones) == 0 {
+		return MobHealth{}
+	}
+	factors := make(map[string]float64)
+	spell := ""
+	err = parseFile(folder, spellsFile, func(decoder *xml.Decoder) error {
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			if depth == 2 {
+				spell = attribute(element, "uniquename")
+				return
+			}
+			value, err := strconv.ParseFloat(attribute(element, "value"), 64)
+			switch {
+			case err != nil:
+			case element.Name.Local == "mobhealthmodifier":
+				factors[spell] = value
+			case element.Name.Local == "buffovertime" && attribute(element, "type") == "hitpointsmaxbonus":
+				factors[spell] = 1 + value
+			}
+		})
+	})
+	if err != nil {
+		return MobHealth{}
+	}
+	health := MobHealth{Levels: []float64{1}, Zones: []float64{1}}
+	for level := 1; level <= len(levels); level++ {
+		factor := factors[levels[level]]
+		if factor <= 0 {
+			return MobHealth{} // a wrong level would be worse than none
+		}
+		health.Levels = append(health.Levels, factor)
+	}
+	for _, zone := range zones {
+		factor := factors[zone]
+		if factor <= 0 {
+			return MobHealth{}
+		}
+		health.Zones = append(health.Zones, factor)
+	}
+	return health
 }
 
 // readChests returns the localization key of each chest by its unique name. It

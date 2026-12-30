@@ -66,7 +66,8 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{10, "T8_JOURNAL_FISHING_EMPTY", ""},
 			{11, "T8_JOURNAL_FISHING_FULL", "Journal (Full)"},
 		},
-		Mobs: []Mob{{"T5_MOB_KEEPER", 5}, {"T4_MOB_RD_UNDEAD", 4}},
+		Mobs:      []Mob{{"T5_MOB_KEEPER", 5, 0}, {"T4_MOB_RD_UNDEAD", 4, 994}},
+		MobHealth: MobHealth{Levels: []float64{1, 1.25, 1.5}, Zones: []float64{1, 1.125}},
 		Zones: []Zone{
 			{"3005", "Caerleon Market", "7", "CTY", "PLAYERCITY"},
 			{"9999", "New Peak", "6", "ROY", "OPENPVP_RED"},
@@ -143,7 +144,7 @@ func TestLoadReusesTheCacheUntilTheGameChanges(t *testing.T) {
 
 	other := t.TempDir()
 	gametest.Write(t, other, map[string]string{"mobs": `<Mobs><Mob uniquename="NEW" tier="8" /></Mobs>`})
-	if data, err := Load(other); err != nil || !slices.Equal(data.Mobs, []Mob{{"NEW", 8}}) {
+	if data, err := Load(other); err != nil || !slices.Equal(data.Mobs, []Mob{{"NEW", 8, 0}}) {
 		t.Errorf("another folder: %+v, %v", data, err)
 	}
 }
@@ -282,6 +283,58 @@ func TestLoadWithoutRanks(t *testing.T) {
 	write(gametest.Factions) // as after an update of the game
 	if data, err := Load(folder); err != nil || len(data.Ranks) != 3 || len(data.FactionDaily) != 3 {
 		t.Errorf("the new file was not read: %+v, %v", data, err)
+	}
+}
+
+func TestLoadWithoutMobHealth(t *testing.T) {
+	gametest.Isolate(t)
+	load := func(changes map[string]string) *Data {
+		t.Helper()
+		folder := t.TempDir()
+		gametest.Write(t, folder, changes)
+		data, err := Load(folder)
+		if err != nil || len(data.Mobs) == 0 {
+			t.Fatalf("%v: %+v, %v", changes, data, err)
+		}
+		return data
+	}
+	for _, changes := range []map[string]string{
+		{"randomdungeons": "<randomdungeons"},
+		{"randomdungeons": "<randomdungeons />"},
+		{"randomdungeons": strings.Replace(gametest.Dungeons, "DUNGEON_01", "UNKNOWN", 1)},
+		{"randomdungeons": strings.Replace(gametest.Dungeons, `level="2"`, `level="4"`, 1)},
+		{"gamedata": "<gamedata"},
+		{"gamedata": strings.Replace(gametest.Settings, "ZONE_Q2", "UNKNOWN", 1)},
+		{"gamedata": "<gamedata />"},
+		{"spells": strings.TrimSuffix(gametest.Spells, "</spells>")},
+	} {
+		if data := load(changes); len(data.MobHealth.Levels) != 0 || len(data.MobHealth.Zones) != 0 {
+			t.Errorf("%v: %+v", changes, data.MobHealth)
+		}
+	}
+	folder := t.TempDir()
+	gametest.Write(t, folder, nil)
+	last, err := Load(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, update := range []struct{ file, name, content, old, changed string }{
+		{dungeonsFile, "randomdungeons", gametest.Dungeons, `mobmodifier="DUNGEON_02"`, `mobmodifier="MISTS_01"`},
+		{settingsFile, "gamedata", gametest.Settings, `mobbuff="ZONE_Q2"`, `mobbuff="DUNGEON_01"`},
+		{spellsFile, "spells", gametest.Spells, `"0.25"`, `"0.375"`},
+	} {
+		content := strings.Replace(update.content, update.old, update.changed, 1)
+		content = strings.Replace(content, "?>", "?><!-- for another size -->", 1)
+		other := t.TempDir() // the rest of the game must stay as it was
+		gametest.Write(t, other, map[string]string{update.name: content})
+		if err := os.Rename(filepath.Join(other, update.file), filepath.Join(folder, update.file)); err != nil {
+			t.Fatal(err)
+		}
+		data, err := Load(folder)
+		if err != nil || len(data.MobHealth.Levels) == 0 || reflect.DeepEqual(data.MobHealth, last.MobHealth) {
+			t.Errorf("after an update of %s: %+v, %v", update.file, data.MobHealth, err)
+		}
+		last = data
 	}
 }
 
@@ -740,7 +793,7 @@ func TestLoadReadsALargeFile(t *testing.T) {
 	var mobs strings.Builder
 	for i := range 2000 {
 		name := fmt.Sprintf("%x", sha256.Sum256([]byte{byte(i), byte(i >> 8)})) // hard to compress
-		want = append(want, Mob{name, i%8 + 1})
+		want = append(want, Mob{name, i%8 + 1, 0})
 		fmt.Fprintf(&mobs, `<Mob uniquename="%s" tier="%d" />`, name, i%8+1)
 	}
 	gametest.Write(t, folder, map[string]string{"mobs": "<Mobs>" + mobs.String() + "</Mobs>"})

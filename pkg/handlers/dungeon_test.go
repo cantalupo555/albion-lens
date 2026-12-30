@@ -841,6 +841,13 @@ func TestDungeonEntranceMap(t *testing.T) {
 		}
 		enterFrom(h, "@RANDOMDUNGEON@a", tt.source)
 		enterFrom(h, "@RANDOMDUNGEON@b", "@RANDOMDUNGEON@a") // another floor
+		if got := h.GetActiveDungeon().Floors; got != 2 {
+			t.Errorf("%d floors after the second one", got)
+		}
+		enterFrom(h, "@RANDOMDUNGEON@a", "@RANDOMDUNGEON@b") // back to the first one
+		if got := h.GetActiveDungeon().Floors; got != 2 {
+			t.Errorf("%d floors, want 2", got)
+		}
 		if got := h.GetActiveDungeon().Map; got != tt.want {
 			t.Errorf("from %q with the source %q = %q, want %q", tt.before, tt.source, got, tt.want)
 		}
@@ -873,4 +880,84 @@ func TestDungeonPartySize(t *testing.T) {
 	five := guidList(testGUID(1), testGUID(5), testGUID(6), testGUID(7), testGUID(8))
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: five, 9: []string{"Hero", "E", "F", "G", "H"}})
 	check("another party", 5)
+}
+
+func TestDungeonLevelAndKindFromMobs(t *testing.T) {
+	h := NewAlbionHandler()
+	const solo, veteran, avalon, boss, summon, statue, elite, small, tiny, outside = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+	h.LoadGameData(&gamedata.Data{
+		Mobs: []gamedata.Mob{
+			solo:    {UniqueName: "T5_MOB_RD_MORGANA_SOLDIER", Tier: 5, Health: 994},
+			veteran: {UniqueName: "T5_MOB_RD_MORGANA_SOLDIER_VETERAN", Tier: 5, Health: 994},
+			avalon:  {UniqueName: "T5_MOB_RD_AVALON_GUARD", Tier: 5, Health: 994},
+			boss:    {UniqueName: "T5_MOB_RD_MORGANA_BOSS", Tier: 5, Health: 994},
+			summon:  {UniqueName: "T5_MOB_RD_MORGANA_IMP_SUMMON", Tier: 5, Health: 994},
+			statue:  {UniqueName: "T5_MOB_RD_STATUE", Tier: 5},
+			elite:   {UniqueName: "T5_MOB_RD_KEEPER_ELITE", Tier: 5},
+			small:   {UniqueName: "T5_MOB_RD_MORGANA_BAT", Tier: 5, Health: 38},
+			tiny:    {UniqueName: "T5_MOB_RD_MORGANA_RAT", Tier: 5, Health: 12},
+			outside: {UniqueName: "T5_MOB_ROAMING_MORGANA", Tier: 5, Health: 994},
+		},
+		// As in the game.
+		MobHealth: gamedata.MobHealth{Levels: []float64{1, 1.16, 1.36, 1.58, 1.84}, Zones: []float64{1, 1.05, 1.1, 1.15, 1.2, 1.25}},
+	})
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(solo + inGameMobIndexOffset), 14: int64(994)}) // outside
+	type seen struct {
+		mob    int
+		health int64
+	}
+	const unknown, group = DungeonModeUnknown, DungeonModeStandard
+	for _, tt := range []struct {
+		name  string
+		mobs  []seen
+		mode  DungeonMode
+		level int
+	}{
+		{"nothing", nil, unknown, -1},
+		{"level 0", []seen{{solo, 994}}, DungeonModeSolo, 0},
+		{"level 0 of a dangerous map", []seen{{solo, 1143}}, DungeonModeSolo, 0},
+		{"level 1", []seen{{solo, 1153}}, DungeonModeSolo, 1},
+		{"level 2 of a dangerous map", []seen{{solo, 1622}}, DungeonModeSolo, 2},
+		{"level 4", []seen{{solo, 1828}}, DungeonModeSolo, 4},
+		{"unknown health", []seen{{solo, 1300}, {solo, 992}, {solo, 996}}, DungeonModeSolo, -1},
+		{"cut to a whole number", []seen{{solo, 995}}, DungeonModeSolo, 0},
+		{"the first level stays", []seen{{solo, 994}, {solo, 1153}}, DungeonModeSolo, 0},
+		{"too small to tell", []seen{{small, 44}}, DungeonModeSolo, -1},
+		{"another one tells", []seen{{small, 44}, {solo, 1153}}, DungeonModeSolo, 1},
+		{"one level on two maps", []seen{{tiny, 27}}, DungeonModeSolo, 4},
+		{"others", []seen{{boss, 994}, {summon, 994}, {outside, 994}, {statue, 1}, {elite, 1}}, unknown, -1},
+		{"group", []seen{{veteran, 1351}}, group, 2},
+		{"group after a mob without a mark", []seen{{solo, 994}, {veteran, 994}, {solo, 994}}, group, 0},
+		{"a mob that does not tell after one that does", []seen{{solo, 994}, {statue, 1}, {elite, 1}}, DungeonModeSolo, 0},
+		{"Avalonian", []seen{{avalon, 994}}, DungeonModeAvalon, 0},
+	} {
+		now := fameDay1
+		h.EnterDungeon(now)
+		for _, m := range tt.mobs {
+			sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(m.mob + inGameMobIndexOffset), 14: m.health})
+		}
+		got := h.GetActiveDungeon()
+		if got.Mode != tt.mode || got.Level != tt.level {
+			t.Errorf("%s = %v, level %d, want %v, %d", tt.name, got.Mode, got.Level, tt.mode, tt.level)
+		}
+		if closes := !got.CloseAt.IsZero(); closes == (tt.mode == DungeonModeAvalon) {
+			t.Errorf("%s: the entrance closes at %v", tt.name, got.CloseAt)
+		}
+	}
+
+	h.EnterDungeon(fameDay1)
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(small + inGameMobIndexOffset), 14: byte(87)}) // as the game sends a low number
+	if got := h.GetActiveDungeon().Level; got != 4 {
+		t.Errorf("level from little health = %d", got)
+	}
+
+	// A chest knows better than a mob, and a mob does not change what it told.
+	h.UpdateActiveRunMode(DungeonModeSolo)
+	if got := h.GetActiveDungeon(); got.Mode != DungeonModeSolo || !got.CloseAt.Equal(fameDay1.Add(DungeonCloseTimeout)) {
+		t.Errorf("after a chest = %v, closes at %v", got.Mode, got.CloseAt)
+	}
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(veteran + inGameMobIndexOffset), 14: int64(994)})
+	if got := h.GetActiveDungeon().Mode; got != DungeonModeSolo {
+		t.Errorf("a mob after the chest = %v", got)
+	}
 }

@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"maps"
+	"math"
 	"strings"
 	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 )
 
 // DungeonCloseTimeout is how long the entrance stays open for other players after we
@@ -90,7 +93,7 @@ type DungeonRun struct {
 	Mode      DungeonMode `json:"mode"`
 	Faction   string      `json:"faction"` // "", Keeper, Heretic, Morgana, Undead, Avalon
 	Tier      int         `json:"tier"`    // -1 unknown; 0-7 (mob tier - 1 per reference)
-	Level     int         `json:"level"`   // -1 unknown (deferred — needs exit-position catalog)
+	Level     int         `json:"level"`   // -1 unknown; 0-4
 	Status    RunStatus   `json:"status"`
 	CloseAt   time.Time   `json:"close_at"` // when the entrance closes, zero if it does not
 
@@ -111,13 +114,17 @@ type DungeonRun struct {
 	// Only the kinds that were gained are there.
 	Points map[PointKind]int64 `json:"points,omitempty"`
 
-	Map   string `json:"map,omitempty"`   // index of the map with the entrance, if known
-	Party int    `json:"party,omitempty"` // most players in the party at once, 1 without one
+	Map string `json:"map,omitempty"` // index of the map with the entrance, if known
+	// Floors are the ones the player was on, 0 in the runs of older versions.
+	Floors int `json:"floors,omitempty"`
+	Party  int `json:"party,omitempty"` // most players in the party at once, 1 without one
 
 	// Snapshot of session counters at entry (internal, for delta computation).
 	// These unexported fields are NOT serialized; restored runs always have
 	// Status != Active, so no delta computation is needed after load.
 	snapFame         int64
+	floors           map[string]bool // by the index of their map
+	modeFromMob      bool            // a chest or shrine knows better
 	snapSilver       int64
 	snapRespec       int64
 	snapRespecSilver int64
@@ -186,13 +193,70 @@ func ClassifyDungeonFaction(uniqueName string) string {
 type mobEntry struct {
 	UniqueName string
 	Tier       int
+	Health     int
 }
 
 // MobDatabase maps server mob indices to mob data for tier classification.
 // The index is the position in the game's list + InGameMobIndexOffset.
 type MobDatabase struct {
 	mobs   []mobEntry
+	health gamedata.MobHealth
 	loaded bool
+}
+
+// randomDungeonMob returns a common mob of random dungeons by its server index. The
+// others, such as bosses and what they summon, do not follow the same rules.
+func (db *MobDatabase) randomDungeonMob(mobIndex int) (mobEntry, bool) {
+	if db == nil {
+		return mobEntry{}, false
+	}
+	i := mobIndex - inGameMobIndexOffset
+	if i < 0 || i >= len(db.mobs) || !isReliableRandomDungeonTierMob(db.mobs[i]) {
+		return mobEntry{}, false
+	}
+	return db.mobs[i], true
+}
+
+// RandomDungeonLevel returns the level of a random dungeon from the health of one of
+// its mobs, or -1 when it does not tell. The game multiplies the health in its files by
+// the level of the dungeon and by the danger of the map outside.
+func (db *MobDatabase) RandomDungeonLevel(mobIndex int, maxHealth int64) int {
+	mob, ok := db.randomDungeonMob(mobIndex)
+	if !ok {
+		return -1
+	}
+	found := -1
+	for level, byLevel := range db.health.Levels {
+		for _, byZone := range db.health.Zones {
+			if math.Abs(float64(mob.Health)*byLevel*byZone-float64(maxHealth)) > 1 { // cut to a whole number
+				continue
+			}
+			if found >= 0 && found != level {
+				return -1 // too little health to tell them apart
+			}
+			found = level
+		}
+	}
+	return found
+}
+
+// RandomDungeonMode returns the kind of random dungeon that a mob is of. Those of the
+// group ones are named VETERAN, and those of the solo ones have no such mark.
+func (db *MobDatabase) RandomDungeonMode(mobIndex int) DungeonMode {
+	mob, ok := db.randomDungeonMob(mobIndex)
+	if !ok {
+		return DungeonModeUnknown
+	}
+	name := strings.ToUpper(mob.UniqueName)
+	switch faction := ClassifyDungeonFaction(name); {
+	case faction == "Avalon":
+		return DungeonModeAvalon
+	case strings.Contains(name, "_VETERAN"):
+		return DungeonModeStandard
+	case faction == "" || strings.Contains(name, "_ELITE"):
+		return DungeonModeUnknown
+	}
+	return DungeonModeSolo
 }
 
 // GetRandomDungeonMobTier looks up a mob by server index and returns its
@@ -200,18 +264,10 @@ type MobDatabase struct {
 // Returns -1 when the mob is not a reliable indicator or the index is out of
 // range. Mirrors MobsData.GetRandomDungeonMobTierByIndex.
 func (db *MobDatabase) GetRandomDungeonMobTier(mobIndex int) int {
-	if db == nil || !db.loaded {
-		return -1
+	if mob, ok := db.randomDungeonMob(mobIndex); ok && db.loaded {
+		return mob.Tier - 1
 	}
-	dataIndex := mobIndex - inGameMobIndexOffset
-	if dataIndex < 0 || dataIndex >= len(db.mobs) {
-		return -1
-	}
-	mob := db.mobs[dataIndex]
-	if !isReliableRandomDungeonTierMob(mob) {
-		return -1
-	}
-	return mob.Tier - 1
+	return -1
 }
 
 // RandomDungeonFaction returns the faction of a mob of random dungeons by its server
@@ -248,10 +304,10 @@ func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 // EnterDungeon starts a new dungeon run. If a run is already active, it is
 // closed (deltas computed, Status=Done) before the new run is created.
 // Session counters are snapshotted for per-run delta attribution.
-func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, "") }
+func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, "", "") }
 
-// enterDungeon also tells the map that has the entrance.
-func (h *AlbionHandler) enterDungeon(now time.Time, entrance string) {
+// enterDungeon also tells the map that has the entrance and that of the first floor.
+func (h *AlbionHandler) enterDungeon(now time.Time, entrance, floor string) {
 	h.fameMu.Lock() // the party must not change before the run can follow it
 	defer h.fameMu.Unlock()
 	h.dungeonMu.Lock()
@@ -272,6 +328,8 @@ func (h *AlbionHandler) enterDungeon(now time.Time, entrance string) {
 		Status:           RunStatusActive,
 		CloseAt:          now.Add(DungeonCloseTimeout),
 		Map:              entrance,
+		Floors:           1,
+		floors:           map[string]bool{floor: true},
 		Party:            h.party.size(),
 		snapFame:         snap.Fame,
 		snapSilver:       snap.Silver,
@@ -362,6 +420,16 @@ func (h *AlbionHandler) countRunPoints(kind PointKind, gained int64) {
 	h.activeRun.Points[kind] += gained
 }
 
+// enterFloor counts another floor of the active run, unless the player was on it before.
+func (h *AlbionHandler) enterFloor(floor string) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if h.activeRun != nil {
+		h.activeRun.floors[floor] = true
+		h.activeRun.Floors = len(h.activeRun.floors)
+	}
+}
+
 // partyChanged keeps the largest party of the active run. The caller holds fameMu.
 func (h *AlbionHandler) partyChanged() {
 	h.dungeonMu.Lock()
@@ -372,15 +440,40 @@ func (h *AlbionHandler) partyChanged() {
 }
 
 // UpdateActiveRunMode sets the mode on the active run if it is currently
-// Unknown. Thread-safe.
+// Unknown, or was only told by a mob. Thread-safe.
 func (h *AlbionHandler) UpdateActiveRunMode(mode DungeonMode) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if h.activeRun != nil && h.activeRun.Mode == DungeonModeUnknown && mode != DungeonModeUnknown {
-		h.activeRun.Mode = mode
-		if mode == DungeonModeAvalon {
-			h.activeRun.CloseAt = time.Time{} // its entrance does not close
-		}
+	r := h.activeRun
+	if r != nil && (r.Mode == DungeonModeUnknown || r.modeFromMob) && mode != DungeonModeUnknown {
+		r.setMode(mode)
+		r.modeFromMob = false
+	}
+}
+
+func (r *DungeonRun) setMode(mode DungeonMode) {
+	r.Mode = mode
+	r.CloseAt = r.EnteredAt.Add(DungeonCloseTimeout)
+	if mode == DungeonModeAvalon {
+		r.CloseAt = time.Time{} // its entrance does not close
+	}
+}
+
+// updateFromMob takes what a mob in sight tells about the active run. The first one
+// decides, but a mob without a mark must not hide a kind that others are named after.
+func (h *AlbionHandler) updateFromMob(mode DungeonMode, level int) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	r := h.activeRun
+	if r == nil {
+		return
+	}
+	if r.Level < 0 {
+		r.Level = level
+	}
+	if mode != DungeonModeUnknown && (r.Mode == DungeonModeUnknown || r.modeFromMob && r.Mode == DungeonModeSolo) {
+		r.setMode(mode)
+		r.modeFromMob = true
 	}
 }
 
