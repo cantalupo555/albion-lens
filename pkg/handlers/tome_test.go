@@ -94,6 +94,36 @@ func TestTomeFameRightAfterLaunch(t *testing.T) {
 	}
 }
 
+func TestTomeOfANewCharacter(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	const total = 14285830200608
+	for range 2 {
+		sendEvent(h, events.EventUpdateFame, photon.MapParams{0: int32(1391150), 1: int64(total), 2: int32(10000000), 7: int32(504)})
+	}
+	if got := h.GetTotalFame(); got != 2000 {
+		t.Errorf("two tomes gave %d fame", got)
+	}
+	h.fameHistory.mu.Lock()
+	defer h.fameHistory.mu.Unlock()
+	c := h.fameHistory.characters["Hero"]
+	if d := c.Days[now.Format("2006-01-02")]; c.StartTotal != total/10000 || d.Gained != 0 || d.Away != 0 {
+		t.Errorf("the history has the fame of the tomes: %+v", c)
+	}
+}
+
+// The character is found by the total, which a tome does not change.
+func TestTomeIdentifiesTheCharacter(t *testing.T) {
+	h := NewAlbionHandler()
+	h.nowFunc = func() time.Time { return fameDay1 }
+	const total = 14285830200608
+	h.fameHistory.record("Hero", 0, total/10000, fameDay1)
+	sendEvent(h, events.EventUpdateFame, photon.MapParams{0: int32(1391150), 1: int64(total), 2: int32(10000000), 7: int32(504)})
+	if got := h.GetLocalPlayer(); got != "Hero" {
+		t.Errorf("the character is %q", got)
+	}
+}
+
 func TestTomeNextToAFish(t *testing.T) {
 	h := fishHandler()
 	const total = 50000000000
