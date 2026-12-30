@@ -155,7 +155,7 @@ func (f *fameHistory) typingLocked(name string, now time.Time) {
 // recordLocked reports whether the total belongs to the character.
 func (f *fameHistory) recordLocked(name string, before, total int64, now time.Time) bool {
 	if name == "" {
-		return false // not known until the next map change
+		return false // not known yet
 	}
 	day := now.Format("2006-01-02")
 	c, known := f.characters[name]
@@ -411,12 +411,15 @@ func (f *fameHistory) replace(characters map[string]CharacterFame) {
 }
 
 // handleCharacterStats reads the profile the game sends when the player opens
-// one. Only the local character's is kept. Until the first map change the
-// name is unknown, so a profile opened before it is ignored.
+// one. Only the local character's is kept. It may also tell who that is.
 func (h *AlbionHandler) handleCharacterStats(params photon.Params) {
 	h.fameMu.Lock() // a fame event must not see the history change halfway
 	defer h.fameMu.Unlock()
+	if h.localObject == 0 {
+		h.setLocalObject(params) // ours, whoever the profile is of
+	}
 	name := getString(params, 1)
+	h.identifyByProfile(name, number(params, 7)/10000)
 	if name == "" || name != h.GetLocalPlayer() {
 		return
 	}

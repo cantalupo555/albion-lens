@@ -147,7 +147,7 @@ export default function Damage() {
           <Show when={data()}>
             <EmptyState
               title="No fights yet."
-              hint="Hit something or heal someone with Albion Lens open. If it does not show up, change maps once."
+              hint="Hit something or heal someone with Albion Lens open."
             />
           </Show>
         }

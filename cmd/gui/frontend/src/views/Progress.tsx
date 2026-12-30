@@ -36,7 +36,6 @@ import {
   summarize,
 } from "../progress";
 import { loadProgressChoice, saveProgressChoice } from "../settingsStorage";
-import { snapshot } from "../store";
 
 const MODES: { id: Choice["mode"]; label: string }[] = [
   { id: "gain", label: "Gain per day" },
@@ -396,23 +395,13 @@ export default function Progress() {
           {error()}
         </p>
       </Show>
-      {/* The game names the character only on login and when a map loads. */}
-      <Show when={snapshot().online && !snapshot().player}>
-        <p
-          role="status"
-          class="mb-4 rounded-xl border border-gold/30 bg-panel-2 p-4 text-sm text-gold-bright"
-        >
-          Change maps or log in again so Albion Lens can tell which character you are playing. Fame
-          earned before that is added with your next gain.
-        </p>
-      </Show>
       <Show
         when={character()}
         fallback={
           <Show when={progress()}>
             <EmptyState
               title="No progress yet."
-              hint="Play with Albion Lens open: change maps once, then gain some fame or open your profile in the game."
+              hint="Play with Albion Lens open: gain some fame or open your profile in the game."
             />
           </Show>
         }

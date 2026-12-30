@@ -27,7 +27,9 @@ export default function TopBar() {
         )}
         {item(
           "Zone",
-          () => snapshot().zone.display || "Not detected yet",
+          () =>
+            snapshot().zone.display ||
+            (snapshot().online ? "Change maps to see it" : "Not detected yet"),
           () => snapshot().zone.display !== "",
         )}
         <Show when={snapshot().balance}>
