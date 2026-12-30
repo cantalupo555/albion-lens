@@ -8,7 +8,9 @@
       "overhealing": 0,
       "combat_ms": 40000,
       "dps": 150,
-      "hps": 3
+      "hps": 3,
+      "weapon": "T8_MAIN_SWORD@1",
+      "weapon_name": "Elder's Broadsword"
     },
     {
       "name": "Ally",
@@ -18,7 +20,9 @@
       "overhealing": 495,
       "combat_ms": 10000,
       "dps": 300,
-      "hps": 151
+      "hps": 151,
+      "weapon": "",
+      "weapon_name": ""
     },
     {
       "name": "",
@@ -28,7 +32,9 @@
       "overhealing": 0,
       "combat_ms": 200,
       "dps": 1000,
-      "hps": 0
+      "hps": 0,
+      "weapon": "",
+      "weapon_name": ""
     },
     {
       "name": "Poison",
@@ -38,7 +44,9 @@
       "overhealing": 0,
       "combat_ms": 0,
       "dps": 0,
-      "hps": 0
+      "hps": 0,
+      "weapon": "",
+      "weapon_name": ""
     }
   ],
   "error": ""

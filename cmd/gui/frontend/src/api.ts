@@ -1,4 +1,4 @@
-import { Call, Events } from "@wailsio/runtime";
+import { Call, Clipboard, Events } from "@wailsio/runtime";
 
 // Wire DTOs mirroring internal/gui snapshot.go JSON shapes. The golden
 // fixture in internal/gui/testdata/snapshot.json guards this shape.
@@ -498,6 +498,8 @@ export interface FighterDTO {
   combat_ms: number;
   dps: number; // per second of combat, 0 without any
   hps: number;
+  weapon: string; // unique name, empty until it is known
+  weapon_name: string;
 }
 
 export interface DamageDTO {
@@ -510,12 +512,24 @@ export const METHOD_GET_DAMAGE =
 export const METHOD_RESET_DAMAGE =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.ResetDamage";
 
+export const METHOD_SET_DAMAGE_RESET =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDamageResetOnMap";
+
 export function getDamage(): Promise<DamageDTO> {
   return Call.ByName(METHOD_GET_DAMAGE) as Promise<DamageDTO>;
 }
 
 export function resetDamage(): Promise<void> {
   return Call.ByName(METHOD_RESET_DAMAGE) as Promise<void>;
+}
+
+/** Chooses whether each map change starts the damage meter from zero. */
+export function setDamageResetOnMap(on: boolean): Promise<void> {
+  return Call.ByName(METHOD_SET_DAMAGE_RESET, on) as Promise<void>;
+}
+
+export function copyText(text: string): Promise<void> {
+  return Clipboard.SetText(text);
 }
 
 export const METHOD_GET_GATHERING =

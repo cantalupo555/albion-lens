@@ -1,9 +1,9 @@
 import { Errored, flush, onCleanup, onSettled, Show } from "solid-js";
-import { getSnapshot, onEvents, onLog, onSnapshot, setDebug } from "./api";
+import { getSnapshot, onEvents, onLog, onSnapshot, setDamageResetOnMap, setDebug } from "./api";
 import Sidebar, { viewLabel } from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import UpdateNotice from "./components/UpdateNotice";
-import { loadDebugPreference } from "./settingsStorage";
+import { loadDamageResetPreference, loadDebugPreference } from "./settingsStorage";
 import {
   activeView,
   loadError,
@@ -42,6 +42,10 @@ export default function App() {
     loadDebugPreference,
   });
   void lookForUpdate();
+  // The backend forgets it between runs.
+  if (loadDamageResetPreference()) {
+    void setDamageResetOnMap(true).catch(() => {});
+  }
 
   // Keyboard view switching (TUI tab parity). Registered in onSettled so
   // SSR rendering never touches window; removed on cleanup. Focus moves

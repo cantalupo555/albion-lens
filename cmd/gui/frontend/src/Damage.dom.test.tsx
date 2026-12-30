@@ -7,10 +7,15 @@ import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DamageDTO } from "./api";
 
-const api = vi.hoisted(() => ({ getDamage: vi.fn(), resetDamage: vi.fn() }));
+const api = vi.hoisted(() => ({
+  copyText: vi.fn(),
+  getDamage: vi.fn(),
+  resetDamage: vi.fn(),
+  setDamageResetOnMap: vi.fn(),
+}));
 vi.mock("./api", () => api);
 
-import Damage from "./views/Damage";
+import Damage, { summary } from "./views/Damage";
 
 // Written by the backend's test, so that both sides agree on the format.
 const read = (): DamageDTO =>
@@ -28,6 +33,13 @@ let dispose: (() => void) | undefined;
 beforeEach(() => {
   vi.useFakeTimers();
   api.resetDamage.mockResolvedValue(undefined);
+  api.copyText.mockResolvedValue(undefined);
+  api.setDamageResetOnMap.mockResolvedValue(undefined);
+  const saved = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
 });
 
 afterEach(() => {
@@ -38,6 +50,9 @@ afterEach(() => {
   vi.useRealTimers();
   api.getDamage.mockReset();
   api.resetDamage.mockReset();
+  api.copyText.mockReset();
+  api.setDamageResetOnMap.mockReset();
+  vi.unstubAllGlobals();
 });
 
 async function settle(ms = 0) {
@@ -63,7 +78,7 @@ const press = (label: string) => {
 };
 const rows = () =>
   [...document.querySelectorAll("#damage-meter tbody tr")].map((tr) =>
-    [...tr.querySelectorAll("td")].map((td) => td.textContent?.trim()),
+    [...tr.querySelectorAll("td")].map((td) => td.textContent?.replace("⚔️", "").trim()),
   );
 const bars = () =>
   [...document.querySelectorAll<HTMLElement>("#damage-meter [style]")].map((bar) => [
@@ -154,4 +169,91 @@ it("tells when the meter could not be read", async () => {
   await settle(1000);
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(rows()).toHaveLength(4);
+});
+
+it("shows the weapon of each player, and follows a change", async () => {
+  const data = read();
+  await open(data);
+  const icons = () =>
+    [...document.querySelectorAll("#damage-meter tbody tr")].map((tr) => [
+      tr.querySelector("[title]")?.getAttribute("title"),
+      tr.querySelector("img")?.getAttribute("src"),
+    ]);
+  expect(icons()).toEqual([
+    ["Elder's Broadsword", "/icons/T8_MAIN_SWORD@1.png"],
+    ["Weapon not known yet", undefined],
+    ["Weapon not known yet", undefined],
+    ["Weapon not known yet", undefined],
+  ]);
+  document.querySelector("#damage-meter img")?.dispatchEvent(new Event("error"));
+  flush();
+  expect(icons()[0]?.[1]).toBeUndefined(); // no picture of it
+  const next = read();
+  next.fighters = next.fighters.map((f) => ({ ...f, weapon: "T4_2H_BOW", weapon_name: "Bow" }));
+  api.getDamage.mockResolvedValue(next);
+  await settle(1000);
+  expect(icons()[0]).toEqual(["Bow", "/icons/T4_2H_BOW.png"]);
+});
+
+it("sums up the fight in one line", () => {
+  const { fighters } = read();
+  const [hero, ally] = fighters as [(typeof fighters)[0], (typeof fighters)[0]];
+  expect(summary(fighters, "damage")).toBe(
+    "Damage: 1. Hero 6,000 (60.0%, 150 DPS) | 2. Ally 3,000 (30.0%, 300 DPS) | 3. Unknown 1,000 (10.0%, 1,000 DPS)",
+  );
+  expect(summary([hero, ally], "dps")).toBe(
+    "Damage: 1. Ally 3,000 (33.3%, 300 DPS) | 2. Hero 6,000 (66.7%, 150 DPS)",
+  );
+  expect(summary([hero, ally], "healing")).toBe(
+    "Healing: 1. Ally 1,505 (93.8%, 151 HPS) | 2. Hero 100 (6.2%, 3 HPS)",
+  );
+  expect(summary([hero, ally], "hps")).toContain("Healing: 1. Ally");
+  expect(summary([{ ...hero, combat_ms: 0 }], "damage")).toBe("Damage: 1. Hero 6,000 (100.0%)");
+  expect(summary(Array(7).fill(hero), "damage").split(" | ")).toHaveLength(5);
+  expect(summary([{ ...hero, healing: 0 }], "healing")).toBe("");
+});
+
+it("copies what the bars show", async () => {
+  await open({ fighters: [], error: "" });
+  const button = () =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Cop"));
+  expect(button()?.disabled).toBe(true);
+  await open(read());
+  expect(button()?.disabled).toBe(false);
+  press("Healing");
+  press("Copy summary");
+  await settle();
+  expect(api.copyText.mock.calls).toEqual([[summary(read().fighters, "healing")]]);
+  expect(button()?.textContent).toBe("Copied");
+  await settle(2000);
+  expect(button()?.textContent).toBe("Copy summary");
+  api.copyText.mockRejectedValueOnce(new Error("no clipboard"));
+  press("Copy summary");
+  await settle();
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("no clipboard");
+  expect(button()?.textContent).toBe("Copy summary");
+});
+
+it("resets on each map only when it is chosen, and remembers it", async () => {
+  const label = "Reset on map change";
+  const on = () =>
+    [...document.querySelectorAll('[role="switch"]')]
+      .find((b) => b.textContent === label)
+      ?.getAttribute("aria-checked");
+  await open(read());
+  expect(on()).toBe("false");
+  api.setDamageResetOnMap.mockRejectedValueOnce(new Error("not started"));
+  press(label);
+  await settle();
+  expect(on()).toBe("false");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("not started");
+  press(label);
+  await settle();
+  expect(on()).toBe("true");
+  await open(read());
+  expect(on()).toBe("true");
+  press(label);
+  await settle();
+  expect(on()).toBe("false");
+  expect(api.setDamageResetOnMap.mock.calls).toEqual([[true], [true], [false]]);
 });
