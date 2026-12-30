@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({ getProgress: vi.fn() }));
 vi.mock("./api", () => api);
 
 import { REFRESH_MS } from "./history";
+import { applySnapshot, emptySnapshot } from "./store";
 import Progress from "./views/Progress";
 
 const profile = (date: string, pve: number) => ({
@@ -670,6 +671,12 @@ it("groups what can be shown", async () => {
 it("explains what is missing", async () => {
   await open({ characters: [] });
   expect(text()).toContain("No progress yet.");
+  expect(text()).toContain("gain some fame or open your profile in the game.");
+  expect(text()).not.toContain("change maps");
+  applySnapshot({ ...emptySnapshot(), online: true });
+  flush();
+  expect(text()).not.toContain("does not know yet"); // the notice is above every page
+  applySnapshot(emptySnapshot());
   await open({ characters: [hero({ profiles: [], types: null })] });
   expect(text()).toContain("No fame by type yet.");
   const days = [day("2026-12-25", 1300, 300, 0), day("2026-12-27", 2900, 600, 1000, 5)];

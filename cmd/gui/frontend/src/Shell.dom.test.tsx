@@ -172,8 +172,16 @@ it("tells how to be recognized until the character is known", () => {
   const notice = () => document.querySelector("#character-notice");
   open();
   expect(notice()).toBeNull(); // the game is closed
+  const live = document.querySelector('header ~ [role="status"]');
+  expect(live?.textContent).toBe(""); // there from the start, to be read when it fills
   applySnapshot({ ...emptySnapshot(), online: true });
   flush();
+  expect(live?.contains(notice())).toBe(true);
+  expect([...(notice()?.querySelectorAll("p") ?? [])].map((p) => p.textContent)).toEqual([
+    "Albion Lens does not know yet which character you are playing.",
+    "Any of these in the game can tell:",
+    "If you played with Albion Lens closed, gain some fame and also open your profile.",
+  ]);
   const ways = [...document.querySelectorAll("#character-notice li")].map((li) => li.textContent);
   expect(ways).toHaveLength(4);
   for (const way of ["silver", "fame", "profile", "Change maps"]) {

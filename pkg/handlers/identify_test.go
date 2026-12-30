@@ -60,10 +60,12 @@ func TestIdentifyByFame(t *testing.T) {
 
 func TestIdentifiedGainCounts(t *testing.T) {
 	h := midMap(t, map[string]int64{"Hero": 5_000_000})
+	// The harvest ends just before the gain that tells who we are, and is not lost.
+	sendEvent(h, events.EventHarvestFinished, photon.MapParams{5: int64(3)})
 	sendFame(h, 5_000_400, 400)
 	sendFame(h, 5_000_900, 500)
 	checkFame(t, h, "Hero", 5_000_000, 5_000_900, map[string]FameDay{
-		"2026-12-27": {Total: 5_000_900, Gained: 900},
+		"2026-12-27": {Total: 5_000_900, Gained: 900, Gathering: 400},
 	})
 	joinAs(h, "Alt") // the game has the last word
 	if got := h.GetLocalPlayer(); got != "Alt" {
@@ -118,9 +120,9 @@ func TestSeenProfilesAreBounded(t *testing.T) {
 	h := NewAlbionHandler()
 	for i := range int64(3 * maxSeenProfiles) {
 		openProfile(h, profileOf(string(rune('A'+i)), 1_000_000+i))
-	}
-	if n := len(h.seenProfiles); n == 0 || n > maxSeenProfiles {
-		t.Errorf("%d profiles kept", n)
+		if n := len(h.seenProfiles); n == 0 || n > maxSeenProfiles {
+			t.Fatalf("%d profiles kept after %d", n, i+1)
+		}
 	}
 	joinAs(h, "Hero")
 	if len(h.seenProfiles) != 0 {
