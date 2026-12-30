@@ -106,6 +106,13 @@ func TestDungeonChests(t *testing.T) {
 	chestState(h, 5, 6, byte(1))
 	takeFromOpen(h, 5, 11) // it was not seen open
 	want = append(want, RunChest{Name: solo, Rarity: -1, OpenedAt: now, Items: []RunItem{{Item: item, Amount: 2, Value: 2 * 8847709}}})
+	dropBag(h, 9, mobName)
+	chestState(h, 9, 7, byte(1))
+	openContainer(h, 9, 17) // not a chest
+	seeChest(h, 10, boss)
+	chestState(h, 10, 8, byte(3))
+	openContainer(h, 10, 18)
+	want = append(want, RunChest{Name: boss, Rarity: 3, OpenedAt: now})
 	check("on the next floor", h.GetActiveDungeon().Chests, want)
 	check("the copy from before", seen, want[:2])
 

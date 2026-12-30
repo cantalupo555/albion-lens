@@ -368,10 +368,16 @@ describe("chests", () => {
     const first = run({ entered_at: "2026-12-06T15:00:00Z", chests });
     const last = run({ entered_at: "2026-12-06T16:00:00Z", chests });
     show({ recent_runs: [first, last] });
+    const buttons = () =>
+      cards().map((card) => `${text(button(card))} ${button(card)?.getAttribute("aria-expanded")}`);
+    expect(buttons()).toEqual(["Show items false", "Show items false"]);
     button(cards()[1])?.click();
     await settle();
     expect(api.getRunChests).toHaveBeenLastCalledWith("2026-12-06T15:00:00Z");
-    expect(button(cards()[1])?.getAttribute("aria-expanded")).toBe("true");
+    expect(buttons()).toEqual(["Show items false", "Hide items true"]);
+    const headings = [...cards()[1].querySelectorAll("h5")].map((heading) => heading.className);
+    expect(headings[0]).toContain("text-fg");
+    expect(headings[1]).toContain("text-zone");
     expect(list(cards()[0])).toEqual([]);
     expect(list(cards()[1])).toEqual([
       {
@@ -401,6 +407,7 @@ describe("chests", () => {
     button(cards()[0])?.click();
     await settle();
     expect(cards().map((card) => list(card).length)).toEqual([0, 0, 0]);
+    expect(buttons()[0]).toBe("Show items false");
   });
 
   it("does not tell a value that is not known", async () => {

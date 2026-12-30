@@ -6,13 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
 
 func TestSnapshotCountsTheChests(t *testing.T) {
 	h := seedSnapshotHandler(t)
+	h.LoadGameData(&gamedata.Data{Sources: map[string]string{"KEEPER_SOLO_CHEST_RARE": "Rare Chest"}})
 	snap := BuildSnapshot(&fakeSnapshotSource{handler: h})
-	want := []ChestCountDTO{{ChestKindDTO{Name: "KEEPER_SOLO_CHEST_RARE", Rarity: "Rare"}, 1}}
+	want := []ChestCountDTO{{ChestKindDTO{Name: "Rare Chest", Rarity: "Rare"}, 1}}
 	if got := snap.RecentRuns[0].Chests; !reflect.DeepEqual(got, want) {
 		t.Errorf("finished = %+v", got)
 	}
@@ -49,7 +51,7 @@ func TestGetRunChests(t *testing.T) {
 	defer svc.Stop()
 	sess.chests = []handlers.RunChest{
 		{Name: "SOLO_CHEST_BOSS", Rarity: 1, OpenedAt: entered, Items: []handlers.RunItem{
-			{Item: "T4_RUNE", Amount: 3}, {Item: "T4_SOUL", Amount: 2, Value: 1555734}, {Item: "T4_BAG", Quality: 2, Amount: 1, Value: 201432935},
+			{Item: "T4_RUNE", Amount: 3}, {Item: "T1_WOOD", Amount: 1, Value: 9999}, {Item: "T4_SOUL", Amount: 2, Value: 1555734}, {Item: "T4_BAG", Quality: 2, Amount: 1, Value: 201432935},
 		}},
 		{Name: "SOLO_CHEST", OpenedAt: entered},
 	}
@@ -57,7 +59,8 @@ func TestGetRunChests(t *testing.T) {
 	want := `[{"name":"source SOLO_CHEST_BOSS","rarity":"Uncommon","boss":true,"opened_at":"2026-12-30T21:46:25.239089276Z","items":[` +
 		`{"item":"T4_BAG","item_name":"item T4_BAG","quality":2,"amount":1,"value":20143,"valued":true},` +
 		`{"item":"T4_SOUL","item_name":"item T4_SOUL","quality":0,"amount":2,"value":155,"valued":true},` +
-		`{"item":"T4_RUNE","item_name":"item T4_RUNE","quality":0,"amount":3,"value":0,"valued":false}]},` +
+		`{"item":"T4_RUNE","item_name":"item T4_RUNE","quality":0,"amount":3,"value":0,"valued":false},` +
+		`{"item":"T1_WOOD","item_name":"item T1_WOOD","quality":0,"amount":1,"value":0,"valued":true}]},` +
 		`{"name":"source SOLO_CHEST","rarity":"Common","boss":false,"opened_at":"2026-12-30T21:46:25.239089276Z","items":[]}]`
 	if err != nil || string(got) != want || !sess.chestsOf.Equal(entered) {
 		t.Errorf("chests of %v = %s, %v", sess.chestsOf, got, err)

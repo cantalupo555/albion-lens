@@ -372,3 +372,28 @@ func TestManagerHandleFighters(t *testing.T) {
 	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 1: bytes.Repeat([]byte{1}, 16), 2: "Hero"})
 	setup("map load", handlers.DamageSetup{})
 }
+
+func TestManagerHandleRunChests(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	mgr := session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	})
+	handle := NewManagerHandle(mgr)
+	entered := time.Date(2026, 12, 6, 15, 0, 0, 0, time.UTC)
+	if got := handle.RunChests(entered); got != nil {
+		t.Errorf("chests without a handler = %+v", got)
+	}
+	_ = handle.Start() // capture fails, but the handler is there
+	h := mgr.Service().Handler()
+	h.EnterDungeon(entered)
+	openChest(h)
+	for _, step := range []string{"active", "finished"} {
+		if got := handle.RunChests(entered); len(got) != 1 || got[0].Name != "KEEPER_SOLO_CHEST_RARE" {
+			t.Errorf("%s: chests = %+v", step, got)
+		}
+		h.ExitDungeon(entered.Add(time.Minute))
+	}
+	if got := handle.RunChests(entered.Add(time.Second)); len(got) != 0 {
+		t.Errorf("chests of no run = %+v", got)
+	}
+}
