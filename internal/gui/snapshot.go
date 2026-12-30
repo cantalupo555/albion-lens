@@ -95,6 +95,8 @@ type DungeonRunDTO struct {
 	Kills        int       `json:"kills"`
 	Deaths       int       `json:"deaths"`
 	Loot         int       `json:"loot"`
+	LootValue    int64     `json:"loot_value"`    // in silver, of the items with a value
+	LootUnvalued int64     `json:"loot_unvalued"` // items without one
 }
 
 // PlaySessionDTO is one period of play on one server. EndedAt is the last game
@@ -336,6 +338,8 @@ func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
 		Kills:        r.Kills,
 		Deaths:       r.Deaths,
 		Loot:         r.Loot,
+		LootValue:    r.LootValue / 10000,
+		LootUnvalued: r.LootUnvalued,
 	}
 }
 

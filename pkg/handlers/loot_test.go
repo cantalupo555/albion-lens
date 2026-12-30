@@ -132,6 +132,34 @@ func TestLootTakeAll(t *testing.T) {
 	checkCountedLoot(t, h, want...)
 }
 
+func TestLootValueOfADungeon(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	take := func() {
+		dropBag(h, 114221, mobName)
+		describeStack(h, 114222, 190, 2, int32(8847709))
+		describeStack(h, 114226, 255, 13, nil) // without a value
+		openContainer(h, 114221, 114222, 114226)
+		takeAll(h, []byte{2, 13}, 114222, 114226)
+		containerState(h, bagID, []byte{0, 0})
+		describeStack(h, 114222, 190, 2, int32(8847709))
+		containerState(h, ownID, []int32{114222, 114226})
+		sendEvent(h, events.EventDetachItemContainer, photon.MapParams{0: bagID})
+	}
+	take() // before it
+	h.EnterDungeon(now)
+	take()
+	if r := h.GetActiveDungeon(); r.Loot != 15 || r.LootValue != 2*8847709 || r.LootUnvalued != 13 {
+		t.Errorf("in the dungeon = %d items, %d value, %d without one", r.Loot, r.LootValue, r.LootUnvalued)
+	}
+	take()
+	h.ExitDungeon(now)
+	take() // after it
+	if r := h.GetDungeonRuns()[0]; r.Loot != 30 || r.LootValue != 4*8847709 || r.LootUnvalued != 26 {
+		t.Errorf("after the dungeon = %d items, %d value, %d without one", r.Loot, r.LootValue, r.LootUnvalued)
+	}
+}
+
 func TestSourceName(t *testing.T) {
 	h := NewAlbionHandler()
 	if got := h.SourceName(mobName); got != mobName {

@@ -57,8 +57,8 @@ func TestDungeonsPanelViewWithActiveRun(t *testing.T) {
 	if !strings.Contains(view, "Solo") {
 		t.Error("expected 'Solo' mode in view")
 	}
-	if !strings.Contains(view, "Close in:") {
-		t.Error("expected 'Close in:' countdown in view")
+	if !strings.Contains(view, "closes in") {
+		t.Error("expected the countdown of the entrance in view")
 	}
 }
 
@@ -77,11 +77,19 @@ func TestDungeonsPanelCountdownAtZero(t *testing.T) {
 
 	view := d.View()
 
-	if !strings.Contains(view, "Close in:") {
-		t.Error("expected 'Close in:' label")
+	if !strings.Contains(view, "Entrance:") {
+		t.Error("expected the entrance label")
 	}
-	if !strings.Contains(view, "0s") {
-		t.Error("expected countdown clamped to 0s")
+	if !strings.Contains(view, "closed") {
+		t.Error("expected the entrance to be closed")
+	}
+}
+
+func TestDungeonsPanelEntranceStaysOpen(t *testing.T) {
+	view := NewDungeonsPanel().SetSize(80, 24).
+		SetRuns(nil, &handlers.DungeonRun{EnteredAt: time.Now(), Mode: handlers.DungeonModeAvalon}).View()
+	if !strings.Contains(view, "stays open") {
+		t.Errorf("view does not tell that the entrance stays open:\n%s", view)
 	}
 }
 

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// DungeonCloseTimeout matches the reference DungeonCloseTimer (90 seconds from
-// entry). The close countdown is computed on read, not via a goroutine.
+// DungeonCloseTimeout is how long the entrance stays open for other players after we
+// went in. The run itself goes on until we leave.
 const DungeonCloseTimeout = 90 * time.Second
 
 // maxDungeonRuns caps the in-memory run history. Older runs are trimmed when
@@ -58,7 +58,9 @@ type RunStatus int
 const (
 	RunStatusActive RunStatus = iota
 	RunStatusDone             // player exited normally
-	RunStatusClosed           // 90s timer elapsed without exit (disconnect, etc.)
+	// RunStatusIncomplete is of a run whose end was not seen, since the app closed
+	// first. Runs of older versions have it too: those counted only 90 seconds.
+	RunStatusIncomplete
 )
 
 // String returns a short label for the run status.
@@ -68,8 +70,8 @@ func (s RunStatus) String() string {
 		return "Active"
 	case RunStatusDone:
 		return "Done"
-	case RunStatusClosed:
-		return "Closed"
+	case RunStatusIncomplete:
+		return "Incomplete"
 	default:
 		return "Unknown"
 	}
@@ -89,9 +91,9 @@ type DungeonRun struct {
 	Tier      int         `json:"tier"`    // -1 unknown; 0-7 (mob tier - 1 per reference)
 	Level     int         `json:"level"`   // -1 unknown (deferred — needs exit-position catalog)
 	Status    RunStatus   `json:"status"`
-	CloseAt   time.Time   `json:"close_at"` // EnteredAt + 90s
+	CloseAt   time.Time   `json:"close_at"` // when the entrance closes, zero if it does not
 
-	// Per-run stat deltas (computed on exit).
+	// What was gained in the run.
 	Fame         int64 `json:"fame"`
 	Silver       int64 `json:"silver"`
 	Respec       int64 `json:"respec"`
@@ -99,6 +101,10 @@ type DungeonRun struct {
 	Kills        int   `json:"kills"`
 	Deaths       int   `json:"deaths"`
 	Loot         int   `json:"loot"`
+	// LootValue is the game's estimate for that loot at the time, in ten-thousandths of
+	// silver. LootUnvalued are the items it leaves out, since the game told no value.
+	LootValue    int64 `json:"loot_value,omitempty"`
+	LootUnvalued int64 `json:"loot_unvalued,omitempty"`
 
 	// Snapshot of session counters at entry (internal, for delta computation).
 	// These unexported fields are NOT serialized; restored runs always have
@@ -110,12 +116,6 @@ type DungeonRun struct {
 	snapKills        int
 	snapDeaths       int
 	snapLoot         int
-}
-
-// IsClosedNow reports whether the 90s close timer has elapsed. Computed on
-// read — no background goroutine needed.
-func (r *DungeonRun) IsClosedNow(now time.Time) bool {
-	return r.Status == RunStatusActive && !now.Before(r.CloseAt)
 }
 
 // Duration returns the effective run duration. For active runs this is
@@ -206,6 +206,19 @@ func (db *MobDatabase) GetRandomDungeonMobTier(mobIndex int) int {
 	return mob.Tier - 1
 }
 
+// RandomDungeonFaction returns the faction of a mob of random dungeons by its server
+// index, and nothing for the mobs that have none there or are of another place.
+func (db *MobDatabase) RandomDungeonFaction(mobIndex int) string {
+	if db == nil {
+		return ""
+	}
+	i := mobIndex - inGameMobIndexOffset
+	if i < 0 || i >= len(db.mobs) || !strings.Contains(strings.ToUpper(db.mobs[i].UniqueName), "_MOB_RD_") {
+		return ""
+	}
+	return ClassifyDungeonFaction(db.mobs[i].UniqueName)
+}
+
 // isReliableRandomDungeonTierMob mirrors MobsData.IsReliableRandomDungeonTierMob.
 func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 	if mob.Tier < 1 || mob.Tier > 8 || mob.UniqueName == "" {
@@ -280,10 +293,17 @@ func (h *AlbionHandler) closeActiveRunLocked(now time.Time, status RunStatus) {
 	if r == nil {
 		return
 	}
+	*r = h.activeWithGainsLocked()
 	r.ExitedAt = now
 	r.Status = status
-	// Read the current counters as one consistent snapshot so every delta is
-	// computed against the same point in time.
+	h.activeRun = nil
+}
+
+// activeWithGainsLocked returns a copy of the active run with what was gained in it so
+// far. Caller must hold dungeonMu and have an active run.
+func (h *AlbionHandler) activeWithGainsLocked() DungeonRun {
+	r := *h.activeRun
+	// One consistent snapshot, so every gain is of the same point in time.
 	cur := h.stats.snapshot()
 	r.Fame = cur.Fame - r.snapFame
 	r.Silver = cur.Silver - r.snapSilver
@@ -292,7 +312,21 @@ func (h *AlbionHandler) closeActiveRunLocked(now time.Time, status RunStatus) {
 	r.Kills = int(cur.Kills) - r.snapKills
 	r.Deaths = int(cur.Deaths) - r.snapDeaths
 	r.Loot = int(cur.Loot) - r.snapLoot
-	h.activeRun = nil
+	return r
+}
+
+// addRunLoot keeps what the loot of the active run is worth. Its amount comes from the
+// counters, like the rest.
+func (h *AlbionHandler) addRunLoot(amount, value int64) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if h.activeRun == nil {
+		return
+	}
+	h.activeRun.LootValue += value
+	if value == 0 {
+		h.activeRun.LootUnvalued += amount
+	}
 }
 
 // UpdateActiveRunMode sets the mode on the active run if it is currently
@@ -302,6 +336,9 @@ func (h *AlbionHandler) UpdateActiveRunMode(mode DungeonMode) {
 	defer h.dungeonMu.Unlock()
 	if h.activeRun != nil && h.activeRun.Mode == DungeonModeUnknown && mode != DungeonModeUnknown {
 		h.activeRun.Mode = mode
+		if mode == DungeonModeAvalon {
+			h.activeRun.CloseAt = time.Time{} // its entrance does not close
+		}
 	}
 }
 
@@ -331,27 +368,16 @@ func (h *AlbionHandler) UpdateActiveRunTier(tier int) {
 	}
 }
 
-// closeExpiredLocked transitions the active run to RunStatusClosed if the 90s
-// timer has elapsed. Deltas are computed once (frozen on close). Caller must
-// hold dungeonMu.
-func (h *AlbionHandler) closeExpiredLocked(now time.Time) {
-	if h.activeRun != nil && h.activeRun.IsClosedNow(now) {
-		h.closeActiveRunLocked(now, RunStatusClosed)
-	}
-}
-
 // GetActiveDungeon returns a snapshot of the active dungeon run, or nil if
-// the player is not in a dungeon (or the 90s close timer just elapsed). The
-// returned pointer is to a copy — callers may freely read all fields without
-// holding the handler lock.
+// the player is not in a dungeon. The returned pointer is to a copy — callers may
+// freely read all fields without holding the handler lock.
 func (h *AlbionHandler) GetActiveDungeon() *DungeonRun {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	h.closeExpiredLocked(h.nowFunc())
 	if h.activeRun == nil {
 		return nil
 	}
-	run := *h.activeRun
+	run := h.activeWithGainsLocked()
 	return &run
 }
 
@@ -361,6 +387,9 @@ func (h *AlbionHandler) copyDungeonRunsLocked() []*DungeonRun {
 	result := make([]*DungeonRun, len(h.dungeonRuns))
 	for i, r := range h.dungeonRuns {
 		cp := *r
+		if r == h.activeRun {
+			cp = h.activeWithGainsLocked()
+		}
 		result[i] = &cp
 	}
 	return result
@@ -372,21 +401,18 @@ func (h *AlbionHandler) copyDungeonRunsLocked() []*DungeonRun {
 func (h *AlbionHandler) GetDungeonRuns() []*DungeonRun {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	h.closeExpiredLocked(h.nowFunc())
 	return h.copyDungeonRunsLocked()
 }
 
 // RecentDungeonRuns returns defensive copies of the last limit completed
-// runs (oldest first) and the active run, under a single lock acquisition
-// and a single expiry sweep. Only runs with Status == RunStatusActive are
-// excluded from recent; a run closed by that sweep is included as Closed.
+// runs (oldest first) and the active run, under a single lock acquisition.
+// Only runs with Status == RunStatusActive are excluded from recent.
 // Copies cover only the returned tail. recent is never nil: limit <= 0
 // yields an empty slice while active is still computed. active is a copy
 // or nil when no dungeon is active (mirroring GetActiveDungeon).
 func (h *AlbionHandler) RecentDungeonRuns(limit int) (recent []DungeonRun, active *DungeonRun) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	h.closeExpiredLocked(h.nowFunc())
 
 	recent = []DungeonRun{}
 	if limit > 0 {
@@ -401,7 +427,7 @@ func (h *AlbionHandler) RecentDungeonRuns(limit int) (recent []DungeonRun, activ
 		}
 	}
 	if h.activeRun != nil {
-		cp := *h.activeRun
+		cp := h.activeWithGainsLocked()
 		active = &cp
 	}
 	return recent, active
@@ -409,11 +435,9 @@ func (h *AlbionHandler) RecentDungeonRuns(limit int) (recent []DungeonRun, activ
 
 // DungeonRunsSnapshot returns a defensive copy of the recorded run history
 // (oldest first) for inspection by tests or the UI without holding the handler
-// lock. Like GetDungeonRuns it closes any run whose 90s timer has elapsed, so
-// the two APIs are consistent.
+// lock.
 func (h *AlbionHandler) DungeonRunsSnapshot() []*DungeonRun {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	h.closeExpiredLocked(h.nowFunc())
 	return h.copyDungeonRunsLocked()
 }

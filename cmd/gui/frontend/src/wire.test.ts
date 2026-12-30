@@ -78,6 +78,8 @@ describe("wire fixture", () => {
         kills: 0,
         deaths: 23,
         loot: 24,
+        loot_value: 25,
+        loot_unvalued: 26,
       },
       recent_runs: [
         {
@@ -96,6 +98,8 @@ describe("wire fixture", () => {
           kills: 6,
           deaths: 5,
           loot: 7,
+          loot_value: 8,
+          loot_unvalued: 9,
         },
       ],
       play_sessions: [

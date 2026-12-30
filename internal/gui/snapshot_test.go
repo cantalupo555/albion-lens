@@ -605,12 +605,12 @@ func literalSnapshot() Snapshot {
 		},
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
-			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24,
+			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26,
 		},
 		RecentRuns: []DungeonRunDTO{{
 			EnteredAt: entered, ExitedAt: entered.Add(10 * time.Minute),
 			Mode: "Solo", Status: "Done", Tier: 3, Level: -1,
-			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7,
+			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7, LootValue: 8, LootUnvalued: 9,
 		}},
 		PlaySessions: []PlaySessionDTO{{
 			StartedAt: entered, EndedAt: entered.Add(2 * time.Hour), Active: true, Server: "Europe",
@@ -1060,5 +1060,12 @@ func TestBuildSnapshotBalance(t *testing.T) {
 	h.OnEvent(81, photon.MapParams{1: int64(39736212646), 2: int32(1500000)})
 	if got := BuildSnapshot(src).Balance; got == nil || *got != (BalanceDTO{Silver: 3973621, Gold: 150}) {
 		t.Errorf("balance = %+v", got)
+	}
+}
+
+func TestDungeonLootValue(t *testing.T) {
+	got := toDungeonRunDTO(handlers.DungeonRun{Loot: 5, LootValue: 449999, LootUnvalued: 2})
+	if got.Loot != 5 || got.LootValue != 44 || got.LootUnvalued != 2 { // cut, as the game does
+		t.Errorf("loot = %d, %d silver, %d without a value", got.Loot, got.LootValue, got.LootUnvalued)
 	}
 }

@@ -52,6 +52,8 @@ export interface DungeonRunDTO {
   kills: number;
   deaths: number;
   loot: number;
+  loot_value: number; // in silver, of the items with a value
+  loot_unvalued: number; // items without one
 }
 
 export interface PlaySessionDTO extends StatValues {

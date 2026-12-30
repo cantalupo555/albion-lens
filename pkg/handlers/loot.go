@@ -322,6 +322,7 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 		Amount: amount, Value: amount * stack.value,
 	})
 	h.stats.addLoot(amount, now)
+	h.addRunLoot(amount, amount*stack.value)
 }
 
 // addOthersLoot books an item that someone else took nearby. The game tells neither

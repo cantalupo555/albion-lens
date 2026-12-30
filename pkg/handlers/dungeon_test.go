@@ -6,6 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+
 	"github.com/cantalupo555/albion-lens/internal/storage"
 )
 
@@ -176,6 +180,20 @@ func TestUpdateActiveRunMode(t *testing.T) {
 	}
 }
 
+func TestEntranceOfAvalonianDungeonStaysOpen(t *testing.T) {
+	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
+	for mode, want := range map[DungeonMode]time.Time{
+		DungeonModeSolo: t0.Add(DungeonCloseTimeout), DungeonModeStandard: t0.Add(DungeonCloseTimeout), DungeonModeAvalon: {},
+	} {
+		h := NewAlbionHandler()
+		h.EnterDungeon(t0)
+		h.UpdateActiveRunMode(mode)
+		if got := h.GetActiveDungeon().CloseAt; !got.Equal(want) {
+			t.Errorf("%v closes at %v, want %v", mode, got, want)
+		}
+	}
+}
+
 func TestUpdateActiveRunModeNoActiveRun(t *testing.T) {
 	h := NewAlbionHandler()
 	h.UpdateActiveRunMode(DungeonModeSolo) // should not panic
@@ -231,31 +249,6 @@ func TestUpdateActiveRunTierNegative(t *testing.T) {
 	h.UpdateActiveRunTier(-1)
 	if h.GetActiveDungeon().Tier != -1 {
 		t.Errorf("negative tier should be ignored, got %d", h.GetActiveDungeon().Tier)
-	}
-}
-
-func TestDungeonRunIsClosedNow(t *testing.T) {
-	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
-	r := &DungeonRun{
-		EnteredAt: t0,
-		CloseAt:   t0.Add(DungeonCloseTimeout),
-		Status:    RunStatusActive,
-	}
-
-	// Before close time — not closed
-	if r.IsClosedNow(t0.Add(30 * time.Second)) {
-		t.Error("should not be closed before CloseAt")
-	}
-
-	// After close time — closed
-	if !r.IsClosedNow(t0.Add(DungeonCloseTimeout + time.Second)) {
-		t.Error("should be closed after CloseAt")
-	}
-
-	// Done runs are never "closed by timer"
-	r.Status = RunStatusDone
-	if r.IsClosedNow(t0.Add(DungeonCloseTimeout * 2)) {
-		t.Error("Done runs should not report IsClosedNow")
 	}
 }
 
@@ -383,7 +376,7 @@ func TestRunStatusString(t *testing.T) {
 	}{
 		{RunStatusActive, "Active"},
 		{RunStatusDone, "Done"},
-		{RunStatusClosed, "Closed"},
+		{RunStatusIncomplete, "Incomplete"},
 	}
 	for _, tc := range cases {
 		if got := tc.status.String(); got != tc.want {
@@ -411,30 +404,45 @@ func TestGetDungeonRunsReturnsCopy(t *testing.T) {
 	}
 }
 
-func TestGetActiveDungeonClosesOnRead(t *testing.T) {
+// The entrance closes after 90 seconds, and the run goes on until the player leaves.
+func TestDungeonCountsUntilTheExit(t *testing.T) {
 	h := NewAlbionHandler()
 	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
-	h.nowFunc = func() time.Time { return t0 }
-	h.EnterDungeon(t0)
+	now := t0
+	h.nowFunc = func() time.Time { return now }
+	enter := func(cluster string) {
+		h.handleChangeCluster(photon.MapParams{0: cluster})
+	}
+	h.stats.addFame(1000, now) // before the run
+	enter("@RANDOMDUNGEON@11111111-1111-1111-1111-111111111111")
+	h.stats.addFame(10, now)
 
-	// Before close time — active run exists
-	if active := h.GetActiveDungeon(); active == nil {
-		t.Fatal("expected active run before close time")
+	now = t0.Add(30 * time.Minute)
+	h.stats.addFame(200, now)
+	h.stats.addSilver(50, now)
+	h.stats.addRespec(7, now)
+	h.stats.addKill(now)
+	recent, active := h.RecentDungeonRuns(5)
+	if len(recent) != 0 || active == nil {
+		t.Fatalf("recent = %+v, active = %+v, want only the active run", recent, active)
+	}
+	for name, r := range map[string]*DungeonRun{"recent": active, "active": h.GetActiveDungeon(), "all": h.GetDungeonRuns()[0]} {
+		if r.Status != RunStatusActive || r.Fame != 210 || r.Silver != 50 || r.Respec != 7 || r.Kills != 1 {
+			t.Errorf("%s = %+v, want what was gained so far", name, r)
+		}
 	}
 
-	// After close time — run should auto-close on read
-	h.nowFunc = func() time.Time { return t0.Add(DungeonCloseTimeout + time.Second) }
-
-	if active := h.GetActiveDungeon(); active != nil {
-		t.Error("expected nil active run after close timer elapsed")
-	}
-
+	enter("@RANDOMDUNGEON@22222222-2222-2222-2222-222222222222") // the next floor
+	h.stats.addFame(3, now)
+	now = t0.Add(time.Hour)
+	enter("4000")
+	h.stats.addFame(5000, now) // after the run
 	runs := h.GetDungeonRuns()
 	if len(runs) != 1 {
-		t.Fatalf("expected 1 run, got %d", len(runs))
+		t.Fatalf("%d runs, want the floors in one", len(runs))
 	}
-	if runs[0].Status != RunStatusClosed {
-		t.Errorf("expected Closed status, got %v", runs[0].Status)
+	if r := runs[0]; r.Status != RunStatusDone || r.Fame != 213 || r.Duration(now) != time.Hour {
+		t.Errorf("run = %+v, want all of the hour", r)
 	}
 }
 
@@ -508,23 +516,39 @@ func TestSaveLoadDungeonRunsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSaveDungeonRunsExcludesActiveRun(t *testing.T) {
+// The app can close in the middle of a run.
+func TestSaveDungeonRunsKeepsTheActiveRun(t *testing.T) {
 	h := NewAlbionHandler()
 	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
-	h.nowFunc = func() time.Time { return t0 }
-	h.EnterDungeon(t0) // active, never exited
-
+	now := t0
+	h.nowFunc = func() time.Time { return now }
+	h.EnterDungeon(t0)
 	path := filepath.Join(t.TempDir(), "dungeon-runs.json")
-	if err := h.SaveDungeonRuns(path); err != nil {
-		t.Fatalf("SaveDungeonRuns: %v", err)
+	saved := func() []*DungeonRun {
+		t.Helper()
+		if err := h.SaveDungeonRuns(path); err != nil {
+			t.Fatalf("SaveDungeonRuns: %v", err)
+		}
+		fresh := NewAlbionHandler()
+		if err := fresh.LoadDungeonRuns(path); err != nil {
+			t.Fatalf("LoadDungeonRuns: %v", err)
+		}
+		return fresh.GetDungeonRuns()
 	}
 
-	fresh := NewAlbionHandler()
-	if err := fresh.LoadDungeonRuns(path); err != nil {
-		t.Fatalf("LoadDungeonRuns: %v", err)
+	now = t0.Add(20 * time.Minute)
+	h.stats.addFame(500, now)
+	if got := saved(); len(got) != 1 || got[0].Status != RunStatusIncomplete || got[0].Fame != 500 || !got[0].ExitedAt.Equal(now) {
+		t.Fatalf("saved = %+v, want the run so far", got)
 	}
-	if got := fresh.GetDungeonRuns(); len(got) != 0 {
-		t.Errorf("active run should not be persisted; got %d runs", len(got))
+	if active := h.GetActiveDungeon(); active == nil || !active.ExitedAt.IsZero() {
+		t.Errorf("active = %+v, want the run to go on after a save", active)
+	}
+	now = t0.Add(40 * time.Minute)
+	h.stats.addFame(1, now)
+	h.ExitDungeon(now)
+	if got := saved(); len(got) != 1 || got[0].Status != RunStatusDone || got[0].Fame != 501 || !got[0].ExitedAt.Equal(now) {
+		t.Errorf("saved = %+v, want the whole run once", got)
 	}
 }
 
@@ -637,7 +661,6 @@ func TestRecentDungeonRunsLimitsExcludesActive(t *testing.T) {
 		h.ExitDungeon(entered.Add(10 * time.Minute))
 	}
 	activeEntered := base.Add(6 * time.Hour)
-	h.nowFunc = func() time.Time { return activeEntered.Add(30 * time.Second) } // before CloseAt (+90s): the sweep must keep it active
 	h.EnterDungeon(activeEntered)
 
 	recent, active := h.RecentDungeonRuns(5)
@@ -690,25 +713,14 @@ func TestRecentDungeonRunsLimitsExcludesActive(t *testing.T) {
 	}
 }
 
-// TestRecentDungeonRunsExpiryAndCopies verifies a run expired by the single
-// sweep is included as Closed, and returned values are defensive copies.
-func TestRecentDungeonRunsExpiryAndCopies(t *testing.T) {
+func TestRecentDungeonRunsReturnsCopies(t *testing.T) {
 	h := NewAlbionHandler()
 	entered := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	h.EnterDungeon(entered)
-	h.nowFunc = func() time.Time { return entered.Add(5 * time.Minute) } // past CloseAt (+90s)
-
-	recent, active := h.RecentDungeonRuns(5)
-	if active != nil {
-		t.Fatalf("active = %+v, want nil after expiry sweep", active)
-	}
-	if len(recent) != 1 || recent[0].Status != RunStatusClosed {
-		t.Fatalf("recent = %+v, want the expired run included as Closed", recent)
-	}
-
+	h.ExitDungeon(entered.Add(5 * time.Minute))
+	recent, _ := h.RecentDungeonRuns(5)
 	recent[0].Fame = 123456 // mutating the copy must not reach handler state
-	again, _ := h.RecentDungeonRuns(5)
-	if len(again) != 1 || again[0].Fame == 123456 {
+	if again, _ := h.RecentDungeonRuns(5); len(again) != 1 || again[0].Fame == 123456 {
 		t.Errorf("recent after copy mutation = %+v, want handler state untouched", again)
 	}
 }
@@ -732,5 +744,31 @@ func TestRecentDungeonRunsEvenLengthOrder(t *testing.T) {
 		if !r.EnteredAt.Equal(want) {
 			t.Errorf("recent[%d] entered %v, want %v (oldest-first, even length)", i, r.EnteredAt, want)
 		}
+	}
+}
+
+func TestDungeonFactionFromMobs(t *testing.T) {
+	h := NewAlbionHandler()
+	mob := func(position int) {
+		sendEvent(h, events.EventNewMob, photon.MapParams{0: int32(1), 1: int16(position + inGameMobIndexOffset)})
+	}
+	faction := func() string { return h.GetActiveDungeon().Faction }
+	h.EnterDungeon(time.Now())
+	mob(1) // without the files of the game
+	h.LoadGameData(&gamedata.Data{Mobs: []gamedata.Mob{
+		{UniqueName: "T4_MOB_KEEPER_OUTSIDE", Tier: 4},
+		{UniqueName: "T4_MOB_RD_MORGANA_BOSS", Tier: 4},
+		{UniqueName: "T4_MOB_RD_STATUE", Tier: 4},
+		{UniqueName: "T4_MOB_RD_UNDEAD", Tier: 4},
+	}})
+	for _, position := range []int{-inGameMobIndexOffset + 1, 0, 2, 4} {
+		if mob(position); faction() != "" {
+			t.Errorf("mob %d gives the faction %q", position, faction())
+		}
+	}
+	mob(1)
+	mob(3)
+	if faction() != "Morgana" {
+		t.Errorf("faction = %q, want the first one seen", faction())
 	}
 }

@@ -37,6 +37,8 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     kills: 0,
     deaths: 0,
     loot: 0,
+    loot_value: 0,
+    loot_unvalued: 0,
     ...partial,
   };
 }
@@ -55,13 +57,21 @@ describe("Dungeons view", () => {
           close_at: "2026-12-06T15:05:35Z",
         }),
         recent_runs: [
-          run({ mode: "Solo", faction: "Alpha", tier: 4, fame: 1000, kills: 2, loot: 1 }),
+          run({
+            mode: "Solo",
+            faction: "Alpha",
+            tier: 4,
+            fame: 1000,
+            kills: 2,
+            loot: 1,
+            loot_value: 77,
+          }),
           run({
             mode: "Group",
             faction: "Beta",
             tier: -1,
             fame: 5,
-            status: "Closed",
+            status: "Incomplete",
             entered_at: "2026-12-06T16:00:00Z",
             exited_at: "2026-12-06T16:05:00Z",
           }),
@@ -71,7 +81,7 @@ describe("Dungeons view", () => {
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-06T15:04:35Z"));
     const html = renderToString(() => createComponent(Dungeons, {}));
     nowSpy.mockRestore();
-    expect(html).toContain("Group");
+    expect(html).toContain("Standard Dungeon");
     expect(html).toContain("Keepers");
     expect(html).toContain("T6");
     expect(html).toContain("T5");
@@ -79,19 +89,17 @@ describe("Dungeons view", () => {
     expect(html.indexOf("Beta")).toBeLessThan(html.indexOf("Alpha"));
     expect(html).toContain("10m 0s");
     expect(html).toContain("—");
-    const closeIdx = html.indexOf("Close in:");
-    expect(closeIdx).toBeGreaterThan(-1);
-    expect(html.slice(closeIdx, closeIdx + 120)).toContain("1m 0s");
+    expect(html).toContain("Entrance closes in 1m 0s");
     const betaIdx = html.indexOf("Beta");
     expect(html.slice(Math.max(0, betaIdx - 320), betaIdx)).toContain("opacity-60");
     let headerPos = -1;
     for (const header of [
       "Mode",
-      "Faction",
+      "Enemies",
       "Tier",
       "Duration",
       "Fame",
-      "Kills",
+      "Player kills",
       "Loot",
       "Status",
     ]) {
@@ -99,7 +107,7 @@ describe("Dungeons view", () => {
       expect(headerIdx).toBeGreaterThan(headerPos);
       headerPos = headerIdx;
     }
-    expect(html).toContain(">Closed<");
+    expect(html).toContain(">Incomplete<");
     expect(html).toContain(">Done<");
     expect(html.match(/aria-labelledby="dungeons-runs-heading"/g)).toHaveLength(1);
     expect(html).toContain('id="dungeons-runs-heading"');
@@ -121,7 +129,7 @@ describe("Dungeons view", () => {
     const activeSeg = html.slice(activeIdx, activeIdx + 240);
     expect(activeSeg).toContain("30s");
     let activePos = -1;
-    for (const part of ["Group", "Keepers", "T6", "30s"]) {
+    for (const part of ["Standard Dungeon", "Keepers enemies", "T6", "30s"]) {
       const partIdx = activeSeg.indexOf(part);
       expect(partIdx).toBeGreaterThan(activePos);
       activePos = partIdx;
@@ -134,17 +142,17 @@ describe("Dungeons view", () => {
     expect(alphaSeg.indexOf(">1,000<")).toBeGreaterThan(-1);
     expect(alphaSeg.indexOf(">1,000<")).toBeLessThan(alphaSeg.indexOf(">2<"));
     expect(store.snapshot().recent_runs.map((r) => r.faction)).toEqual(["Alpha", "Beta"]);
-    const soloIdx = html.indexOf(">Solo<");
-    const alphaRow = html.slice(soloIdx, soloIdx + 400);
+    const soloIdx = html.indexOf(">Solo Dungeon<");
+    const alphaRow = html.slice(soloIdx, soloIdx + 600);
     let rowPos = -1;
     for (const cell of [
-      ">Solo<",
+      ">Solo Dungeon<",
       ">Alpha<",
       ">T5<",
       ">10m 0s<",
       ">1,000<",
       ">2<",
-      ">1<",
+      ">77 silver<",
       ">Done<",
     ]) {
       const cellIdx = alphaRow.indexOf(cell, rowPos + 1);
@@ -152,7 +160,7 @@ describe("Dungeons view", () => {
       rowPos = cellIdx;
     }
     expect(alphaSeg.indexOf(">2<")).toBeGreaterThan(-1);
-    expect(alphaSeg.indexOf(">2<")).toBeLessThan(alphaSeg.indexOf(">1<"));
+    expect(alphaSeg.indexOf(">2<")).toBeLessThan(alphaSeg.indexOf(">77 silver<"));
   });
 
   it("renders every run beyond three with dimming driven by status", () => {
@@ -171,7 +179,7 @@ describe("Dungeons view", () => {
             mode: "Solo",
             faction: "Beta",
             tier: 2,
-            status: "Closed",
+            status: "Incomplete",
             entered_at: "2026-12-06T15:10:00Z",
             exited_at: "2026-12-06T15:15:00Z",
           }),
@@ -179,7 +187,7 @@ describe("Dungeons view", () => {
             mode: "Group",
             faction: "Gamma",
             tier: 3,
-            status: "Closed",
+            status: "Incomplete",
             entered_at: "2026-12-06T15:20:00Z",
             exited_at: "2026-12-06T15:25:00Z",
           }),
@@ -218,7 +226,7 @@ describe("Dungeons view", () => {
       }),
     );
     const html = renderToString(() => createComponent(Dungeons, {}));
-    const soloIdx = html.indexOf(">Solo<");
+    const soloIdx = html.indexOf(">Solo Dungeon<");
     expect(soloIdx).toBeGreaterThan(-1);
     expect(html.slice(soloIdx, soloIdx + 120)).toContain(">—<");
   });
@@ -300,6 +308,104 @@ describe("Dungeons view", () => {
     const html = renderToString(() => createComponent(Dungeons, {}));
     const seg = html.slice(html.indexOf("Corrupt"), html.indexOf("Corrupt") + 420);
     expect(seg).toContain(">0s<");
+  });
+
+  it("goes on after the entrance closed, with what was gained so far", () => {
+    store.applySnapshot(
+      snap({
+        active_dungeon: run({
+          status: "Active",
+          exited_at: "0001-01-01T00:00:00Z",
+          fame: 12345,
+          respec: 678,
+          silver: 9012,
+          kills: 3,
+          loot: 4,
+        }),
+      }),
+    );
+    const at = (time: string) => {
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.parse(time));
+      const html = renderToString(() => createComponent(Dungeons, {}));
+      nowSpy.mockRestore();
+      return html.replace(/<!--.*?-->/g, "").replace(/\s+/g, " ");
+    };
+    expect(at("2026-12-06T15:01:29Z")).toContain("Entrance closes in 1s");
+    const html = at("2026-12-06T15:30:00Z");
+    expect(html).toContain("Entrance closed");
+    expect(html).toContain("30m 0s");
+    expect(html).toContain("So far: 12,345 fame, 678 ReSpec, 9,012 silver, 3 player kills");
+  });
+
+  it("says why the type is not there yet", async () => {
+    const Dashboard = (await import("./views/Dashboard")).default;
+    const text = (view: typeof Dungeons, mode: string) => {
+      store.applySnapshot(snap({ active_dungeon: run({ mode }), recent_runs: [run({ mode })] }));
+      return renderToString(() => createComponent(view, {})).replace(/<!--.*?-->/g, "");
+    };
+    const hint = "The first chest or shrine in sight tells the type.";
+    const page = text(Dungeons, "Unknown");
+    expect(page).toContain("type not known yet");
+    expect(page).toContain(hint);
+    expect(page).toContain(">Not identified<");
+    expect(page).not.toContain("Unknown");
+    expect(text(Dungeons, "Solo")).not.toContain(hint);
+    expect(text(Dungeons, "Solo")).toContain(">Solo Dungeon<");
+    const overview = text(Dashboard, "Unknown");
+    expect(overview).toContain("Type not known yet · entered");
+    expect(overview).toContain(">Not identified<");
+    expect(overview).not.toContain("Unknown");
+    expect(text(Dashboard, "Solo")).toContain("Solo Dungeon · entered");
+  });
+
+  it("tells what the loot is worth, while in the dungeon and after it", () => {
+    const text = (loot: number, loot_value: number, loot_unvalued: number) => {
+      const r = run({ loot, loot_value, loot_unvalued });
+      store.applySnapshot(snap({ active_dungeon: r, recent_runs: [r] }));
+      const html = renderToString(() => createComponent(Dungeons, {})).replace(/<!--.*?-->/g, "");
+      return [
+        html.match(/Loot: .*?<\/p>/s)?.[0],
+        html.match(/.*<td class="num">(.*?)<\/td>/s)?.[1],
+      ].map((part) =>
+        part
+          ?.replace(/<[^>]*>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim(),
+      );
+    };
+    expect(text(4, 1044, 0)).toEqual(["Loot: 1,044 silver (4 items)", "1,044 silver 4 items"]);
+    expect(text(1, 9, 0)).toEqual(["Loot: 9 silver (1 item)", "9 silver 1 item"]);
+    expect(text(5, 44, 2)).toEqual([
+      "Loot: 44 silver (5 items, 2 without a value)",
+      "44 silver 5 items, 2 without a value",
+    ]);
+    expect(text(3, 0, 0)).toEqual(["Loot: value unknown (3 items)", "value unknown 3 items"]);
+    expect(text(0, 0, 0)).toEqual(["Loot: 0 silver (0 items)", "0 silver 0 items"]);
+  });
+
+  it("names each kind of dungeon", () => {
+    const modes = ["Solo", "Group", "Avalon", "Corrupted", "HellGate", "Abyssal", "Later"];
+    store.applySnapshot(snap({ recent_runs: modes.map((mode) => run({ mode })) }));
+    const html = renderToString(() => createComponent(Dungeons, {})).replace(/<!--.*?-->/g, "");
+    const names = [...html.matchAll(/<tr[^>]*><td[^>]*>([^<]*)</g)].map((match) => match[1]);
+    expect(names.reverse()).toEqual([
+      "Solo Dungeon",
+      "Standard Dungeon",
+      "Avalonian Dungeon",
+      "Corrupted",
+      "Hellgate",
+      "Abyssal Depths",
+      "Later",
+    ]);
+  });
+
+  it("does not close the entrance of a dungeon that stays open", () => {
+    store.applySnapshot(
+      snap({ active_dungeon: run({ mode: "Avalon", close_at: "0001-01-01T00:00:00Z" }) }),
+    );
+    const html = renderToString(() => createComponent(Dungeons, {}));
+    expect(html).toContain("The entrance stays open");
+    expect(html).not.toContain("Entrance closed");
   });
 
   it("renders both empty states with no runs", () => {
