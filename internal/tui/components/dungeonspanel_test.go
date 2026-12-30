@@ -309,6 +309,8 @@ func TestDungeonsPanelClosing(t *testing.T) {
 		{handlers.DungeonModeMists, time.Time{}, "Map:  closing time not known"},
 		{handlers.DungeonModeMists, now.Add(10*time.Minute + 30*time.Second), "Map:  closes in 10m 30s"},
 		{handlers.DungeonModeMists, now.Add(-time.Minute), "Map:  closed"},
+		{handlers.DungeonModeMistsDungeon, time.Time{}, "Map:  closing time not known"},
+		{handlers.DungeonModeCorrupted, now.Add(5*time.Minute + 30*time.Second), "Map:  closes in 5m 30s"},
 	} {
 		run := &handlers.DungeonRun{EnteredAt: now, Mode: tt.mode, CloseAt: tt.closeAt}
 		d := NewDungeonsPanel().SetSize(80, 24).SetNow(now).SetRuns(nil, run)

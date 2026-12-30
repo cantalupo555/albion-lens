@@ -117,17 +117,25 @@ func TestObjectiveInTheMists(t *testing.T) {
 	if got := h.GetActiveDungeon().Points; len(got) != 2 || got[StandingDragons] != 5 {
 		t.Errorf("points = %v", got)
 	}
-	enterFrom(h, "4000", "@MISTS@a")
+	h.fameHistory.mu.Lock()
+	last := h.fameHistory.characters["Hero"].Points[StandingBrecilien].Total
+	h.fameHistory.mu.Unlock()
+	if last == nil || *last != 13245486923 {
+		t.Errorf("total after the gains = %v", last)
+	}
+
+	// The next map has the total of the last gain, which must not count twice.
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Hero", 8: "4000", 65: "@MISTS@a",
+		107: map[any]any{byte(0): int64(13245486923)}})
 	if r := h.GetDungeonRuns(); r[0].Fame != 2520+4559 {
 		t.Errorf("fame of the finished run = %d", r[0].Fame)
 	}
 
-	// The next map has the total of the last gain, which must not count twice.
 	h.fameHistory.mu.Lock()
 	defer h.fameHistory.mu.Unlock()
 	points := h.fameHistory.characters[h.GetLocalPlayer()].Points
 	p, day := points[StandingBrecilien], now.Format("2006-01-02")
-	if p.Total == nil || *p.Total != 13245486923 || p.Days[day].Gained != 2*4676800 || points[StandingDragons].Days[day].Gained != 5 {
+	if p.Total == nil || *p.Total != 13245486923 || p.Days[day].Gained != 2*4676800 || p.Days[day].Total == nil || points[StandingDragons].Days[day].Gained != 5 {
 		t.Errorf("history = %+v", points)
 	}
 }

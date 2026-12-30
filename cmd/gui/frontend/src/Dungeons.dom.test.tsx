@@ -192,6 +192,19 @@ describe("Dungeons view", () => {
     show({ active_dungeon: active({ mode: "Mists", close_at: NEVER }) });
     expect(text(cards()[0])).not.toMatch(/entrance|tells the type/i);
     expect(text(cards()[0].querySelector("header"))).toMatch(/^MistsActive/);
+    const others = [
+      "Corrupted",
+      "HellGate",
+      "Abyssal",
+      "Expedition",
+      "MistsDungeon",
+      "AncientLands",
+    ];
+    for (const mode of others) {
+      show({ active_dungeon: active({ mode, close_at: "2026-12-07T15:00:00Z" }) });
+      expect(text(cards()[0])).toContain("This map closes in");
+      expect(text(cards()[0])).not.toMatch(/entrance (closes|closed|stays)/i);
+    }
     show({ active_dungeon: active({ mode: "Mists", close_at: NEVER, tier: 5 }) });
     expect(text(cards()[0].querySelector("header"))).toMatch(/^T6MistsActive/);
     for (const mode of ["Unknown", "Solo", "Group", "Avalon"]) {

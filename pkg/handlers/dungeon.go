@@ -513,7 +513,7 @@ func (h *AlbionHandler) handleMistsJoined(params photon.Params) {
 	}
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if r := h.activeRun; r != nil && r.Mode == DungeonModeMists { // it may come late, in the next map
+	if r := h.activeRun; r != nil && r.Mode == DungeonModeMists { // a late one must not stay on the next map, which may send none
 		r.CloseAt = time.Unix(ticks/1e7, ticks%1e7*100)
 	}
 }
