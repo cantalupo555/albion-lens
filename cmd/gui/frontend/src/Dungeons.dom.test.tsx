@@ -1,0 +1,230 @@
+// @vitest-environment jsdom
+
+import { render } from "@solidjs/web";
+import { flush } from "solid-js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DungeonRunDTO, Snapshot } from "./api";
+import { applySnapshot, emptySnapshot } from "./store";
+import Dashboard from "./views/Dashboard";
+import Dungeons from "./views/Dungeons";
+
+const NEVER = "0001-01-01T00:00:00Z";
+
+function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
+  return {
+    entered_at: "2026-12-06T15:00:00Z",
+    exited_at: "2026-12-06T15:30:00Z",
+    mode: "Solo",
+    faction: "",
+    tier: -1,
+    level: -1,
+    status: "Done",
+    close_at: "2026-12-06T15:01:30Z",
+    fame: 0,
+    silver: 0,
+    respec: 0,
+    respec_silver: 0,
+    kills: 0,
+    deaths: 0,
+    loot: 0,
+    loot_value: 0,
+    loot_unvalued: 0,
+    map: "",
+    party: 1,
+    points: [],
+    ...partial,
+  };
+}
+
+const active = (partial: Partial<DungeonRunDTO>) =>
+  run({ status: "Active", exited_at: NEVER, ...partial });
+
+let dispose: (() => void) | undefined;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime("2026-12-06T15:10:00Z");
+});
+
+afterEach(() => {
+  dispose?.();
+  dispose = undefined;
+  document.body.innerHTML = "";
+  vi.useRealTimers();
+});
+
+function show(partial: Partial<Snapshot>, view = Dungeons) {
+  dispose?.();
+  document.body.innerHTML = "";
+  applySnapshot({ ...emptySnapshot(), ...partial });
+  dispose = render(view, document.body);
+  flush();
+}
+
+const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, " ").trim();
+const cards = () => [...document.querySelectorAll("article")];
+const names = () => cards().map((card) => text(card.querySelector("h4")));
+
+/** The numbers of a card by their label, each with its note. */
+const stats = (card = cards()[0]) =>
+  Object.fromEntries(
+    [...card.querySelectorAll("dl > div")].map((stat) => [
+      text(stat.querySelector("dt")),
+      [...stat.querySelectorAll("dd")].map(text).join(" | "),
+    ]),
+  );
+
+describe("Dungeons view", () => {
+  it("shows what a run gave, and how much of it per hour", () => {
+    show({
+      recent_runs: [
+        run({ fame: 12345, silver: 1000, respec: 678, loot: 4, loot_value: 500, tier: 4 }),
+      ],
+    });
+    expect(Object.entries(stats())).toEqual([
+      ["Fame", "12,345 | 24,690 per hour"],
+      ["ReSpec", "678 | 1,356 per hour"],
+      ["Total value", "1,500 | 3,000 per hour"],
+      ["Silver", "1,000"],
+      ["Loot value", "500 | 4 items"],
+    ]);
+    expect(text(cards()[0].querySelector("header"))).toMatch(/^T5Solo DungeonDone.*30m 0s$/);
+  });
+
+  it("shows points, kills and deaths only when there are some", () => {
+    show({
+      active_dungeon: active({
+        kills: 2,
+        deaths: 1,
+        points: [
+          { name: "Might", gained: 41.98 },
+          { name: "Fort Sterling Points", gained: 16.4202 },
+          { name: "Fort Sterling Standing", gained: 4.7289 },
+        ],
+      }),
+    });
+    expect(Object.entries(stats()).slice(5)).toEqual([
+      ["Might", "41"],
+      ["Fort Sterling Points", "16"],
+      ["Fort Sterling Standing", "4.72"],
+      ["Player kills", "2"],
+      ["Deaths", "1"],
+    ]);
+  });
+
+  it("tells what the loot value leaves out", () => {
+    const loot = (loot: number, loot_value: number, loot_unvalued: number) => {
+      show({ recent_runs: [run({ loot, loot_value, loot_unvalued })] });
+      return stats()["Loot value"];
+    };
+    expect(loot(1, 9, 0)).toBe("9 | 1 item");
+    expect(loot(5, 44, 2)).toBe("44 | 5 items, 2 without a value");
+    expect(loot(3, 0, 3)).toBe("Unknown | 3 items");
+    expect(loot(3, 0, 0)).toBe("0 | 3 items"); // worth less than one
+    expect(loot(3, 0, 2)).toBe("0 | 3 items, 2 without a value");
+    expect(loot(0, 0, 0)).toBe("0 | 0 items");
+  });
+
+  it("tells the enemies, the entrance and the party that are known", () => {
+    const details = (partial: Partial<DungeonRunDTO>) => {
+      show({ recent_runs: [run(partial)] });
+      return text(cards()[0].querySelector("header + p"));
+    };
+    expect(details({ faction: "Morgana", map: "Skysand Ridge", party: 3 })).toBe(
+      "Morgana enemies · Entrance in Skysand Ridge · Party of 3",
+    );
+    expect(details({ map: "Skysand Ridge" })).toBe("Entrance in Skysand Ridge");
+    expect(details({ party: 1 })).toBeUndefined();
+    expect(details({ party: 0 })).toBeUndefined(); // from an older version
+  });
+
+  it("goes on after the entrance closed", () => {
+    const at = (time: string, partial: Partial<DungeonRunDTO> = {}) => {
+      vi.setSystemTime(time);
+      show({ active_dungeon: active({ fame: 100, ...partial }) });
+      return text(cards()[0]);
+    };
+    expect(at("2026-12-06T15:01:29Z")).toContain("Entrance closes in 1s");
+    expect(at("2026-12-06T15:01:30Z")).toContain("Entrance closed");
+    expect(at("2026-12-06T15:30:00Z")).toContain("30m 0s");
+    expect(stats().Fame).toBe("100 | 200 per hour");
+    expect(at("2026-12-06T15:30:00Z", { close_at: NEVER })).toContain("The entrance stays open");
+  });
+
+  it("has no rate in the first minute", () => {
+    vi.setSystemTime("2026-12-06T15:00:59Z");
+    show({ active_dungeon: active({ fame: 100 }) });
+    expect(stats().Fame).toBe("100");
+    vi.setSystemTime("2026-12-06T15:01:00Z");
+    show({ active_dungeon: active({ fame: 100 }) });
+    expect(stats().Fame).toBe("100 | 6,000 per hour");
+  });
+
+  it("says why the type is not there yet", () => {
+    const hint = "The first chest or shrine in sight tells the type.";
+    const runs = (mode: string) => ({
+      active_dungeon: active({ mode }),
+      recent_runs: [run({ mode })],
+    });
+    show(runs("Unknown"));
+    expect(names()).toEqual(["Type not known yet", "Not identified"]);
+    expect(text(cards()[0])).toContain(hint);
+    expect(text(cards()[1])).not.toContain(hint);
+    show(runs("Solo"));
+    expect(names()).toEqual(["Solo Dungeon", "Solo Dungeon"]);
+    expect(text(document.body)).not.toContain(hint);
+    show(runs("Unknown"), Dashboard);
+    expect(text(document.body)).toContain("Type not known yet · entered");
+    expect(text(document.body)).toContain("Not identified");
+    show(runs("Solo"), Dashboard);
+    expect(text(document.body)).toContain("Solo Dungeon · entered");
+  });
+
+  it("names each kind of dungeon, the newest first", () => {
+    const modes = ["Solo", "Group", "Avalon", "Corrupted", "HellGate", "Abyssal", "Later"];
+    show({ recent_runs: modes.map((mode) => run({ mode })) });
+    expect(names().reverse()).toEqual([
+      "Solo Dungeon",
+      "Standard Dungeon",
+      "Avalonian Dungeon",
+      "Corrupted",
+      "Hellgate",
+      "Abyssal Depths",
+      "Later",
+    ]);
+  });
+
+  it("shows the tier, or a dash before it is known", () => {
+    show({ recent_runs: [run({ tier: -1 }), run({ tier: 0 })] });
+    expect(cards().map((card) => text(card.querySelector("header > span")))).toEqual(["T1", "—"]);
+  });
+
+  it("does not count time backwards", () => {
+    show({ recent_runs: [run({ exited_at: "2026-12-06T14:00:00Z", fame: 5 })] });
+    expect(text(cards()[0].querySelector("header"))).toMatch(/ 0s$|0s$/);
+    expect(stats().Fame).toBe("5");
+  });
+
+  it("shows more runs when asked", () => {
+    show({ recent_runs: Array.from({ length: 45 }, (_, i) => run({ fame: i })) });
+    const more = () => document.querySelector("button");
+    expect(cards()).toHaveLength(20);
+    expect(stats().Fame).toMatch(/^44 /);
+    more()?.click();
+    flush();
+    expect(cards()).toHaveLength(40);
+    more()?.click();
+    flush();
+    expect(cards()).toHaveLength(45);
+    expect(more()).toBeNull();
+  });
+
+  it("tells when there is nothing to show", () => {
+    show({});
+    expect(text(document.body)).toContain("No active dungeon run.");
+    expect(text(document.body)).toContain("No dungeon runs yet.");
+    show({ active_dungeon: active({}) });
+    expect(text(document.body)).not.toContain("No active dungeon run.");
+    expect(text(document.body)).toContain("No dungeon runs yet.");
+  });
+});

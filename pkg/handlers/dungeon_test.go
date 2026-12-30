@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -771,4 +772,105 @@ func TestDungeonFactionFromMobs(t *testing.T) {
 	if faction() != "Morgana" {
 		t.Errorf("faction = %q, want the first one seen", faction())
 	}
+}
+
+func enterFrom(h *AlbionHandler, cluster, source string) {
+	params := photon.MapParams{0: gatherer, 2: "Hero", 8: cluster}
+	if source != "" {
+		params[65] = source
+	}
+	h.OnResponse(events.OperationJoin, 0, "", params)
+}
+
+func TestDungeonPoints(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	fight := func() {
+		sendPoints(h, int32(419000), int32(100000), nil)
+		sendChallenge(h, int32(750000))
+		sendEvent(h, events.EventUpdateCurrency, photon.MapParams{2: byte(3), 3: int32(164202), 9: int64(9000000)})
+		sendEvent(h, events.EventUpdateFactionStanding, photon.MapParams{0: byte(4), 1: int32(47289), 3: int64(9000000)})
+	}
+	each := func(n int64) map[PointKind]int64 {
+		return map[PointKind]int64{
+			PointsMight: 419000 * n, PointsFavor: 100000 * n, PointsChallenge: 750000 * n,
+			FactionFortSterling.Points(): 164202 * n, FactionFortSterling.Standing(): 47289 * n,
+		}
+	}
+	fight() // before it
+	enterFrom(h, "@RANDOMDUNGEON@a", "")
+	sendEvent(h, events.EventUpdateCurrency, photon.MapParams{2: byte(3), 3: int32(-5000), 9: int64(1)}) // spent
+	sendPoints(h, int32(0), int32(0), nil)
+	if got := h.GetActiveDungeon().Points; len(got) != 0 {
+		t.Errorf("points before the first fight = %v", got)
+	}
+	fight()
+	early := h.GetActiveDungeon()
+	fight()
+	if !maps.Equal(early.Points, each(1)) {
+		t.Errorf("points of a copy = %v, want %v", early.Points, each(1))
+	}
+	enterFrom(h, "3205", "")
+	fight() // after it
+	if got := h.GetDungeonRuns()[0].Points; !maps.Equal(got, each(2)) {
+		t.Errorf("points = %v, want %v", got, each(2))
+	}
+	path := filepath.Join(t.TempDir(), "runs.json")
+	if err := h.SaveDungeonRuns(path); err != nil {
+		t.Fatal(err)
+	}
+	loaded := NewAlbionHandler()
+	if err := loaded.LoadDungeonRuns(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.GetDungeonRuns()[0]; !maps.Equal(got.Points, each(2)) || got.Map != "3205" || got.Party != 1 {
+		t.Errorf("loaded run = %+v", got)
+	}
+}
+
+func TestDungeonEntranceMap(t *testing.T) {
+	for _, tt := range []struct{ before, source, want string }{
+		{"3205", "", "3205"},
+		{"3205", "4000", "4000"}, // the game knows better
+		{"", "4000", "4000"},     // the app was opened on that map
+		{"", "", ""},
+	} {
+		h := NewAlbionHandler()
+		if tt.before != "" {
+			enterFrom(h, tt.before, "")
+		}
+		enterFrom(h, "@RANDOMDUNGEON@a", tt.source)
+		enterFrom(h, "@RANDOMDUNGEON@b", "@RANDOMDUNGEON@a") // another floor
+		if got := h.GetActiveDungeon().Map; got != tt.want {
+			t.Errorf("from %q with the source %q = %q, want %q", tt.before, tt.source, got, tt.want)
+		}
+	}
+}
+
+func TestDungeonPartySize(t *testing.T) {
+	h := NewAlbionHandler()
+	joinLocal(h, "Hero", testGUID(1))
+	check := func(when string, want int) {
+		t.Helper()
+		if got := h.GetActiveDungeon().Party; got != want {
+			t.Errorf("%s = %d, want %d", when, got, want)
+		}
+	}
+	h.EnterDungeon(fameDay1)
+	check("alone", 1)
+	h.ExitDungeon(fameDay1)
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(testGUID(1), testGUID(2)), 9: []string{"Hero", "B"}})
+	h.EnterDungeon(fameDay1)
+	check("in a party from the start", 2)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: testGUID(3), 2: "C"})
+	check("one more", 3)
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(testGUID(4))})
+	check("one more on the map", 4)
+	sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
+	check("after the party ended", 4)
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(testGUID(1), testGUID(9)), 9: []string{"Hero", "I"}})
+	check("a smaller party", 4)
+	five := guidList(testGUID(1), testGUID(5), testGUID(6), testGUID(7), testGUID(8))
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: five, 9: []string{"Hero", "E", "F", "G", "H"}})
+	check("another party", 5)
 }

@@ -156,6 +156,17 @@ func (p *partyRoster) isMember(guid string) bool {
 	return ok
 }
 
+// size counts the players of the party with the local one, so it is 1 without a party.
+func (p *partyRoster) size() int {
+	n := 1
+	for guid := range p.members {
+		if p.isMember(guid) {
+			n++
+		}
+	}
+	return n
+}
+
 // handlePartyJoined handles EventPartyJoined (230). The game lists the party
 // members as user ids in [8] and names in [9].
 func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
@@ -166,6 +177,7 @@ func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.setMembers(guids, names)
+	h.partyChanged()
 }
 
 // handlePartyPlayerJoined handles EventPartyPlayerJoined (232): [1] the user id
@@ -178,6 +190,7 @@ func (h *AlbionHandler) handlePartyPlayerJoined(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.addMember(guid, getString(params, 2))
+	h.partyChanged()
 }
 
 // handlePartyPlayerLeft handles EventPartyPlayerLeft (234), whose [1] is the
@@ -213,6 +226,7 @@ func (h *AlbionHandler) handlePartyOnClusterPartyJoined(params photon.Params) {
 	for _, guid := range guids {
 		h.party.addMember(guid, "")
 	}
+	h.partyChanged()
 }
 
 // getGUID reads a user id, which the game sends as 16 bytes. It returns "" when

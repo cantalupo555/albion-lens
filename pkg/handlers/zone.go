@@ -103,6 +103,9 @@ type ZoneInfo struct {
 	// HasDungeonInfo reports whether param[3] (DungeonInformation byte[]) was
 	// present. The payload itself is not deeply parsed.
 	HasDungeonInfo bool
+	// Source is the map that the player came from, which the game tells on the way
+	// into a map made for the visit, such as a dungeon.
+	Source string
 }
 
 // DisplayString returns a human-friendly label for the current zone. For typed

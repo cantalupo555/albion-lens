@@ -130,6 +130,8 @@ func (h *AlbionHandler) handleMightAndFavor(params photon.Params) {
 	name, now := h.GetLocalPlayer(), h.nowFunc()
 	h.fameHistory.recordPoints(name, PointsMight, number(params, 1), nil, now)
 	h.fameHistory.recordPoints(name, PointsFavor, number(params, 4), reported(params, 7), now)
+	h.countRunPoints(PointsMight, number(params, 1))
+	h.countRunPoints(PointsFavor, number(params, 4))
 }
 
 // The names of the totals of a challenge. A third one, for the rewards on the
@@ -150,6 +152,7 @@ func (h *AlbionHandler) handleChallengePoints(params photon.Params) {
 	}
 	h.fameMu.Lock() // a server switch must not happen halfway
 	defer h.fameMu.Unlock()
+	h.countRunPoints(PointsChallenge, gained)
 	now := h.nowFunc()
 	h.fameHistory.updatePoints(h.GetLocalPlayer(), PointsChallenge, now, func(p *PointsHistory, today *PointsDay) {
 		today.Gained += gained

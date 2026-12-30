@@ -2,6 +2,7 @@
 package handlers
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -720,7 +721,7 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 	// dungeon transition (prev and new both RandomDungeon → skip).
 	now := h.nowFunc()
 	if newZone.MapType == MapTypeRandomDungeon && prev.MapType != MapTypeRandomDungeon {
-		h.EnterDungeon(now)
+		h.enterDungeon(now, cmp.Or(newZone.Source, prev.ClusterIndex))
 	} else if newZone.MapType != MapTypeRandomDungeon && prev.MapType == MapTypeRandomDungeon {
 		h.ExitDungeon(now)
 	}
@@ -976,6 +977,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			h.processZoneTransition(ZoneInfo{
 				ClusterIndex: mapIndex,
 				MapType:      ParseMapType(mapIndex),
+				Source:       getString(parameters, 65),
 			})
 		}
 		if getString(parameters, 2) != "" {
