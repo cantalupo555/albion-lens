@@ -1,0 +1,250 @@
+package handlers
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+const (
+	heroObject = 84
+	allyObject = 189
+	mobObject  = 7
+)
+
+// fight is a handler with the local player Hero and the party member Ally on a map.
+type fight struct {
+	*AlbionHandler
+	now time.Time
+}
+
+func newFight() *fight {
+	f := &fight{AlbionHandler: NewAlbionHandler(), now: fameDay1}
+	f.nowFunc = func() time.Time { return f.now }
+	f.enter(heroObject, "3205")
+	sendEvent(f.AlbionHandler, events.EventPartyPlayerJoined, photon.MapParams{1: testGUID(2), 2: "Ally"})
+	f.see(allyObject, 2, "Ally")
+	return f
+}
+
+func (f *fight) enter(object int, cluster string) {
+	f.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(object), 1: testGUID(1), 2: "Hero", 8: cluster})
+}
+
+func (f *fight) see(object int, guid byte, name string) {
+	sendEvent(f.AlbionHandler, events.EventNewCharacter, photon.MapParams{0: int32(object), 1: name, 7: testGUID(guid), 22: float32(1000)})
+}
+
+func (f *fight) after(d time.Duration) *fight { f.now = f.now.Add(d); return f }
+
+// hit sends a change of health, in the form of the recording.
+func (f *fight) hit(causer, target int, change, health float32) {
+	p := photon.MapParams{0: int32(target), 1: int32(1), 2: change, 6: int32(causer)}
+	if health != 0 { // the game leaves out a zero
+		p[3] = health
+	}
+	sendEvent(f.AlbionHandler, events.EventHealthUpdate, p)
+}
+
+func (f *fight) combat(object int, attacks, attacked bool) {
+	p := photon.MapParams{0: int32(object)}
+	if attacks {
+		p[1] = true
+	}
+	if attacked {
+		p[2] = true
+	}
+	sendEvent(f.AlbionHandler, events.EventInCombatStateUpdate, p)
+}
+
+func (f *fight) check(t *testing.T, want ...Fighter) {
+	t.Helper()
+	if got := f.Fighters(); !slices.Equal(got, want) {
+		t.Errorf("fighters = %+v, want %+v", got, want)
+	}
+}
+
+func TestDamageOfPlayerAndParty(t *testing.T) {
+	f := newFight()
+	f.check(t)
+	f.see(300, 3, "Stranger")
+	for _, object := range []int{heroObject, allyObject, 300} {
+		f.combat(object, true, false)
+	}
+	f.after(10 * time.Second)
+	f.hit(heroObject, mobObject, -100.4, 900)
+	f.hit(heroObject, mobObject, -200.4, 0)
+	f.hit(allyObject, mobObject, -400, 500)
+	f.hit(300, mobObject, -999, 1)
+	f.hit(mobObject, heroObject, -50, 950)
+	f.hit(heroObject, heroObject, -30, 920) // the cost of a spell
+	f.hit(0, mobObject, -30, 920)
+	f.check(t,
+		Fighter{Name: "Ally", Damage: 400, Combat: 10 * time.Second},
+		Fighter{Name: "Hero", Self: true, Damage: 301, Combat: 10 * time.Second},
+	)
+}
+
+// The values are those of a real fight.
+func TestDamageInOneEvent(t *testing.T) {
+	f := newFight()
+	send := func(healths []float32) {
+		sendEvent(f.AlbionHandler, events.EventHealthUpdates, photon.MapParams{
+			0: int32(mobObject), 1: []int32{1, 2, 3}, 2: []float32{-730, -54, -58}, 3: healths,
+			6: []byte{heroObject, allyObject, heroObject},
+		})
+	}
+	send([]float32{33845, 33798}) // cannot be told apart
+	sendEvent(f.AlbionHandler, events.EventHealthUpdates, photon.MapParams{
+		0: int32(mobObject), 2: []float32{-730, -54}, 3: []float32{33845, 33798}, 6: []byte{heroObject},
+	})
+	f.check(t)
+	send([]float32{33845, 33798, 33755})
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 788}, Fighter{Name: "Ally", Damage: 54})
+}
+
+func TestHealing(t *testing.T) {
+	f := newFight()
+	heal := func(health float32, healing, over int64) {
+		t.Helper()
+		f.ResetFighters()
+		f.hit(heroObject, allyObject, 100, health)
+		f.check(t, Fighter{Name: "Hero", Self: true, Healing: healing, Overhealing: over})
+	}
+	heal(1000, 0, 100) // full, as NewCharacter told
+	f.hit(mobObject, allyObject, -60, 940)
+	heal(1000, 60, 40)
+	f.hit(mobObject, allyObject, -500, 500)
+	heal(620, 100, 0) // some health came back by itself
+	sendEvent(f.AlbionHandler, events.EventRegenerationHealthChanged, photon.MapParams{0: int32(allyObject), 2: float32(990)})
+	heal(1000, 10, 90)
+	f.hit(mobObject, allyObject, -5, 995)
+	heal(990, 0, 100) // someone else's hit was not seen
+	f.ResetFighters()
+	f.hit(heroObject, 400, 100, 1000) // of unknown health
+	f.check(t, Fighter{Name: "Hero", Self: true, Healing: 100})
+}
+
+func TestCombatTime(t *testing.T) {
+	const second = time.Second
+	for name, tc := range map[string]struct {
+		play func(f *fight)
+		want time.Duration
+	}{
+		"attacks, then is attacked": {func(f *fight) {
+			f.combat(allyObject, true, false)
+			f.after(2*second).hit(allyObject, mobObject, -10, 90)
+			f.after(2*second).combat(allyObject, false, true)
+			f.after(2*second).combat(allyObject, false, false)
+			f.after(60 * second)
+		}, 6 * second},
+		"two fights": {func(f *fight) {
+			for range 2 {
+				f.combat(allyObject, true, true)
+				f.hit(allyObject, mobObject, -5, 90)
+				f.after(3*second).combat(allyObject, false, false)
+				f.after(30 * second)
+			}
+		}, 6 * second},
+		"a fight without a hit": {func(f *fight) {
+			f.combat(allyObject, true, false)
+			f.hit(allyObject, mobObject, -10, 90)
+			f.after(3*second).combat(allyObject, false, false)
+			f.combat(allyObject, false, true)
+			f.after(30*second).combat(allyObject, false, false)
+		}, 3 * second},
+		"poison after the fight": {func(f *fight) {
+			f.combat(allyObject, false, false)
+			f.hit(allyObject, mobObject, -10, 90)
+			f.after(30 * second)
+		}, 0},
+		"seen in the middle of a fight": {func(f *fight) {
+			f.hit(allyObject, mobObject, -10, 90)
+			f.after(4*second).combat(allyObject, false, false)
+			f.after(30 * second)
+		}, 4 * second},
+		"out of sight": {func(f *fight) {
+			f.combat(allyObject, true, false)
+			f.hit(allyObject, mobObject, -10, 90)
+			sendEvent(f.after(5*second).AlbionHandler, events.EventLeave, photon.MapParams{0: int32(allyObject)})
+			f.after(30 * second)
+		}, 5 * second},
+		"another map": {func(f *fight) {
+			f.combat(allyObject, true, false)
+			f.hit(allyObject, mobObject, -10, 90)
+			f.after(5*second).enter(44, "4000")
+			f.after(30 * second)
+		}, 5 * second},
+		"left the party": {func(f *fight) {
+			f.combat(allyObject, true, false)
+			f.hit(allyObject, mobObject, -10, 90)
+			sendEvent(f.AlbionHandler, events.EventPartyPlayerLeft, photon.MapParams{1: testGUID(2)})
+			f.hit(allyObject, mobObject, -999, 90) // does not count any more
+			f.after(5*second).combat(allyObject, false, false)
+			f.after(30 * second)
+		}, 5 * second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFight()
+			tc.play(f)
+			got := f.Fighters()
+			if len(got) != 1 || got[0].Name != "Ally" || got[0].Damage != 10 || got[0].Combat != tc.want {
+				t.Errorf("fighters = %+v, want 10 of damage by Ally in %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A fight where the ally does nothing must not add time to anyone.
+func TestCombatTimeOfTwoPlayers(t *testing.T) {
+	f := newFight()
+	f.combat(heroObject, true, false)
+	f.combat(allyObject, false, true)
+	f.hit(heroObject, mobObject, -10, 90)
+	f.after(3*time.Second).combat(heroObject, false, false)
+	f.after(30*time.Second).combat(allyObject, false, false)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10, Combat: 3 * time.Second})
+}
+
+// Until the first map change after a start, the number of the player is not known.
+func TestDamageWithoutTheLocalPlayer(t *testing.T) {
+	f := &fight{AlbionHandler: NewAlbionHandler(), now: fameDay1}
+	f.hit(0, mobObject, -10, 90)
+	f.check(t)
+}
+
+// The game uses the numbers of the objects again on the next map, and describes the
+// players there a moment before the Join response.
+func TestDamageAfterMapChange(t *testing.T) {
+	f := newFight()
+	f.after(30*time.Second).see(50, 2, "Ally")
+	f.after(newMapWindow/2).enter(51, "4000")
+	f.hit(allyObject, mobObject, -10, 90) // now another object
+	f.hit(heroObject, mobObject, -10, 90)
+	f.check(t)
+	f.hit(50, mobObject, -20, 90)
+	f.hit(51, 50, 100, 1000) // its health is known too
+	f.check(t, Fighter{Name: "Ally", Damage: 20}, Fighter{Name: "Hero", Self: true, Overhealing: 100})
+	f.ResetFighters()
+	f.hit(51, allyObject, 100, 1000) // full on the old map, unknown here
+	f.check(t, Fighter{Name: "Hero", Self: true, Healing: 100})
+}
+
+func TestDamageReset(t *testing.T) {
+	f := newFight()
+	f.combat(heroObject, true, false)
+	f.hit(heroObject, mobObject, -10, 90)
+	f.after(5 * time.Second).ResetFighters()
+	f.check(t)
+	f.after(2*time.Second).hit(heroObject, mobObject, -30, 60)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 30, Combat: 2 * time.Second})
+
+	f.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(9), 1: testGUID(5), 2: "Other", 8: "3205"})
+	f.check(t) // another character
+	f.hit(9, mobObject, -30, 60)
+	f.ResetPersistedState() // another server
+	f.check(t)
+}
