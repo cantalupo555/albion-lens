@@ -55,3 +55,33 @@ func (h *AlbionHandler) recordJoinStandings(name string, params photon.Params, n
 		})
 	}
 }
+
+// handleUpdateStanding keeps the gain of one of the Standings, such as from an objective
+// in the Mists.
+func (h *AlbionHandler) handleUpdateStanding(params photon.Params) {
+	n, gained := number(params, 0), number(params, 1)
+	if n < 0 || n >= int64(len(Standings)) || gained <= 0 {
+		return
+	}
+	h.fameMu.Lock() // a server switch must not happen halfway
+	defer h.fameMu.Unlock()
+	now := h.nowFunc()
+	h.lastStanding = now
+	h.fameHistory.recordPoints(h.GetLocalPlayer(), Standings[n], gained, reported(params, 3), now)
+	h.countRunPoints(Standings[n], gained)
+}
+
+// objectiveFameLocked counts the fame of an objective in the Mists for the run. The game
+// shows it with the others, but does not add it to the total of the character, so the
+// fame of the character and of the day leave it out too. It comes right after the
+// standing. Caller must hold h.fameMu.
+func (h *AlbionHandler) objectiveFameLocked(total, reported int64, now time.Time) {
+	if total != h.totalFame.Load() || now.Sub(h.lastStanding) >= fameSignalWindow {
+		return
+	}
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if h.activeRun != nil {
+		h.activeRun.snapFame -= reported / 10000
+	}
+}

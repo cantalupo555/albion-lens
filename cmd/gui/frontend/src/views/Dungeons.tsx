@@ -47,12 +47,29 @@ function lootNote(run: DungeonRunDTO): string {
     : items;
 }
 
+// Only these have an entrance that is known to close, or to stay open.
+const RANDOM = ["Unknown", "Solo", "Group", "Avalon"];
+
 function entranceLabel(closeAt: string, now: number): string {
   if (closeAt.startsWith("0001-01-01")) {
     return "The entrance stays open"; // as in Avalonian dungeons
   }
   const left = Date.parse(closeAt) - now;
   return left > 0 ? `Entrance closes in ${formatElapsedMs(left)}` : "Entrance closed";
+}
+
+const LAST_MINUTES = 120_000;
+
+/** The time that a map which closes with the players in it has left. */
+function MapClosing(props: { closeAt: string; now: number }) {
+  const left = () => Date.parse(props.closeAt) - props.now;
+  return (
+    <Show when={!props.closeAt.startsWith("0001-01-01")}>
+      <p class={`mt-1 text-xs ${left() > LAST_MINUTES ? "text-mist" : "text-warning"}`}>
+        {left() > 0 ? `This map closes in ${formatElapsedMs(left())}` : "This map is closing"}
+      </p>
+    </Show>
+  );
 }
 
 function Stat(props: { label: string; value: string; note?: string; main?: boolean }) {
@@ -175,9 +192,11 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
       class={`rounded-xl border bg-panel p-4 text-sm ${active() ? "border-gold/40" : "border-white/10"}`}
     >
       <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span class="rounded-md bg-panel-2 px-2 py-0.5 font-semibold text-gold-bright">
-          {tierLabel(props.run)}
-        </span>
+        <Show when={props.run.tier >= 0 || RANDOM.includes(props.run.mode)}>
+          <span class="rounded-md bg-panel-2 px-2 py-0.5 font-semibold text-gold-bright">
+            {tierLabel(props.run)}
+          </span>
+        </Show>
         <h4 class="text-base font-semibold">
           {dungeonName(props.run.mode, active() ? "Type not known yet" : "Not identified")}
         </h4>
@@ -192,11 +211,14 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
       <Show when={details().length > 0}>
         <p class="mt-1 text-xs text-mist">{details().join(" · ")}</p>
       </Show>
-      <Show when={active()}>
+      <Show when={active() && RANDOM.includes(props.run.mode)}>
         <p class="mt-1 text-xs text-mist">
           {props.run.mode === "Unknown" && "The first enemy in sight tells the type. "}
           {entranceLabel(props.run.close_at, props.now)}
         </p>
+      </Show>
+      <Show when={active() && !RANDOM.includes(props.run.mode)}>
+        <MapClosing closeAt={props.run.close_at} now={props.now} />
       </Show>
       <dl class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-3">
         <Stat main label="Fame" value={formatInt(props.run.fame)} note={rate(props.run.fame)} />

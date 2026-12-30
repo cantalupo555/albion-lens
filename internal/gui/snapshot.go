@@ -385,6 +385,10 @@ var runPoints = func() []namedPoints {
 		{handlers.PointsMight, "Might"},
 		{handlers.PointsFavor, "Favor"},
 		{handlers.PointsChallenge, "Challenge Points"},
+		{handlers.StandingBrecilien, "Brecilien Standing"},
+		{handlers.StandingSmugglers, "Smuggler Standing"},
+		{handlers.StandingAntiquarian, "Antiquarian Standing"},
+		{handlers.StandingDragons, "Draconic Insight"},
 	}
 	for _, faction := range slices.Sorted(maps.Keys(factionCities)) {
 		city := factionCities[faction]

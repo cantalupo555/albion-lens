@@ -961,3 +961,123 @@ func TestDungeonLevelAndKindFromMobs(t *testing.T) {
 		t.Errorf("a mob after the chest = %v", got)
 	}
 }
+
+func TestRunsByMap(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	visit := func(cluster, from string) {
+		now = now.Add(time.Minute)
+		enterFrom(h, cluster, from)
+	}
+	for _, tt := range []struct {
+		name, kind string
+		mode       DungeonMode
+		floors     bool // another map of the type goes on with the run
+		closes     bool
+	}{
+		{"Unknown", "RANDOMDUNGEON", DungeonModeUnknown, true, true},
+		{"Abyssal", "HELLDUNGEON", DungeonModeAbyssalDepths, true, false},
+		{"Expedition", "EXPEDITION", DungeonModeExpedition, true, false},
+		{"Corrupted", "CORRUPTEDDUNGEON", DungeonModeCorrupted, false, false},
+		{"HellGate", "HELLCLUSTER", DungeonModeHellGate, false, false},
+		{"Mists", "MISTS", DungeonModeMists, false, false},
+		{"MistsDungeon", "MISTSDUNGEON", DungeonModeMistsDungeon, false, false},
+		{"AncientLands", "DRAGONAREA", DungeonModeAncientLands, false, false},
+	} {
+		first, second := "@"+tt.kind+"@a", "@"+tt.kind+"@b"
+		before := len(h.GetDungeonRuns())
+		visit(first, "3205")
+		run := h.GetActiveDungeon()
+		if run == nil || run.Mode != tt.mode || run.Mode.String() != tt.name || run.Map != "3205" || run.CloseAt.IsZero() == tt.closes {
+			t.Errorf("%s = %+v", tt.name, run)
+			continue
+		}
+		visit(second, first)
+		want, floors := 2, 1
+		if tt.floors {
+			want, floors = 1, 2
+		}
+		runs := h.GetDungeonRuns()[before:]
+		if len(runs) != want || runs[len(runs)-1].Floors != floors || runs[len(runs)-1].Status != RunStatusActive {
+			t.Errorf("%s: %d runs after another map, %d floors", tt.name, len(runs), runs[len(runs)-1].Floors)
+		}
+		visit("3205", second)
+		if h.GetActiveDungeon() != nil {
+			t.Errorf("%s goes on outside", tt.name)
+		}
+		for i, r := range h.GetDungeonRuns()[before:] {
+			if r.Status != RunStatusDone || r.Duration(now) != time.Duration(3-want)*time.Minute {
+				t.Errorf("%s: run %d is %v after %v", tt.name, i, r.Status, r.Duration(now))
+			}
+		}
+	}
+
+	// From one type to another, without the open world in between.
+	before := len(h.GetDungeonRuns())
+	visit("@MISTS@a", "3205")
+	visit("@MISTSDUNGEON@a", "@MISTS@a")
+	visit("@MISTS@a", "@MISTSDUNGEON@a")
+	visit("@ISLAND@a", "")
+	runs := h.GetDungeonRuns()[before:]
+	if len(runs) != 3 || runs[0].Mode != DungeonModeMists || runs[1].Mode != DungeonModeMistsDungeon || runs[2].Mode != DungeonModeMists ||
+		runs[1].Map != "@MISTS@a" || h.GetActiveDungeon() != nil {
+		t.Errorf("runs = %+v", runs)
+	}
+}
+
+// What is in a run does not change the kind that its map told.
+func TestRunKindFromTheMapStays(t *testing.T) {
+	now := fameDay1
+	for kind, want := range map[string]struct {
+		mode    DungeonMode
+		faction string
+	}{
+		"HELLDUNGEON": {DungeonModeAbyssalDepths, "Keeper"},
+		"MISTS":       {DungeonModeMists, ""},
+		"DRAGONAREA":  {DungeonModeAncientLands, ""},
+	} {
+		h := gatheringHandler(&now)
+		h.LoadGameData(&gamedata.Data{Mobs: []gamedata.Mob{{UniqueName: "T5_MOB_RD_KEEPER_AXE", Tier: 5}}})
+		enterFrom(h, "@"+kind+"@a", "3205")
+		sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(inGameMobIndexOffset)})
+		seeChest(h, 5, "KEEPER_SOLO_CHEST_STANDARD")
+		if r := h.GetActiveDungeon(); r.Mode != want.mode || r.Faction != want.faction || !r.CloseAt.IsZero() {
+			t.Errorf("%s = %v of %q, closes at %v", kind, r.Mode, r.Faction, r.CloseAt)
+		}
+	}
+}
+
+// The values are those of a recording.
+func TestMistsClosingTime(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	joined := func(params photon.MapParams) time.Time {
+		sendEvent(h, events.EventMistsPlayerJoinedInfo, params)
+		if r := h.GetActiveDungeon(); r != nil {
+			return r.CloseAt
+		}
+		return time.Time{}
+	}
+	info := photon.MapParams{0: int32(2585), 1: int64(639342648435903990), 5: int64(639342657010390792)}
+	joined(info) // without a run
+	enterFrom(h, "@MISTS@a", "4000")
+	if got := joined(photon.MapParams{0: int32(2585)}); got != (time.Time{}) { // the interface needs it in UTC
+		t.Errorf("closes at %v without a time", got)
+	}
+	want := time.Date(2026, 12, 30, 22, 15, 1, 39079200, time.UTC)
+	if got := joined(info); !got.Equal(want) {
+		t.Errorf("closes at %v, want %v", got, want)
+	}
+	enterFrom(h, "@MISTS@b", "@MISTS@a")
+	if got := h.GetActiveDungeon().CloseAt; !got.IsZero() {
+		t.Errorf("the next map closes at %v", got)
+	}
+	enterFrom(h, "@MISTSDUNGEON@a", "@MISTS@b")
+	if got := joined(info); !got.IsZero() {
+		t.Errorf("a late message of the Mists closes the Abbey at %v", got)
+	}
+	enterFrom(h, "@RANDOMDUNGEON@a", "@MISTS@b")
+	if got := joined(info); !got.Equal(now.Add(DungeonCloseTimeout)) {
+		t.Errorf("the entrance closes at %v", got)
+	}
+}
