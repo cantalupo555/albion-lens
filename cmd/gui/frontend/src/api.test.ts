@@ -32,6 +32,7 @@ import {
   getGathering,
   getLoot,
   getProgress,
+  getRunChests,
   getSnapshot,
   onEvents,
   onLog,
@@ -129,6 +130,20 @@ describe("api runtime wrappers", () => {
     ]);
     h.nextError = new Error("disk full");
     await expect(exportOthersLoot("Hero", "Europe", "week")).rejects.toThrow("disk full");
+  });
+
+  it("getRunChests passes on the run and what comes back", async () => {
+    const chests = [{ name: "Chest", items: [] }];
+    h.nextValue = chests;
+    await expect(getRunChests("2026-12-30T21:46:25Z")).resolves.toBe(chests);
+    expect(h.byNameCalls).toEqual([
+      [
+        "github.com/cantalupo555/albion-lens/internal/gui.Service.GetRunChests",
+        "2026-12-30T21:46:25Z",
+      ],
+    ]);
+    h.nextError = new Error("not started");
+    await expect(getRunChests("2026-12-30T21:46:25Z")).rejects.toThrow("not started");
   });
 
   it("startPlaySession calls ByName with the full FQN", async () => {

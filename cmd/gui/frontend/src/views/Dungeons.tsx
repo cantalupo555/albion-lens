@@ -1,8 +1,17 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import type { DungeonRunDTO } from "../api";
+import { type ChestKindDTO, type DungeonRunDTO, getRunChests } from "../api";
 import EmptyState from "../components/EmptyState";
+import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
-import { dungeonName, formatAmount, formatDateTime, formatElapsedMs, formatInt } from "../format";
+import {
+  dungeonName,
+  formatAmount,
+  formatDateTime,
+  formatElapsedMs,
+  formatInt,
+  QUALITIES,
+} from "../format";
+import { createHistory } from "../history";
 import { snapshot } from "../store";
 
 /** As the game writes it for items: T4.2 is tier 4 and level 2. */
@@ -65,8 +74,91 @@ const CHIPS: Record<string, string> = {
   Done: "border-loot/40 text-loot",
 };
 
+// As the game colors them.
+const RARITIES: Record<string, string> = {
+  Common: "text-fg",
+  Uncommon: "text-loot",
+  Rare: "text-zone",
+  Legendary: "text-gold-bright",
+};
+
+/** The name has the rarity for most chests, but not for all. */
+function chestLabel(chest: ChestKindDTO): string {
+  const more = [
+    !chest.name.includes(chest.rarity) && chest.rarity.toLowerCase(),
+    chest.boss && "boss",
+  ].filter(Boolean);
+  return more.length > 0 ? `${chest.name} (${more.join(", ")})` : chest.name;
+}
+
+/** What the player took from each chest of a run. */
+function ChestList(props: { entered: string; active: boolean }) {
+  const { data, error } = createHistory(async () => ({
+    chests: await getRunChests(props.entered),
+    error: "",
+  }));
+  return (
+    <div class="mt-3 space-y-3">
+      <Show when={error()}>
+        <p class="text-xs text-warning">{error()}</p>
+      </Show>
+      <For each={data()?.chests} keyed={false}>
+        {(chest) => {
+          const value = () => chest().items.reduce((sum, item) => sum + item.value, 0);
+          return (
+            <section class="rounded-lg bg-panel-2 p-3">
+              <header class="flex flex-wrap items-baseline gap-x-3">
+                <h5 class={`font-semibold ${RARITIES[chest().rarity] ?? ""}`}>
+                  {chestLabel(chest())}
+                </h5>
+                <span class="ml-auto font-semibold tabular-nums">
+                  {chest().items.some((item) => item.valued) ? `${formatInt(value())} silver` : ""}
+                </span>
+              </header>
+              <Show
+                when={chest().items.length > 0}
+                fallback={
+                  <p class="mt-1 text-xs text-mist">
+                    {props.active ? "Nothing taken yet." : "You took nothing from it."}
+                  </p>
+                }
+              >
+                <ul class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 gap-y-1">
+                  <For
+                    each={chest().items}
+                    keyed={(item) => `${item.item} ${item.quality} ${item.valued}`}
+                  >
+                    {(item) => (
+                      <li class="flex items-center gap-2">
+                        <ItemIcon name={item().item} />
+                        <span class="min-w-0">
+                          <span class="block truncate">
+                            {formatInt(item().amount)} × {item().item_name}
+                          </span>
+                          <span class="block text-xs text-mist">
+                            {[
+                              QUALITIES[item().quality - 1],
+                              item().valued ? `${formatInt(item().value)} silver` : "Unknown value",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
+            </section>
+          );
+        }}
+      </For>
+    </div>
+  );
+}
+
 /** One run. What it did not give, such as faction points without a faction, is left out. */
-function RunCard(props: { run: DungeonRunDTO; now: number }) {
+function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onToggle: () => void }) {
   const active = () => props.run.status === "Active";
   const ms = () => durationMs(props.run, props.now);
   // The end of an incomplete run was not seen, so its time says little.
@@ -140,6 +232,31 @@ function RunCard(props: { run: DungeonRunDTO; now: number }) {
           <Stat label="Deaths" value={formatInt(props.run.deaths)} />
         </Show>
       </dl>
+      <Show when={props.run.chests.length > 0}>
+        <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs">
+          <span class="text-mist">Opened chests</span>
+          <ul class="flex flex-wrap gap-2">
+            <For each={props.run.chests} keyed={false}>
+              {(chest) => (
+                <li class={`rounded-md bg-panel-2 px-2 py-0.5 ${RARITIES[chest().rarity] ?? ""}`}>
+                  {formatInt(chest().count)} × {chestLabel(chest())}
+                </li>
+              )}
+            </For>
+          </ul>
+          <button
+            type="button"
+            aria-expanded={props.open ? "true" : "false"}
+            onClick={() => props.onToggle()}
+            class="ml-auto rounded-lg border border-white/15 px-2 py-1 hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-gold-bright"
+          >
+            {props.open ? "Hide items" : "Show items"}
+          </button>
+        </div>
+        <Show when={props.open}>
+          <ChestList entered={props.run.entered_at} active={active()} />
+        </Show>
+      </Show>
     </article>
   );
 }
@@ -149,6 +266,12 @@ const PAGE = 20;
 export default function Dungeons() {
   const newestFirst = createMemo(() => [...snapshot().recent_runs].reverse());
   const [limit, setLimit] = createSignal(PAGE);
+  // By the time that the run began, since its place in the list changes.
+  const [opened, setOpened] = createSignal("");
+  const toggle = (run: DungeonRunDTO) =>
+    setOpened(opened() === run.entered_at ? "" : run.entered_at);
+  // The time goes on with each snapshot.
+  const now = createMemo(() => (snapshot() ? Date.now() : 0), { equals: false });
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
@@ -156,10 +279,16 @@ export default function Dungeons() {
         <PageHeader title="Dungeons" id="dungeons-active-heading" />
         <Show
           when={snapshot().active_dungeon}
-          keyed
           fallback={<p class="text-sm text-mist">No active dungeon run.</p>}
         >
-          {(run) => <RunCard run={run} now={Date.now()} />}
+          {(run) => (
+            <RunCard
+              run={run()}
+              now={now()}
+              open={opened() === run().entered_at}
+              onToggle={() => toggle(run())}
+            />
+          )}
         </Show>
       </section>
 
@@ -178,7 +307,14 @@ export default function Dungeons() {
         >
           <div class="mt-3 space-y-3">
             <For each={newestFirst().slice(0, limit())} keyed={false}>
-              {(run) => <RunCard run={run()} now={0} />}
+              {(run) => (
+                <RunCard
+                  run={run()}
+                  now={0}
+                  open={opened() === run().entered_at}
+                  onToggle={() => toggle(run())}
+                />
+              )}
             </For>
           </div>
           <Show when={newestFirst().length > limit()}>

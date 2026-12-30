@@ -139,6 +139,7 @@ const wholeStack = -1
 // openBag is a bag or chest that the player has open.
 type openBag struct {
 	from   string
+	chest  string          // its key in the active run, empty for a bag
 	slots  []int64         // the stack in each slot, 0 when it is empty
 	wanted map[int64]int64 // how many of each stack the player asked for
 	// free is set for a chest of the party where nothing is reserved.
@@ -148,10 +149,11 @@ type openBag struct {
 // lootTracker follows how the player empties bags and chests. The numbers of
 // objects are only good on one map. The caller holds fameMu.
 type lootTracker struct {
-	sources map[int64]string      // bags and chests on the map, by object
-	stacks  map[int64]itemStack   // by object
-	bags    map[string]*openBag   // open ones, by the id of the container
-	chests  map[int64]*partyChest // the ones with shares for the party, by object
+	sources  map[int64]string      // bags and chests on the map, by object
+	stacks   map[int64]itemStack   // by object
+	rarities map[int64]int         // of the chests among the sources, -1 until one is open
+	bags     map[string]*openBag   // open ones, by the id of the container
+	chests   map[int64]*partyChest // the ones with shares for the party, by object
 }
 
 func (t *lootTracker) addSource(params photon.Params) {
@@ -161,11 +163,30 @@ func (t *lootTracker) addSource(params photon.Params) {
 	t.sources[number(params, 0)] = getString(params, 3)
 }
 
+// addChest is for the sources that are chests. The game sends them again when they come
+// back in sight.
+func (t *lootTracker) addChest(params photon.Params) {
+	t.addSource(params)
+	if t.rarities == nil {
+		t.rarities = make(map[int64]int)
+	}
+	if _, known := t.rarities[number(params, 0)]; !known {
+		t.rarities[number(params, 0)] = -1
+	}
+}
+
 // handleLootSource keeps who or what left a bag, or which chest it is.
 func (h *AlbionHandler) handleLootSource(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.looting.addSource(params)
+}
+
+// handleChestSource is handleLootSource for a chest.
+func (h *AlbionHandler) handleChestSource(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.looting.addChest(params)
 }
 
 // handleItemStack keeps a stack of items: [0] is its object, [1] the item, [2] how
@@ -200,6 +221,7 @@ func (h *AlbionHandler) handleOpenContainer(params photon.Params) {
 		h.looting.bags = make(map[string]*openBag)
 	}
 	bag := &openBag{from: from, slots: numbers(params, 3), wanted: make(map[int64]int64)}
+	bag.chest = h.openChestLocked(number(params, 0), from)
 	h.looting.bags[id] = bag
 	if c := h.looting.chests[number(params, 0)]; c != nil && getID(params, 2) == "" {
 		bag.free = c
@@ -316,12 +338,13 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 		return
 	}
 	now := h.nowFunc()
+	item := h.uniqueName(stack.item)
 	h.loot.add(name, Loot{
-		Item: h.uniqueName(stack.item), Quality: stack.quality, From: bag.from,
+		Item: item, Quality: stack.quality, From: bag.from,
 		Map: h.GetCurrentZone().ClusterIndex, First: now,
 		Amount: amount, Value: amount * stack.value,
 	})
-	h.countLoot(amount, amount*stack.value, now)
+	h.countLoot(bag.chest, RunItem{Item: item, Quality: stack.quality, Amount: amount, Value: amount * stack.value}, now)
 }
 
 // addOthersLoot books an item that someone else took nearby. The game tells neither

@@ -77,3 +77,6 @@ const DUNGEON_NAMES: Record<string, string> = {
 export function dungeonName(mode: string, fallback: string): string {
   return mode === "Unknown" ? fallback : (DUNGEON_NAMES[mode] ?? mode);
 }
+
+/** The names that the game gives the qualities of items, from 1 on. */
+export const QUALITIES = ["Normal", "Good", "Outstanding", "Excellent", "Masterpiece"];

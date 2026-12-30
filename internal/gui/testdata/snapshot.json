@@ -86,6 +86,14 @@
         "name": "Might",
         "gained": 28.5
       }
+    ],
+    "chests": [
+      {
+        "name": "Rare Chest",
+        "rarity": "Rare",
+        "boss": true,
+        "count": 31
+      }
     ]
   },
   "recent_runs": [
@@ -110,7 +118,8 @@
       "map": "",
       "floors": 0,
       "party": 0,
-      "points": []
+      "points": [],
+      "chests": []
     }
   ],
   "play_sessions": [

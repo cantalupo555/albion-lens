@@ -58,6 +58,31 @@ export interface DungeonRunDTO {
   floors: number; // the player was on; 0 in the runs of older versions
   party: number; // most players at once; 0 in the runs of older versions
   points: RunPointsDTO[]; // only the kinds that were gained
+  chests: ChestCountDTO[]; // only the ones that the player opened
+}
+
+export interface ChestKindDTO {
+  name: string;
+  rarity: string; // empty when it is not known
+  boss: boolean;
+}
+
+export interface ChestCountDTO extends ChestKindDTO {
+  count: number;
+}
+
+export interface RunChestDTO extends ChestKindDTO {
+  opened_at: string;
+  items: RunItemDTO[]; // that the player took, the most valuable first
+}
+
+export interface RunItemDTO {
+  item: string;
+  item_name: string;
+  quality: number; // from 1 on, 0 for items without one
+  amount: number;
+  value: number; // of all, in silver
+  valued: boolean;
 }
 
 export interface RunPointsDTO {
@@ -525,6 +550,14 @@ export interface DamageDTO {
   fighters: FighterDTO[];
   setup: DamageSetupDTO;
   error: string;
+}
+
+export const METHOD_GET_RUN_CHESTS =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetRunChests";
+
+/** The chests of the dungeon run with that entered_at. */
+export function getRunChests(entered: string): Promise<RunChestDTO[]> {
+  return Call.ByName(METHOD_GET_RUN_CHESTS, entered) as Promise<RunChestDTO[]>;
 }
 
 export const METHOD_GET_DAMAGE =

@@ -93,6 +93,8 @@ type fakeSession struct {
 	lootErr       error
 	damagePerMap  bool
 	setup         handlers.DamageSetup
+	chests        []handlers.RunChest
+	chestsOf      time.Time
 	fighters      []handlers.Fighter
 	lastPlay      time.Time
 	challenge     *gamedata.Challenge
@@ -144,8 +146,12 @@ func (f *fakeSession) Fighters() []handlers.Fighter           { return f.fighter
 func (f *fakeSession) DamageSetup() handlers.DamageSetup      { return f.setup }
 func (f *fakeSession) ResetFighters()                         { f.fighters = nil }
 func (f *fakeSession) SetDamageResetOnMap(on bool)            { f.damagePerMap = on }
-func (f *fakeSession) SourceName(from string) string          { return "source " + from }
-func (f *fakeSession) ItemName(unique string) string          { return "item " + unique }
+func (f *fakeSession) RunChests(entered time.Time) []handlers.RunChest {
+	f.chestsOf = entered
+	return f.chests
+}
+func (f *fakeSession) SourceName(from string) string { return "source " + from }
+func (f *fakeSession) ItemName(unique string) string { return "item " + unique }
 func (f *fakeSession) LastPlaySession() (time.Time, bool) {
 	return f.lastPlay, !f.lastPlay.IsZero()
 }
@@ -1183,6 +1189,7 @@ func (nilSourceSession) Fighters() []handlers.Fighter                     { retu
 func (nilSourceSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (nilSourceSession) ResetFighters()                                   {}
 func (nilSourceSession) SetDamageResetOnMap(bool)                         {}
+func (nilSourceSession) RunChests(time.Time) []handlers.RunChest          { return nil }
 func (nilSourceSession) SourceName(from string) string                    { return from }
 func (nilSourceSession) ItemName(string) string                           { return "" }
 func (nilSourceSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
@@ -1691,6 +1698,7 @@ func (*closingSession) Fighters() []handlers.Fighter                     { retur
 func (*closingSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*closingSession) ResetFighters()                                   {}
 func (*closingSession) SetDamageResetOnMap(bool)                         {}
+func (*closingSession) RunChests(time.Time) []handlers.RunChest          { return nil }
 func (*closingSession) SourceName(from string) string                    { return from }
 func (*closingSession) ItemName(string) string                           { return "" }
 func (*closingSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
@@ -1778,6 +1786,7 @@ func (*stopEnqueueSession) Fighters() []handlers.Fighter                     { r
 func (*stopEnqueueSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*stopEnqueueSession) ResetFighters()                                   {}
 func (*stopEnqueueSession) SetDamageResetOnMap(bool)                         {}
+func (*stopEnqueueSession) RunChests(time.Time) []handlers.RunChest          { return nil }
 func (*stopEnqueueSession) SourceName(from string) string                    { return from }
 func (*stopEnqueueSession) ItemName(string) string                           { return "" }
 func (*stopEnqueueSession) LastPlaySession() (time.Time, bool)               { return time.Time{}, false }
