@@ -1642,6 +1642,14 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
 	gained := to/10000 - from/10000
+	// A tome of insight gives fame to the equipped items: [7] is the tome, and the
+	// total stays. The chat shows this fame, so it counts for the session and the run,
+	// but not for the history of the character, which follows the total. The saved total
+	// has no fractions, so the first event may bring a growth of less than one fame.
+	tome := gained == 0 && total == h.totalFame.Load() && number(params, 7) > 0
+	if tome {
+		gained = reported / 10000
+	}
 	if to > from { // the event is about this character
 		h.lastGrowth = now
 		h.setLocalObject(params)
@@ -1653,7 +1661,9 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 		return
 	}
 	h.stats.addFame(gained, now)
-	h.typeGainLocked(params, total, gained, now)
+	if !tome {
+		h.typeGainLocked(params, total, gained, now)
+	}
 	// Read before another device can add its own gain.
 	data := &FameEventData{
 		Gained:  gained,
