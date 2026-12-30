@@ -438,6 +438,8 @@ type AlbionHandler struct {
 	players knownPlayers
 	// party has the local player's user id and the party members, under fameMu.
 	party partyRoster
+	// damage adds up the fights of the local player and the party, under fameMu.
+	damage damageMeter
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
@@ -605,6 +607,7 @@ func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 		if changed {
 			if old != "" {
 				characterChanged = true
+				h.damage.reset(h.nowFunc())
 			}
 			h.balance.Store(nil)
 			h.resetFameBaselineLocked()
@@ -1003,6 +1006,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	h.handleFameSignal(actualEventCode, parameters)
 	h.handleFishStack(actualEventCode, parameters)
 	h.handleSilverSource(actualEventCode, parameters)
+	h.handleCombat(actualEventCode, parameters)
 
 	handled := false
 
@@ -1049,7 +1053,6 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		handled = true
 
 	case events.EventHealthUpdate:
-		h.handleHealthUpdate(parameters)
 		handled = true
 
 	case events.EventNewCharacter:
@@ -1396,6 +1399,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.looting = lootTracker{}
 	h.players = knownPlayers{}
 	h.party = partyRoster{}
+	h.damage = damageMeter{}
 
 	h.stats.apply(TotalStats{
 		Daily:  map[string]StatValues{},
@@ -1702,11 +1706,6 @@ func toInt64(val interface{}) int64 {
 		return int64(v)
 	}
 	return 0
-}
-
-// handleHealthUpdate handles health update events (debug only, no callback)
-func (h *AlbionHandler) handleHealthUpdate(params photon.Params) {
-	// Health updates are too frequent to notify, used only for debug
 }
 
 // handleOtherGrabbedLoot handles when another player loots something

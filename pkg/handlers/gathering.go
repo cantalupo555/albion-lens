@@ -166,6 +166,7 @@ func (h *AlbionHandler) forgetLocalObject() {
 	h.looting = lootTracker{}
 	h.players.changeMap()
 	h.party.changeMap()
+	h.damage.changeMap(h.nowFunc())
 }
 
 // handleHarvest keeps a harvest of the local player. Those of nearby players
