@@ -127,7 +127,7 @@ const (
 	Dungeons = `<?xml version="1.0"?>
 <randomdungeons><DifficultyLevels>
   <difficultygroup name="default">
-    <difficulty level="1" mobmodifier="DUNGEON_01" /><difficulty level="2" mobmodifier="DUNGEON_02" />
+    <difficulty level="0" mobmodifier="NONE" /><difficulty level="1" mobmodifier="DUNGEON_01" /><difficulty level="2" mobmodifier="DUNGEON_02" />
   </difficultygroup>
   <difficultygroup name="mists"><difficulty level="1" mobmodifier="MISTS_01" /><difficulty level="3" mobmodifier="MISTS_01" /></difficultygroup>
 </DifficultyLevels></randomdungeons>`
@@ -141,7 +141,7 @@ const (
   <activespell uniquename="DUNGEON_01"><buffovertime type="hitpointsmaxbonus" value="0.25" /><buffovertime type="bonusdamagevsplayers" value="0.9" /></activespell>
   <activespell uniquename="DUNGEON_02"><buffovertime type="hitpointsmaxbonus" value="0.5" /></activespell>
   <activespell uniquename="MISTS_01"><buffovertime type="hitpointsmaxbonus" value="0.7" /></activespell>
-  <activespell uniquename="ZONE_Q2"><mobdamagemodifier value="1.9" /><mobhealthmodifier value="1.125"><not /></mobhealthmodifier></activespell>
+  <activespell uniquename="ZONE_Q2"><mobdamagemodifier value="1.9" /><mobhealthmodifier value="1.125"><not /></mobhealthmodifier><mobhealthmodifier /><buffovertime type="hitpointsmaxbonus" value="much" /></activespell>
 </spells>`
 )
 

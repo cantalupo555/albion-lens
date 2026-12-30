@@ -928,6 +928,7 @@ func TestDungeonLevelAndKindFromMobs(t *testing.T) {
 		{"others", []seen{{boss, 994}, {summon, 994}, {outside, 994}, {statue, 1}, {elite, 1}}, unknown, -1},
 		{"group", []seen{{veteran, 1351}}, group, 2},
 		{"group after a mob without a mark", []seen{{solo, 994}, {veteran, 994}, {solo, 994}}, group, 0},
+		{"a mob that does not tell after one that does", []seen{{solo, 994}, {statue, 1}, {elite, 1}}, DungeonModeSolo, 0},
 		{"Avalonian", []seen{{avalon, 994}}, DungeonModeAvalon, 0},
 	} {
 		now := fameDay1
@@ -942,6 +943,12 @@ func TestDungeonLevelAndKindFromMobs(t *testing.T) {
 		if closes := !got.CloseAt.IsZero(); closes == (tt.mode == DungeonModeAvalon) {
 			t.Errorf("%s: the entrance closes at %v", tt.name, got.CloseAt)
 		}
+	}
+
+	h.EnterDungeon(fameDay1)
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int16(small + inGameMobIndexOffset), 14: byte(87)}) // as the game sends a low number
+	if got := h.GetActiveDungeon().Level; got != 4 {
+		t.Errorf("level from little health = %d", got)
 	}
 
 	// A chest knows better than a mob, and a mob does not change what it told.
