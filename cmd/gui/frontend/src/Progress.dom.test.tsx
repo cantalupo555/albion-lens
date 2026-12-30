@@ -671,6 +671,12 @@ it("groups what can be shown", async () => {
 it("explains what is missing", async () => {
   await open({ characters: [] });
   expect(text()).toContain("No progress yet.");
+  expect(text()).toContain("gain some fame or open your profile in the game.");
+  expect(text()).not.toContain("change maps");
+  applySnapshot({ ...emptySnapshot(), online: true });
+  flush();
+  expect(text()).not.toContain("does not know yet"); // the notice is above every page
+  applySnapshot(emptySnapshot());
   await open({ characters: [hero({ profiles: [], types: null })] });
   expect(text()).toContain("No fame by type yet.");
   const days = [day("2026-12-25", 1300, 300, 0), day("2026-12-27", 2900, 600, 1000, 5)];
@@ -678,19 +684,6 @@ it("explains what is missing", async () => {
   expect(text()).not.toContain("No fame by type yet.");
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
   expect(text().match(/Not enough days yet\./g)).toHaveLength(6);
-});
-
-it("asks for a map change until the character is known", async () => {
-  const notice = () => document.querySelector('[role="status"]')?.textContent;
-  await open({ characters: [hero()] });
-  expect(notice()).toBeUndefined(); // the game is closed
-  applySnapshot({ ...emptySnapshot(), online: true });
-  flush();
-  expect(notice()).toContain("Change maps or log in again");
-  applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
-  flush();
-  expect(notice()).toBeUndefined();
-  applySnapshot(emptySnapshot());
 });
 
 it("needs two days to draw a total", async () => {

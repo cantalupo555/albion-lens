@@ -545,6 +545,19 @@ describe("App wiring", () => {
     expect(html).toContain("Overview");
   });
 
+  it("tells on every page how to be recognized", async () => {
+    h.store.applySnapshot({ ...h.store.emptySnapshot(), online: true });
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    for (const view of ["dashboard", "loot"] as const) {
+      h.store.setActiveView(view);
+      const html = renderToString(() => createComponent(App, {}));
+      expect(html).toContain('id="character-notice"');
+    }
+    h.store.applySnapshot(h.store.emptySnapshot());
+  });
+
   it("falls back per-view while navigation survives a Damage crash", async () => {
     h.throwDamage = true;
     h.store.setActiveView("damage");

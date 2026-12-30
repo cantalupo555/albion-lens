@@ -31,6 +31,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 
 - Fame, silver, kills, deaths and loot of the current session
 - Silver and gold of the character in the top bar of the desktop app, once the game tells them
+- Recognizes your character when you pick up silver, gain fame, open your profile or change maps, so it can be started in the middle of the game
 - History of past play sessions in the desktop app, with duration, server and fame per hour
 - Progress page in the desktop app: total fame, fame by type, ReSpec, Might, Favor, challenge and faction points, and standings of each character, day by day
 - Gathering page in the desktop app: resources, bonus yield and estimated value by session, day, resource and map

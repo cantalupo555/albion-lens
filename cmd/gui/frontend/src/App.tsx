@@ -1,5 +1,6 @@
 import { Errored, flush, onCleanup, onSettled, Show } from "solid-js";
 import { getSnapshot, onEvents, onLog, onSnapshot, setDamageResetOnMap, setDebug } from "./api";
+import CharacterNotice from "./components/CharacterNotice";
 import Sidebar, { viewLabel } from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import UpdateNotice from "./components/UpdateNotice";
@@ -80,6 +81,7 @@ export default function App() {
         </p>
         <TopBar />
         <UpdateNotice />
+        <CharacterNotice />
         <Show when={loadError()}>
           <p
             role="alert"

@@ -138,7 +138,7 @@ export default function Gathering() {
           <Show when={data()}>
             <EmptyState
               title="Nothing gathered yet."
-              hint="Gather something with Albion Lens open. If it does not show up, change maps once."
+              hint="Gather something with Albion Lens open."
             />
           </Show>
         }
