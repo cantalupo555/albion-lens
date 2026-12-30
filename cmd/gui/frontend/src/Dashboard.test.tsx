@@ -39,6 +39,9 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot: 0,
     loot_value: 0,
     loot_unvalued: 0,
+    map: "",
+    party: 0,
+    points: [],
     ...partial,
   };
 }

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"maps"
 	"strings"
 	"time"
 )
@@ -105,6 +106,13 @@ type DungeonRun struct {
 	// silver. LootUnvalued are the items it leaves out, since the game told no value.
 	LootValue    int64 `json:"loot_value,omitempty"`
 	LootUnvalued int64 `json:"loot_unvalued,omitempty"`
+
+	// Points are the gains of each kind, in ten-thousandths as in the points history.
+	// Only the kinds that were gained are there.
+	Points map[PointKind]int64 `json:"points,omitempty"`
+
+	Map   string `json:"map,omitempty"`   // index of the map with the entrance, if known
+	Party int    `json:"party,omitempty"` // most players in the party at once, 1 without one
 
 	// Snapshot of session counters at entry (internal, for delta computation).
 	// These unexported fields are NOT serialized; restored runs always have
@@ -240,7 +248,12 @@ func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 // EnterDungeon starts a new dungeon run. If a run is already active, it is
 // closed (deltas computed, Status=Done) before the new run is created.
 // Session counters are snapshotted for per-run delta attribution.
-func (h *AlbionHandler) EnterDungeon(now time.Time) {
+func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, "") }
+
+// enterDungeon also tells the map that has the entrance.
+func (h *AlbionHandler) enterDungeon(now time.Time, entrance string) {
+	h.fameMu.Lock() // the party must not change before the run can follow it
+	defer h.fameMu.Unlock()
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
 
@@ -258,6 +271,8 @@ func (h *AlbionHandler) EnterDungeon(now time.Time) {
 		Level:            -1,
 		Status:           RunStatusActive,
 		CloseAt:          now.Add(DungeonCloseTimeout),
+		Map:              entrance,
+		Party:            h.party.size(),
 		snapFame:         snap.Fame,
 		snapSilver:       snap.Silver,
 		snapRespec:       snap.Respec,
@@ -312,6 +327,7 @@ func (h *AlbionHandler) activeWithGainsLocked() DungeonRun {
 	r.Kills = int(cur.Kills) - r.snapKills
 	r.Deaths = int(cur.Deaths) - r.snapDeaths
 	r.Loot = int(cur.Loot) - r.snapLoot
+	r.Points = maps.Clone(r.Points)
 	return r
 }
 
@@ -327,6 +343,31 @@ func (h *AlbionHandler) countLoot(amount, value int64, now time.Time) {
 	h.activeRun.LootValue += value
 	if value == 0 {
 		h.activeRun.LootUnvalued += amount
+	}
+}
+
+// countRunPoints adds a gain of points to the active run.
+func (h *AlbionHandler) countRunPoints(kind PointKind, gained int64) {
+	if gained <= 0 {
+		return
+	}
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if h.activeRun == nil {
+		return
+	}
+	if h.activeRun.Points == nil {
+		h.activeRun.Points = make(map[PointKind]int64)
+	}
+	h.activeRun.Points[kind] += gained
+}
+
+// partyChanged keeps the largest party of the active run. The caller holds fameMu.
+func (h *AlbionHandler) partyChanged() {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if h.activeRun != nil {
+		h.activeRun.Party = max(h.activeRun.Party, h.party.size())
 	}
 }
 

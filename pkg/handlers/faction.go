@@ -141,6 +141,7 @@ func (h *AlbionHandler) handleUpdateCurrency(params photon.Params) {
 	if gained <= 0 {
 		return
 	}
+	h.countRunPoints(faction.Points(), gained)
 	h.fameHistory.updatePoints(name, faction.Points(), now, func(p *PointsHistory, _ *PointsDay) {
 		daily := DailyPoints{Day: now.UTC().Format(time.DateOnly)}
 		if p.Daily != nil && p.Daily.Day == daily.Day {
@@ -194,6 +195,7 @@ func (h *AlbionHandler) handleUpdateFactionStanding(params photon.Params) {
 	h.fameMu.Lock() // a server switch must not happen halfway
 	defer h.fameMu.Unlock()
 	h.fameHistory.recordPoints(h.GetLocalPlayer(), faction.Standing(), number(params, 1), reported(params, 3), h.nowFunc())
+	h.countRunPoints(faction.Standing(), number(params, 1))
 }
 
 // recordJoinFaction keeps the faction of the character and its standing, which

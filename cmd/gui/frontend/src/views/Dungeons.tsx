@@ -1,8 +1,8 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { DungeonRunDTO } from "../api";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
-import { dungeonName, formatElapsedMs, formatInt } from "../format";
+import { dungeonName, formatAmount, formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { snapshot } from "../store";
 
 function tierLabel(tier: number): string {
@@ -18,16 +18,18 @@ function durationMs(run: DungeonRunDTO, now: number): number {
   return end - entered;
 }
 
-/** What the loot is worth, unless the value of every item is missing. */
-function lootValue(run: DungeonRunDTO): string {
-  return run.loot > 0 && run.loot_unvalued === run.loot
-    ? "value unknown"
-    : `${formatInt(run.loot_value)} silver`;
+const plural = (n: number, one: string, many: string) => `${formatInt(n)} ${n === 1 ? one : many}`;
+
+/** A rate of less than a minute would only tell how good the first room was. */
+function perHour(value: number, ms: number): string {
+  return ms < 60_000 ? "" : `${formatInt((value * 3_600_000) / ms)} per hour`;
 }
 
-function lootItems(run: DungeonRunDTO): string {
-  const items = `${formatInt(run.loot)} ${run.loot === 1 ? "item" : "items"}`;
-  return run.loot_unvalued > 0 && run.loot_unvalued < run.loot
+const noLootValue = (run: DungeonRunDTO) => run.loot > 0 && run.loot_unvalued === run.loot;
+
+function lootNote(run: DungeonRunDTO): string {
+  const items = plural(run.loot, "item", "items");
+  return run.loot_unvalued > 0 && !noLootValue(run)
     ? `${items}, ${formatInt(run.loot_unvalued)} without a value`
     : items;
 }
@@ -40,8 +42,108 @@ function entranceLabel(closeAt: string, now: number): string {
   return left > 0 ? `Entrance closes in ${formatElapsedMs(left)}` : "Entrance closed";
 }
 
+function Stat(props: { label: string; value: string; note?: string; main?: boolean }) {
+  return (
+    <div>
+      <dt class="text-xs text-mist">{props.label}</dt>
+      <dd class={`font-semibold tabular-nums ${props.main ? "text-xl text-gold-bright" : ""}`}>
+        {props.value}
+      </dd>
+      <Show when={props.note}>
+        <dd class="text-xs text-mist">{props.note}</dd>
+      </Show>
+    </div>
+  );
+}
+
+const CHIPS: Record<string, string> = {
+  Active: "border-gold/50 text-gold-bright",
+  Done: "border-loot/40 text-loot",
+};
+
+/** One run. What it did not give, such as faction points without a faction, is left out. */
+function RunCard(props: { run: DungeonRunDTO; now: number }) {
+  const active = () => props.run.status === "Active";
+  const ms = () => durationMs(props.run, props.now);
+  // The end of an incomplete run was not seen, so its time says little.
+  const rate = (value: number) => (props.run.status === "Incomplete" ? "" : perHour(value, ms()));
+  const details = () =>
+    [
+      props.run.faction && `${props.run.faction} enemies`,
+      props.run.map && `Entrance in ${props.run.map}`,
+      props.run.party > 1 && `Party of ${props.run.party}`,
+    ].filter(Boolean);
+  return (
+    <article
+      class={`rounded-xl border bg-panel p-4 text-sm ${active() ? "border-gold/40" : "border-white/10"}`}
+    >
+      <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="rounded-md bg-panel-2 px-2 py-0.5 font-semibold text-gold-bright">
+          {tierLabel(props.run.tier)}
+        </span>
+        <h4 class="text-base font-semibold">
+          {dungeonName(props.run.mode, active() ? "Type not known yet" : "Not identified")}
+        </h4>
+        <span
+          class={`rounded-full border px-2 text-xs ${CHIPS[props.run.status] ?? "border-white/20 text-mist"}`}
+        >
+          {props.run.status}
+        </span>
+        <span class="ml-auto text-xs text-mist">{formatDateTime(props.run.entered_at)}</span>
+        <span class="font-semibold tabular-nums">{formatElapsedMs(ms())}</span>
+      </header>
+      <Show when={details().length > 0}>
+        <p class="mt-1 text-xs text-mist">{details().join(" · ")}</p>
+      </Show>
+      <Show when={active()}>
+        <p class="mt-1 text-xs text-mist">
+          {props.run.mode === "Unknown" && "The first chest or shrine in sight tells the type. "}
+          {entranceLabel(props.run.close_at, props.now)}
+        </p>
+      </Show>
+      <dl class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-3">
+        <Stat main label="Fame" value={formatInt(props.run.fame)} note={rate(props.run.fame)} />
+        <Stat
+          main
+          label="ReSpec"
+          value={formatInt(props.run.respec)}
+          note={rate(props.run.respec)}
+        />
+        <Stat
+          main
+          label="Total value"
+          value={formatInt(props.run.silver + props.run.loot_value)}
+          note={
+            noLootValue(props.run)
+              ? "without the loot"
+              : rate(props.run.silver + props.run.loot_value)
+          }
+        />
+        <Stat label="Silver" value={formatInt(props.run.silver)} />
+        <Stat
+          label="Loot value"
+          value={noLootValue(props.run) ? "Unknown" : formatInt(props.run.loot_value)}
+          note={lootNote(props.run)}
+        />
+        <For each={props.run.points}>
+          {(points) => <Stat label={points.name} value={formatAmount(points.gained)} />}
+        </For>
+        <Show when={props.run.kills > 0}>
+          <Stat label="Player kills" value={formatInt(props.run.kills)} />
+        </Show>
+        <Show when={props.run.deaths > 0}>
+          <Stat label="Deaths" value={formatInt(props.run.deaths)} />
+        </Show>
+      </dl>
+    </article>
+  );
+}
+
+const PAGE = 20;
+
 export default function Dungeons() {
   const newestFirst = createMemo(() => [...snapshot().recent_runs].reverse());
+  const [limit, setLimit] = createSignal(PAGE);
 
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
@@ -52,31 +154,11 @@ export default function Dungeons() {
           keyed
           fallback={<p class="text-sm text-mist">No active dungeon run.</p>}
         >
-          {(run) => (
-            <div class="rounded-xl border border-gold/40 bg-panel-2 p-4 text-sm">
-              <p>
-                <span class="font-semibold text-gold-bright">Active:</span>{" "}
-                {dungeonName(run.mode, "type not known yet")} (
-                {run.faction ? `${run.faction} enemies` : "—"}, {tierLabel(run.tier)},{" "}
-                {formatElapsedMs(durationMs(run, Date.now()))})
-              </p>
-              <p class="mt-1 text-mist">
-                {run.mode === "Unknown" && "The first chest or shrine in sight tells the type. "}
-                {entranceLabel(run.close_at, Date.now())}
-              </p>
-              <p class="mt-1 text-mist">
-                So far: {formatInt(run.fame)} fame, {formatInt(run.respec)} ReSpec,{" "}
-                {formatInt(run.silver)} silver, {formatInt(run.kills)} player kills
-              </p>
-              <p class="mt-1 text-mist">
-                Loot: <span class="text-fg">{lootValue(run)}</span> ({lootItems(run)})
-              </p>
-            </div>
-          )}
+          {(run) => <RunCard run={run} now={Date.now()} />}
         </Show>
       </section>
 
-      <section class="mt-6">
+      <section class="mt-6" aria-labelledby="dungeons-runs-heading">
         <h3 id="dungeons-runs-heading" class="section-title">
           Runs
         </h3>
@@ -89,48 +171,20 @@ export default function Dungeons() {
             />
           }
         >
-          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region must be focusable for keyboard scrolling */}
-          <section tabindex="0" aria-labelledby="dungeons-runs-heading" class="scroll-list">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Mode</th>
-                  <th scope="col">Enemies</th>
-                  <th scope="col">Tier</th>
-                  <th scope="col">Duration</th>
-                  <th scope="col" class="num">
-                    Fame
-                  </th>
-                  <th scope="col" class="num">
-                    Player kills
-                  </th>
-                  <th scope="col" class="num">
-                    Loot
-                  </th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={newestFirst()} keyed={false}>
-                  {(run) => (
-                    <tr class={run().status === "Incomplete" ? "opacity-60" : ""}>
-                      <td>{dungeonName(run().mode, "Not identified")}</td>
-                      <td>{run().faction || "—"}</td>
-                      <td>{tierLabel(run().tier)}</td>
-                      <td>{formatElapsedMs(durationMs(run(), Date.now()))}</td>
-                      <td class="num">{formatInt(run().fame)}</td>
-                      <td class="num">{run().kills}</td>
-                      <td class="num">
-                        {lootValue(run())}
-                        <span class="block text-xs text-mist">{lootItems(run())}</span>
-                      </td>
-                      <td>{run().status}</td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </section>
+          <div class="mt-3 space-y-3">
+            <For each={newestFirst().slice(0, limit())} keyed={false}>
+              {(run) => <RunCard run={run()} now={0} />}
+            </For>
+          </div>
+          <Show when={newestFirst().length > limit()}>
+            <button
+              type="button"
+              onClick={() => setLimit(limit() + PAGE)}
+              class="mt-3 rounded-lg border border-white/15 px-3 py-1.5 text-sm hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-gold-bright"
+            >
+              Show more
+            </button>
+          </Show>
         </Show>
       </section>
     </div>

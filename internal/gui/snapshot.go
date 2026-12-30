@@ -2,6 +2,8 @@ package gui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
@@ -97,6 +99,16 @@ type DungeonRunDTO struct {
 	Loot         int       `json:"loot"`
 	LootValue    int64     `json:"loot_value"`    // in silver, of the items with a value
 	LootUnvalued int64     `json:"loot_unvalued"` // items without one
+	Map          string    `json:"map"`           // with the entrance, empty when unknown
+	Party        int       `json:"party"`         // 0 in the runs of older versions
+	// Points are never null, and have only the kinds that were gained.
+	Points []RunPointsDTO `json:"points"`
+}
+
+// RunPointsDTO is what a run gave of one kind of points.
+type RunPointsDTO struct {
+	Name   string  `json:"name"`
+	Gained float64 `json:"gained"`
 }
 
 // PlaySessionDTO is one period of play on one server. EndedAt is the last game
@@ -325,7 +337,7 @@ func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
 	if r.LootValue == 0 && r.LootUnvalued == 0 {
 		r.LootUnvalued = int64(r.Loot) // a run from before the value was kept
 	}
-	return DungeonRunDTO{
+	dto := DungeonRunDTO{
 		EnteredAt:    r.EnteredAt,
 		ExitedAt:     r.ExitedAt,
 		Mode:         r.Mode.String(),
@@ -343,8 +355,40 @@ func toDungeonRunDTO(r handlers.DungeonRun) DungeonRunDTO {
 		Loot:         r.Loot,
 		LootValue:    r.LootValue / 10000,
 		LootUnvalued: r.LootUnvalued,
+		Party:        r.Party,
+		Points:       []RunPointsDTO{},
 	}
+	if r.Map != "" {
+		dto.Map = handlers.MapDisplay(r.Map)
+	}
+	for _, kind := range runPoints {
+		if gained := r.Points[kind.kind]; gained > 0 {
+			dto.Points = append(dto.Points, RunPointsDTO{Name: kind.name, Gained: float64(gained) / 10000})
+		}
+	}
+	return dto
 }
+
+type namedPoints struct {
+	kind handlers.PointKind
+	name string
+}
+
+// runPoints are the points of a run in the order they are shown.
+var runPoints = func() []namedPoints {
+	points := []namedPoints{
+		{handlers.PointsMight, "Might"},
+		{handlers.PointsFavor, "Favor"},
+		{handlers.PointsChallenge, "Challenge Points"},
+	}
+	for _, faction := range slices.Sorted(maps.Keys(factionCities)) {
+		city := factionCities[faction]
+		points = append(points,
+			namedPoints{faction.Points(), city + " Points"},
+			namedPoints{faction.Standing(), city + " Standing"})
+	}
+	return points
+}()
 
 // ConvertEvent maps a backend game event to its wire DTO, formatting the
 // display message from the payload when the handler left it empty, using

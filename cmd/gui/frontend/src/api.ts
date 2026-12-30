@@ -54,6 +54,14 @@ export interface DungeonRunDTO {
   loot: number;
   loot_value: number; // in silver, of the items with a value
   loot_unvalued: number; // items without one
+  map: string; // with the entrance, empty when unknown
+  party: number; // most players at once; 0 in the runs of older versions
+  points: RunPointsDTO[]; // only the kinds that were gained
+}
+
+export interface RunPointsDTO {
+  name: string;
+  gained: number;
 }
 
 export interface PlaySessionDTO extends StatValues {

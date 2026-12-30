@@ -36,7 +36,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 - Progress page in the desktop app: total fame, fame by type, ReSpec, Might, Favor, challenge and faction points, and standings of each character, day by day
 - Gathering page in the desktop app: resources, bonus yield and estimated value by session, day, resource and map
 - Loot page in the desktop app: what you took from mobs, chests and players, with estimated value, source and map, and in a separate tab what people near you took, which you can export to a file
-- Random dungeons, from the entrance to the exit: kind, enemies, tier, time, fame, ReSpec, silver and the estimated value of the loot
+- Random dungeons, from the entrance to the exit: kind, enemies, tier, party, fame, ReSpec, silver, faction points and the estimated value of the loot, also per hour
 - Damage meter in the desktop app: damage, healing, DPS and HPS of you and your party, with a summary to paste in the chat
 - Item names in loot events
 - Notice of new versions in the desktop app, which can be turned off in Settings

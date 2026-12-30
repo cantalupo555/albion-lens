@@ -80,6 +80,9 @@ describe("wire fixture", () => {
         loot: 24,
         loot_value: 25,
         loot_unvalued: 26,
+        map: "Skysand Ridge · T5 · Yellow",
+        party: 27,
+        points: [{ name: "Might", gained: 28.5 }],
       },
       recent_runs: [
         {
@@ -100,6 +103,9 @@ describe("wire fixture", () => {
           loot: 7,
           loot_value: 8,
           loot_unvalued: 9,
+          map: "",
+          party: 0,
+          points: [],
         },
       ],
       play_sessions: [

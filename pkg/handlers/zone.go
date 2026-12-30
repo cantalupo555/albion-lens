@@ -87,7 +87,8 @@ func ParseMapType(clusterString string) MapType {
 }
 
 // ZoneInfo holds the parsed identity of the player's current map/cluster,
-// extracted from the ChangeCluster operation response (Op #41).
+// from the responses to ChangeCluster (Op #41) and Join (Op #2). The parameters below are
+// those of ChangeCluster, but for Source, which only Join has.
 type ZoneInfo struct {
 	// MapType is the derived category of the current map.
 	MapType MapType
@@ -103,6 +104,9 @@ type ZoneInfo struct {
 	// HasDungeonInfo reports whether param[3] (DungeonInformation byte[]) was
 	// present. The payload itself is not deeply parsed.
 	HasDungeonInfo bool
+	// Source is the map that the player came from, which the game tells on the way
+	// into a map made for the visit, such as a dungeon, in param[65].
+	Source string
 }
 
 // DisplayString returns a human-friendly label for the current zone. For typed

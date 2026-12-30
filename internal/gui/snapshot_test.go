@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
@@ -606,11 +608,13 @@ func literalSnapshot() Snapshot {
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
 			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26,
+			Map: "Skysand Ridge · T5 · Yellow", Party: 27, Points: []RunPointsDTO{{Name: "Might", Gained: 28.5}},
 		},
 		RecentRuns: []DungeonRunDTO{{
 			EnteredAt: entered, ExitedAt: entered.Add(10 * time.Minute),
 			Mode: "Solo", Status: "Done", Tier: 3, Level: -1,
 			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7, LootValue: 8, LootUnvalued: 9,
+			Points: []RunPointsDTO{},
 		}},
 		PlaySessions: []PlaySessionDTO{{
 			StartedAt: entered, EndedAt: entered.Add(2 * time.Hour), Active: true, Server: "Europe",
@@ -1064,16 +1068,46 @@ func TestBuildSnapshotBalance(t *testing.T) {
 }
 
 func TestDungeonLootValue(t *testing.T) {
-	for run, want := range map[handlers.DungeonRun][2]int64{
-		{Loot: 5, LootValue: 449999, LootUnvalued: 2}: {44, 2}, // cut, as the game does
-		{Loot: 5, LootValue: 9999}:                    {0, 0},  // less than one silver is still a value
-		{Loot: 5, LootUnvalued: 5}:                    {0, 5},
-		{Loot: 5}:                                     {0, 5}, // saved by an older version
-		{}:                                            {0, 0},
+	for _, tt := range []struct {
+		run  handlers.DungeonRun
+		want [2]int64
+	}{
+		{handlers.DungeonRun{Loot: 5, LootValue: 449999, LootUnvalued: 2}, [2]int64{44, 2}}, // cut, as the game does
+		{handlers.DungeonRun{Loot: 5, LootValue: 9999}, [2]int64{0, 0}},                     // less than one silver is still a value
+		{handlers.DungeonRun{Loot: 5, LootUnvalued: 5}, [2]int64{0, 5}},
+		{handlers.DungeonRun{Loot: 5}, [2]int64{0, 5}}, // saved by an older version
+		{handlers.DungeonRun{}, [2]int64{0, 0}},
 	} {
+		run, want := tt.run, tt.want
 		got := toDungeonRunDTO(run)
 		if got.Loot != run.Loot || [2]int64{got.LootValue, got.LootUnvalued} != want {
 			t.Errorf("%d items = %d silver, %d without a value, want %v", got.Loot, got.LootValue, got.LootUnvalued, want)
 		}
+	}
+}
+
+func TestDungeonRunDTODetails(t *testing.T) {
+	h := handlers.NewAlbionHandler()
+	t.Cleanup(func() { h.LoadGameData(&gamedata.Data{}) }) // the maps are of the whole package
+	h.LoadGameData(&gamedata.Data{Zones: []gamedata.Zone{{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}}})
+	got := toDungeonRunDTO(handlers.DungeonRun{Map: "3205", Party: 3, Points: map[handlers.PointKind]int64{
+		handlers.FactionFortSterling.Standing(): 47289, handlers.FactionFortSterling.Points(): 164202,
+		handlers.FactionThetford.Points(): 20000, handlers.FactionBridgewatch.Points(): 10000, handlers.FactionMartlock.Points(): 30000,
+		handlers.PointsChallenge: 750000, handlers.PointsFavor: 100000, handlers.PointsMight: 419000,
+	}})
+	want := []RunPointsDTO{{"Might", 41.9}, {"Favor", 10}, {"Challenge Points", 75},
+		{"Bridgewatch Points", 1}, {"Fort Sterling Points", 16.4202}, {"Fort Sterling Standing", 4.7289},
+		{"Martlock Points", 3}, {"Thetford Points", 2}}
+	if !slices.Equal(got.Points, want) {
+		t.Errorf("points = %v, want %v", got.Points, want)
+	}
+	if got.Map != "Skysand Ridge · T5 · Black" || got.Party != 3 {
+		t.Errorf("map %q, party of %d", got.Map, got.Party)
+	}
+	if got := toDungeonRunDTO(handlers.DungeonRun{Map: "@MISTS@06a1a448-166d-4022-a4b1-ae3cc7ba1144"}).Map; got == "" || strings.Contains(got, "@") {
+		t.Errorf("a map made for the visit is shown as %q", got)
+	}
+	if got := toDungeonRunDTO(handlers.DungeonRun{}); got.Map != "" || got.Points == nil || len(got.Points) != 0 {
+		t.Errorf("an old run has map %q and points %v", got.Map, got.Points)
 	}
 }
