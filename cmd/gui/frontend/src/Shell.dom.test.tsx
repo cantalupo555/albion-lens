@@ -3,6 +3,7 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import CharacterNotice from "./components/CharacterNotice";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import { activeView, applySnapshot, emptySnapshot, setActiveView } from "./store";
@@ -28,6 +29,7 @@ function open() {
       <>
         <Sidebar />
         <TopBar />
+        <CharacterNotice />
       </>
     ),
     root,
@@ -164,4 +166,22 @@ it("shows the silver and the gold once the game told them", () => {
     const gray = values().map((value) => value.classList.contains("text-mist"));
     expect(gray.slice(3)).toEqual([false, false]);
   }
+});
+
+it("tells how to be recognized until the character is known", () => {
+  const notice = () => document.querySelector("#character-notice");
+  open();
+  expect(notice()).toBeNull(); // the game is closed
+  applySnapshot({ ...emptySnapshot(), online: true });
+  flush();
+  const ways = [...document.querySelectorAll("#character-notice li")].map((li) => li.textContent);
+  expect(ways).toHaveLength(4);
+  for (const way of ["silver", "fame", "profile", "Change maps"]) {
+    expect(ways.filter((text) => text?.includes(way))).toHaveLength(1);
+  }
+  expect(facts()[2]).toEqual(["Zone", "Change maps to see it"]);
+  applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
+  flush();
+  expect(notice()).toBeNull();
+  expect(facts()[2]).toEqual(["Zone", "Change maps to see it"]); // still not known
 });

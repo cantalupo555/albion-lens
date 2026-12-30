@@ -9,7 +9,6 @@ const api = vi.hoisted(() => ({ getProgress: vi.fn() }));
 vi.mock("./api", () => api);
 
 import { REFRESH_MS } from "./history";
-import { applySnapshot, emptySnapshot } from "./store";
 import Progress from "./views/Progress";
 
 const profile = (date: string, pve: number) => ({
@@ -678,19 +677,6 @@ it("explains what is missing", async () => {
   expect(text()).not.toContain("No fame by type yet.");
   expect(charts()).toEqual(["Total fame: +1,900 in 30 days"]);
   expect(text().match(/Not enough days yet\./g)).toHaveLength(6);
-});
-
-it("asks for a map change until the character is known", async () => {
-  const notice = () => document.querySelector('[role="status"]')?.textContent;
-  await open({ characters: [hero()] });
-  expect(notice()).toBeUndefined(); // the game is closed
-  applySnapshot({ ...emptySnapshot(), online: true });
-  flush();
-  expect(notice()).toContain("Change maps or log in again");
-  applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
-  flush();
-  expect(notice()).toBeUndefined();
-  applySnapshot(emptySnapshot());
 });
 
 it("needs two days to draw a total", async () => {

@@ -377,7 +377,7 @@ function LootPanel(props: {
         }
       : {
           title: "No loot yet.",
-          hint: "Take something from a mob or a chest with Albion Lens open. If it does not show up, change maps once.",
+          hint: "Take something from a mob or a chest with Albion Lens open.",
         };
   return (
     <Show
@@ -448,7 +448,7 @@ export default function Loot() {
           <Show when={data()}>
             <EmptyState
               title="No loot yet."
-              hint="Take something from a mob or a chest with Albion Lens open. If it does not show up, change maps once."
+              hint="Take something from a mob or a chest with Albion Lens open."
             />
           </Show>
         }

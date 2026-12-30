@@ -44,7 +44,7 @@ func (s StatusBar) SetOnline(online bool) StatusBar {
 }
 
 // SetPlayerName updates the local player name. When empty and online, the
-// status bar shows a warning prompting the user to change maps or relog.
+// status bar shows a warning that tells how to get identified.
 func (s StatusBar) SetPlayerName(name string) StatusBar {
 	s.playerName = name
 	return s
@@ -119,7 +119,7 @@ func (s StatusBar) View() string {
 			status += "  " + lipgloss.NewStyle().
 				Foreground(lipgloss.Color("214")).
 				Bold(true).
-				Render("⚠ Player not identified — change map or relog")
+				Render("⚠ Player not identified — pick up silver, gain fame or change map")
 		}
 	}
 

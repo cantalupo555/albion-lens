@@ -443,6 +443,12 @@ type AlbionHandler struct {
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
+	// seenProfiles has the total fame of the profiles opened while the local player
+	// is not known, by name. fameMu guards it.
+	seenProfiles map[string]int64
+	// silverNames has the last pickup of silver while the local player is not known.
+	// fameMu guards it.
+	silverNames silverNames
 	// itemValues has the last estimated value of each item, by its number, in
 	// ten-thousandths of silver. fameMu guards it.
 	itemValues map[int64]int64
@@ -605,6 +611,7 @@ func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 		h.localPlayer = name
 		h.localPlayerMu.Unlock()
 		if changed {
+			h.seenProfiles = nil
 			if old != "" {
 				characterChanged = true
 				h.damage.reset(h.nowFunc())
@@ -616,9 +623,9 @@ func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 	h.party.setLocal(guid, characterChanged)
 }
 
-// GetLocalPlayer returns the local player's name, or "" if the OpJoin response
-// has not been received yet (e.g. the tool was started after the game was
-// already running and no map change / relog has occurred since).
+// GetLocalPlayer returns the local player's name, or "" while it is not known: the
+// tool was started in the middle of a map, and neither the next OpJoin response nor
+// the silver or the fame told it yet (see identify.go).
 func (h *AlbionHandler) GetLocalPlayer() string {
 	h.localPlayerMu.RLock()
 	defer h.localPlayerMu.RUnlock()
@@ -1003,6 +1010,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		}
 	}
 
+	h.identifyBySilver(actualEventCode, parameters)
 	h.handleFameSignal(actualEventCode, parameters)
 	h.handleFishStack(actualEventCode, parameters)
 	h.handleSilverSource(actualEventCode, parameters)
@@ -1608,6 +1616,7 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 
 	now := h.nowFunc()
 	h.fameMu.Lock()
+	h.identifyByFame(max(0, total-reported) / 10000)
 	from, to := h.followFameLocked(total, reported, now)
 	// Both are cut to whole fame before the subtraction, so fractions of a
 	// gain add up instead of being lost.
