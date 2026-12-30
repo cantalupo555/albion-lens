@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -326,4 +327,118 @@ func TestDamageReset(t *testing.T) {
 	f.hit(9, mobObject, -30, 60)
 	f.ResetPersistedState() // another server
 	f.check(t)
+}
+
+// wear sends the equipment of a player, with the item of the main hand first.
+func (f *fight) wear(object int, items ...int16) {
+	sendEvent(f.AlbionHandler, events.EventCharacterEquipmentChanged, photon.MapParams{0: int32(object), 2: items})
+}
+
+func (f *fight) weapons() map[string]string {
+	out := make(map[string]string)
+	for _, fighter := range f.Fighters() {
+		out[fighter.Name] = fighter.Weapon
+	}
+	return out
+}
+
+func TestWeapons(t *testing.T) {
+	f := newFight()
+	want := func(step, hero, ally string) {
+		t.Helper()
+		if got := f.weapons(); got["Hero"] != hero || got["Ally"] != ally {
+			t.Errorf("%s: weapons = %v, want %q and %q", step, got, hero, ally)
+		}
+	}
+	f.itemDB.Store(nil) // items keep their numbers
+	f.hit(heroObject, mobObject, -10, 90)
+	f.hit(allyObject, mobObject, -10, 80)
+	want("not known", "", "")
+	f.wear(heroObject, 7749, 2402)
+	f.wear(allyObject, 8413, 0)
+	want("change", "#7749", "#8413")
+	f.wear(heroObject, 0, 2402) // the last one stays
+	f.wear(heroObject)
+	want("empty hand", "#7749", "#8413")
+
+	// On a map change the game describes our items right before the Join response, and
+	// the others as they come into sight.
+	join := photon.MapParams{0: int32(9), 1: testGUID(1), 2: "Hero", 8: "3206", 52: []int32{2282931, 0}}
+	f.after(time.Minute)
+	sendEvent(f.AlbionHandler, events.EventNewEquipmentItem, photon.MapParams{0: int32(2282931), 1: int16(7896), 2: byte(1)})
+	f.OnResponse(events.OperationJoin, 0, "", join)
+	sendEvent(f.AlbionHandler, events.EventNewCharacter, photon.MapParams{0: int32(20), 1: "Ally", 7: testGUID(2), 40: []byte{44, 0}})
+	want("new map", "#7896", "#44")
+	f.after(time.Minute).OnResponse(events.OperationJoin, 0, "", join) // the item was not described
+	want("unknown item", "#7896", "#44")
+
+	f.ResetFighters()
+	f.hit(9, mobObject, -10, 90)
+	want("reset", "#7896", "")
+	f.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(9), 1: testGUID(5), 2: "Other", 8: "3205"})
+	f.hit(9, mobObject, -10, 90)
+	if got := f.weapons(); got["Other"] != "" {
+		t.Errorf("the weapon of another character stayed: %v", got)
+	}
+}
+
+// The equipment of players outside the party must not be kept.
+func TestWeaponsOfOthersAreNotKept(t *testing.T) {
+	f := newFight()
+	sendEvent(f.AlbionHandler, events.EventNewCharacter, photon.MapParams{0: int32(300), 1: "Stranger", 7: testGUID(3), 40: []int16{8413}})
+	f.wear(300, 7749)
+	f.wear(0, 7749)
+	f.fameMu.Lock()
+	defer f.fameMu.Unlock()
+	if len(f.damage.weapons) != 0 {
+		t.Errorf("weapons = %v, want none", f.damage.weapons)
+	}
+}
+
+func TestDamageResetOnMap(t *testing.T) {
+	f := newFight()
+	f.hit(heroObject, mobObject, -10, 90)
+	f.combat(heroObject, false, false)
+	f.after(time.Minute).enter(heroObject, "3206")
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10})
+	f.SetDamageResetOnMap(true)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10}) // only from the next map on
+	f.after(time.Minute).enter(heroObject, "3205")
+	f.check(t)
+	f.ResetPersistedState() // another server keeps the choice
+	f.enter(heroObject, "3205")
+	f.hit(heroObject, mobObject, -10, 90)
+	f.after(time.Minute).enter(heroObject, "3206")
+	f.check(t)
+	f.SetDamageResetOnMap(false)
+	f.hit(heroObject, mobObject, -10, 90)
+	f.combat(heroObject, false, false)
+	f.after(time.Minute).enter(heroObject, "3205")
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10})
+}
+
+// The new map describes its players before we know our number on it, and one of them
+// can have the number that was ours.
+func TestWeaponOfAStrangerWithOurOldNumber(t *testing.T) {
+	f := newFight()
+	f.itemDB.Store(nil)
+	f.wear(heroObject, 7749)
+	f.hit(heroObject, mobObject, -10, 90)
+	sendEvent(f.AlbionHandler, events.EventNewCharacter, photon.MapParams{0: int32(heroObject), 1: "Stranger", 7: testGUID(3), 40: []int16{8413}})
+	f.wear(heroObject, 8414)
+	f.hit(heroObject, mobObject, -500, 90)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10, Weapon: "#7749"})
+	f.after(time.Minute).enter(heroObject, "3206") // the same number again, and now it is ours
+	f.hit(heroObject, mobObject, -10, 90)
+	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 20, Weapon: "#7749"})
+}
+
+func TestWeaponHasItsName(t *testing.T) {
+	f := newFight()
+	f.LoadGameData(&gamedata.Data{Items: []gamedata.Item{{Index: 7749, UniqueName: "T4_2H_BOW"}}})
+	f.wear(heroObject, 7749)
+	f.hit(heroObject, mobObject, -10, 90)
+	if got := f.weapons()["Hero"]; got != "T4_2H_BOW" {
+		t.Errorf("weapon = %q", got)
+	}
 }

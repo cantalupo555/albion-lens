@@ -440,6 +440,8 @@ type AlbionHandler struct {
 	party partyRoster
 	// damage adds up the fights of the local player and the party, under fameMu.
 	damage damageMeter
+	// damageResetOnMap is outside of the meter, since a server switch replaces that.
+	damageResetOnMap atomic.Bool
 	// localObject is the number of the local player on the current map, 0 until
 	// it is known. fameMu guards it.
 	localObject int64
@@ -615,6 +617,7 @@ func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 			if old != "" {
 				characterChanged = true
 				h.damage.reset(h.nowFunc())
+				delete(h.damage.weapons, localFighter)
 			}
 			h.balance.Store(nil)
 			h.resetFameBaselineLocked()
@@ -937,6 +940,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
+		weapon := h.ownWeapon(parameters)
 		h.forgetLocalObject()
 
 		// The Join response carries the local player's identity:
@@ -966,6 +970,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()
 			h.setLocalObject(parameters)
+			h.damage.setWeapon(localFighter, []int64{weapon})
 			h.fameMu.Unlock()
 		}
 

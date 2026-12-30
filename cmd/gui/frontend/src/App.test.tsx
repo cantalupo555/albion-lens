@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   getSnapshotCalls: 0,
   setDebugCalls: [] as boolean[],
   checkUpdateCalls: 0,
+  damageResetCalls: [] as boolean[],
   snapValue: null as unknown,
   throwDashboard: false,
   throwEventLog: false,
@@ -50,6 +51,9 @@ vi.mock("./api", () => ({
   openUpdatePage: async () => {},
   setDebug: async (b: boolean) => {
     h.setDebugCalls.push(b);
+  },
+  setDamageResetOnMap: async (on: boolean) => {
+    h.damageResetCalls.push(on);
   },
 }));
 
@@ -132,6 +136,7 @@ beforeEach(async () => {
   h.getSnapshotCalls = 0;
   h.setDebugCalls.length = 0;
   h.checkUpdateCalls = 0;
+  h.damageResetCalls.length = 0;
   h.throwDashboard = false;
   h.throwEventLog = false;
   h.throwZone = false;
@@ -364,6 +369,31 @@ describe("App wiring", () => {
       expect(h.setDebugCalls).toEqual([true]);
     } finally {
       dispose?.();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("tells the backend when the damage meter resets on each map", async () => {
+    let choice = "off";
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => (k === "albion-lens.damage-reset.v1" ? choice : null),
+      setItem: () => {},
+    });
+    try {
+      const { createComponent } = await import("@solidjs/web");
+      const { createRoot } = await import("solid-js");
+      const App = (await import("./App")).default;
+      const start = () =>
+        createRoot((dispose) => {
+          createComponent(App, {});
+          dispose();
+        });
+      start();
+      expect(h.damageResetCalls).toEqual([]);
+      choice = "on";
+      start();
+      expect(h.damageResetCalls).toEqual([true]);
+    } finally {
       vi.unstubAllGlobals();
     }
   });

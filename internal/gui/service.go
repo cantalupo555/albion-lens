@@ -100,6 +100,8 @@ type Service struct {
 	mu      sync.Mutex
 	session SessionHandle
 	src     Source
+	// damagePerMap is kept for the session, since the page can choose it before Start.
+	damagePerMap bool
 
 	debugMu     sync.Mutex
 	debugCounts map[events.EventCode]int
@@ -183,6 +185,7 @@ func (s *Service) Start() error {
 	s.mu.Lock()
 	s.session = sess
 	s.src = src
+	sess.SetDamageResetOnMap(s.damagePerMap)
 	s.mu.Unlock()
 
 	s.wg.Add(3)

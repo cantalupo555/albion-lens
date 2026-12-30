@@ -24,6 +24,10 @@ type FighterDTO struct {
 	// DPS and HPS are per second of combat, 0 without any.
 	DPS int64 `json:"dps"`
 	HPS int64 `json:"hps"`
+	// Weapon is the unique name of the item, empty until it is known, and WeaponName the
+	// one that players know.
+	Weapon     string `json:"weapon"`
+	WeaponName string `json:"weapon_name"`
 }
 
 // GetDamage returns the damage meter. The page asks for it while it is open, so it is
@@ -35,7 +39,7 @@ func (s *Service) GetDamage() (DamageDTO, error) {
 	if sess == nil {
 		return DamageDTO{}, errors.New("gui: session not started")
 	}
-	return toDamageDTO(sess.Fighters()), nil
+	return toDamageDTO(sess.Fighters(), sess.ItemName), nil
 }
 
 // ResetDamage starts the damage meter from zero.
@@ -50,7 +54,17 @@ func (s *Service) ResetDamage() error {
 	return nil
 }
 
-func toDamageDTO(fighters []handlers.Fighter) DamageDTO {
+// SetDamageResetOnMap chooses whether each map change starts the damage meter from zero.
+func (s *Service) SetDamageResetOnMap(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.damagePerMap = on
+	if s.session != nil {
+		s.session.SetDamageResetOnMap(on)
+	}
+}
+
+func toDamageDTO(fighters []handlers.Fighter, itemName func(string) string) DamageDTO {
 	out := DamageDTO{Fighters: make([]FighterDTO, 0, len(fighters))}
 	for _, f := range fighters {
 		// Less than a second would only tell how hard the first hit was.
@@ -60,9 +74,14 @@ func toDamageDTO(fighters []handlers.Fighter) DamageDTO {
 			}
 			return int64(float64(n)/max(1, f.Combat.Seconds()) + 0.5)
 		}
+		weapon, weaponName := "", ""
+		if f.Weapon != "" && f.Weapon[0] != '#' { // a number is an item that the files do not have
+			weapon, weaponName = f.Weapon, itemName(f.Weapon)
+		}
 		out.Fighters = append(out.Fighters, FighterDTO{
 			Name: f.Name, Self: f.Self, Damage: f.Damage, Healing: f.Healing, Overhealing: f.Overhealing,
 			CombatMs: f.Combat.Milliseconds(), DPS: perSecond(f.Damage), HPS: perSecond(f.Healing),
+			Weapon: weapon, WeaponName: weaponName,
 		})
 	}
 	return out

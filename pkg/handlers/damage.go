@@ -20,6 +20,7 @@ type Fighter struct {
 	Healing     int64
 	Overhealing int64         // the part of the heals that found the health full
 	Combat      time.Duration // time in the fights where the player hit or healed
+	Weapon      string        // unique name of the last one seen, empty until it is known
 }
 
 // damageMeter adds up the damage and healing of the local player and the party. It
@@ -32,6 +33,9 @@ type damageMeter struct {
 	actors map[int64]*actor
 	// health has the last health that the game told of each object of this map.
 	health map[int64]lastHealth
+	// weapons has the item in the main hand of each fighter, by the same key. Those of
+	// other players are not kept.
+	weapons map[string]int64
 }
 
 // newMapWindow is how long before the map change the game can already describe the
@@ -119,6 +123,18 @@ func (m *damageMeter) setHealth(object int64, health float64, now time.Time) {
 	m.health[object] = lastHealth{health, now}
 }
 
+// setWeapon keeps what a fighter has in the main hand, the first of the equipment.
+// Without anything there the last one stays, since it did the damage so far.
+func (m *damageMeter) setWeapon(key string, equipment []int64) {
+	if len(equipment) == 0 || equipment[0] <= 0 {
+		return
+	}
+	if m.weapons == nil {
+		m.weapons = make(map[string]int64)
+	}
+	m.weapons[key] = equipment[0]
+}
+
 func (m *damageMeter) actor(object int64) *actor {
 	a := m.actors[object]
 	if a == nil {
@@ -137,10 +153,12 @@ func (h *AlbionHandler) fighterOf(object int64) (key, name string, ok bool) {
 	if object == 0 {
 		return "", "", false
 	}
-	if object == h.localObject {
+	a := h.damage.actors[object]
+	// The game describes only the others. A new map does it before we know our number on
+	// it, so one of them can have the number that was ours.
+	if object == h.localObject && (a == nil || a.guid == "" || a.guid == h.party.localGUID) {
 		return localFighter, h.GetLocalPlayer(), true
 	}
-	a := h.damage.actors[object]
 	if a == nil || !h.party.isMember(a.guid) {
 		return "", "", false
 	}
@@ -151,7 +169,8 @@ func (h *AlbionHandler) fighterOf(object int64) (key, name string, ok bool) {
 func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params) {
 	switch code {
 	case events.EventHealthUpdate, events.EventHealthUpdates, events.EventRegenerationHealthChanged,
-		events.EventInCombatStateUpdate, events.EventNewCharacter, events.EventLeave:
+		events.EventInCombatStateUpdate, events.EventNewCharacter, events.EventLeave,
+		events.EventCharacterEquipmentChanged:
 	default:
 		return
 	}
@@ -198,6 +217,13 @@ func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params
 		}
 		if health, ok := amount(params, 22); ok {
 			h.damage.setHealth(object, health, now)
+		}
+		if key, _, ok := h.fighterOf(object); ok {
+			h.damage.setWeapon(key, numbers(params, 40))
+		}
+	case events.EventCharacterEquipmentChanged:
+		if key, _, ok := h.fighterOf(object); ok {
+			h.damage.setWeapon(key, numbers(params, 2))
 		}
 	case events.EventLeave:
 		h.damage.forget(object, now)
@@ -260,15 +286,38 @@ func (h *AlbionHandler) Fighters() []Fighter {
 	}
 	out := make([]Fighter, 0, len(h.damage.fighters))
 	for key, f := range h.damage.fighters {
+		weapon := ""
+		if item := h.damage.weapons[key]; item != 0 {
+			weapon = h.uniqueName(item)
+		}
 		out = append(out, Fighter{
 			Name: f.name, Self: key == localFighter, Damage: round(f.damage), Healing: round(f.healing),
 			Overhealing: round(f.overhealing), Combat: f.combat + open[key],
+			Weapon: weapon,
 		})
 	}
 	slices.SortFunc(out, func(a, b Fighter) int {
 		return cmp.Or(cmp.Compare(b.Damage, a.Damage), cmp.Compare(b.Healing, a.Healing), cmp.Compare(a.Name, b.Name))
 	})
 	return out
+}
+
+// SetDamageResetOnMap chooses whether each map change starts the damage meter from zero.
+func (h *AlbionHandler) SetDamageResetOnMap(on bool) {
+	h.damageResetOnMap.Store(on)
+}
+
+// ownWeapon returns the weapon of the local player from the Join response, which has
+// the objects of the equipment in [52]. The game describes them right before it, so it
+// is read before the map change forgets them.
+func (h *AlbionHandler) ownWeapon(params photon.Params) int64 {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	objects := numbers(params, 52)
+	if len(objects) == 0 {
+		return 0
+	}
+	return h.looting.stacks[objects[0]].item
 }
 
 // ResetFighters starts the damage meter from zero.

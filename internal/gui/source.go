@@ -60,6 +60,8 @@ type SessionHandle interface {
 	Fighters() []handlers.Fighter
 	// ResetFighters starts the damage meter from zero.
 	ResetFighters()
+	// SetDamageResetOnMap chooses whether each map change does the same.
+	SetDamageResetOnMap(on bool)
 	// SourceName returns the name that players know for the source of a loot.
 	SourceName(from string) string
 	// ItemName returns the name that players know for the unique name of an item.
@@ -129,6 +131,7 @@ func (h managerHandle) ResetFighters() {
 		handler.ResetFighters()
 	}
 }
+func (h managerHandle) SetDamageResetOnMap(on bool) { h.mgr.Service().SetDamageResetOnMap(on) }
 func (h managerHandle) SourceName(from string) string {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {

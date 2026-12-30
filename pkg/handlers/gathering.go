@@ -167,6 +167,9 @@ func (h *AlbionHandler) forgetLocalObject() {
 	h.players.changeMap()
 	h.party.changeMap()
 	h.damage.changeMap(h.nowFunc())
+	if h.damageResetOnMap.Load() {
+		h.damage.reset(h.nowFunc())
+	}
 }
 
 // handleHarvest keeps a harvest of the local player. Those of nearby players

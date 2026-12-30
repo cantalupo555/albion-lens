@@ -630,6 +630,8 @@ type gameSession struct {
 	folder *string
 }
 
+func (gameSession) SetDamageResetOnMap(bool) {}
+
 func (s gameSession) Start() error       { return nil }
 func (s gameSession) Stop()              {}
 func (s gameSession) Source() gui.Source { return gameSource{} }

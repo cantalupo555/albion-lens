@@ -29,6 +29,7 @@ type Service struct {
 	// Configuration
 	device          string
 	debug           bool
+	damagePerMap    bool // whether the damage meter starts again on each map
 	discovery       bool
 	gameFolder      string
 	installedGame   bool
@@ -254,6 +255,7 @@ func (s *Service) Start() error {
 	// (when currentHandler was still nil) take effect here instead of
 	// leaving the handler with the snapshot taken at Start entry.
 	handler.SetDebug(s.debug)
+	handler.SetDamageResetOnMap(s.damagePerMap)
 	s.mu.Unlock()
 
 	if err := s.invokePreCaptureHook(handler); err != nil {
@@ -706,6 +708,17 @@ func (s *Service) SetDebug(debug bool) {
 	}
 	// Note: We don't propagate to parser because it uses fmt.Printf
 	// which interferes with the TUI. Handler sends events via callback instead.
+}
+
+// SetDamageResetOnMap chooses whether each map change starts the damage meter from
+// zero. It can come before Start.
+func (s *Service) SetDamageResetOnMap(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.damagePerMap = on
+	if s.handler != nil {
+		s.handler.SetDamageResetOnMap(on)
+	}
 }
 
 // IsDebug returns whether debug mode is enabled.

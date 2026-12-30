@@ -317,6 +317,7 @@ func TestManagerHandleFighters(t *testing.T) {
 	})
 	handle := NewManagerHandle(mgr)
 	handle.ResetFighters() // must not panic without a handler
+	handle.SetDamageResetOnMap(true)
 	if got := handle.Fighters(); len(got) != 0 {
 		t.Errorf("fighters without a handler = %+v", got)
 	}
@@ -333,5 +334,21 @@ func TestManagerHandleFighters(t *testing.T) {
 	handle.ResetFighters()
 	if got := handle.Fighters(); len(got) != 0 {
 		t.Errorf("fighters after a reset = %+v", got)
+	}
+	hit := func() {
+		h.OnEvent(byte(events.EventHealthUpdate), photon.MapParams{
+			0: int64(9), 2: float32(-100), 3: float32(500), 6: int64(7),
+			events.ParamEventCode: int16(events.EventHealthUpdate),
+		})
+	}
+	for _, perMap := range []bool{true, false} { // the first was chosen before the start
+		if !perMap {
+			handle.SetDamageResetOnMap(false)
+		}
+		hit()
+		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 2: "Hero"})
+		if got := len(handle.Fighters()); (got == 0) != perMap {
+			t.Errorf("per map %v: %d fighters after a map change", perMap, got)
+		}
 	}
 }

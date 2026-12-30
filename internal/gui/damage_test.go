@@ -15,10 +15,12 @@ var updateDamage = flag.Bool("update-damage", false, "write testdata/damage.json
 
 func TestDamageDTO(t *testing.T) {
 	got, err := json.MarshalIndent(toDamageDTO([]handlers.Fighter{
-		{Name: "Hero", Self: true, Damage: 6000, Healing: 100, Combat: 40 * time.Second},
+		{Name: "Hero", Self: true, Damage: 6000, Healing: 100, Combat: 40 * time.Second, Weapon: "T8_MAIN_SWORD@1"},
 		{Name: "Ally", Damage: 3000, Healing: 1505, Overhealing: 495, Combat: 10 * time.Second},
-		{Damage: 1000, Combat: 200 * time.Millisecond},
-		{Name: "Poison"},
+		{Damage: 1000, Combat: 200 * time.Millisecond, Weapon: "#7749"},
+		{Name: "Poison", Weapon: "T4_NEW_WEAPON"}, // has no name yet
+	}, func(unique string) string {
+		return map[string]string{"T8_MAIN_SWORD@1": "Elder's Broadsword"}[unique]
 	}), "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -47,12 +49,20 @@ func TestDamage(t *testing.T) {
 	if svc.ResetDamage() == nil {
 		t.Error("no error for a reset before the session exists")
 	}
+	svc.SetDamageResetOnMap(true) // the page may be faster than the session
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer svc.Stop()
-	sess.fighters = []handlers.Fighter{{Name: "Hero", Damage: 7}}
-	if got := must(svc.GetDamage()); len(got.Fighters) != 1 || got.Fighters[0].Damage != 7 || got.Fighters[0].DPS != 0 {
+	if !sess.damagePerMap {
+		t.Error("the choice from before the start was lost")
+	}
+	if svc.SetDamageResetOnMap(false); sess.damagePerMap {
+		t.Error("the choice did not reach the session")
+	}
+	sess.fighters = []handlers.Fighter{{Name: "Hero", Damage: 7, Weapon: "T4_2H_BOW"}}
+	if got := must(svc.GetDamage()); len(got.Fighters) != 1 || got.Fighters[0].Damage != 7 || got.Fighters[0].DPS != 0 ||
+		got.Fighters[0].Weapon != "T4_2H_BOW" || got.Fighters[0].WeaponName != "item T4_2H_BOW" {
 		t.Errorf("damage = %+v", got)
 	}
 	if err := svc.ResetDamage(); err != nil {
