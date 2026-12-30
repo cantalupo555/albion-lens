@@ -1,8 +1,10 @@
 package gui
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -326,10 +328,20 @@ func TestManagerHandleFighters(t *testing.T) {
 	}
 	_ = handle.Start() // capture fails, but the handler is there
 	h := mgr.Service().Handler()
-	if !handle.DamageSetup().MidMap {
-		t.Error("the setup of the handler does not arrive")
+	setup := func(step string, want handlers.DamageSetup) {
+		t.Helper()
+		if got := handle.DamageSetup(); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: setup = %+v, want %+v", step, got, want)
+		}
 	}
+	setup("start", handlers.DamageSetup{MidMap: true})
 	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 2: "Hero"})
+	setup("own number", handlers.DamageSetup{MidMap: true, Self: true})
+	h.OnEvent(byte(events.EventPartyJoined), photon.MapParams{
+		8: bytes.Repeat([]byte{2}, 16), 9: []string{"Ally"},
+		events.ParamEventCode: int16(events.EventPartyJoined),
+	})
+	setup("party", handlers.DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Ally"}})
 	h.OnEvent(byte(events.EventHealthUpdate), photon.MapParams{
 		0: int64(9), 2: float32(-100), 3: float32(500), 6: int64(7),
 		events.ParamEventCode: int16(events.EventHealthUpdate),
@@ -357,4 +369,6 @@ func TestManagerHandleFighters(t *testing.T) {
 			t.Errorf("per map %v: %d fighters after a map change", perMap, got)
 		}
 	}
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 1: bytes.Repeat([]byte{1}, 16), 2: "Hero"})
+	setup("map load", handlers.DamageSetup{})
 }

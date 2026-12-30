@@ -446,6 +446,7 @@ func TestWeaponHasItsName(t *testing.T) {
 
 func TestDamageSetup(t *testing.T) {
 	h := NewAlbionHandler()
+	h.nowFunc = func() time.Time { return time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC) }
 	want := func(step string, want DamageSetup) {
 		t.Helper()
 		if got := h.DamageSetup(); !reflect.DeepEqual(got, want) {
@@ -462,10 +463,10 @@ func TestDamageSetup(t *testing.T) {
 	see(allyObject, 2, "Ally")
 	want("others in sight", DamageSetup{MidMap: true, Self: true})
 	var guids []byte
-	for i := range byte(4) {
+	for i := range byte(5) {
 		guids = append(guids, testGUID(i+1)...)
 	}
-	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guids, 9: []string{"Hero", "Ally", "Zoe", "Bob"}})
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guids, 9: []string{"Hero", "Ally", "Zoe", "Bob", ""}}) // one has no name yet
 	want("party without our name", DamageSetup{MidMap: true, Self: true, Party: true})
 	pickUpSilver(h, heroObject, "Hero")
 	newBalance(h, heroObject)
