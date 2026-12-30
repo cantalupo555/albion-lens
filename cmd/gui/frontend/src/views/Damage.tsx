@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { copyText, type FighterDTO, getDamage, resetDamage, setDamageResetOnMap } from "../api";
+import DamageHints from "../components/DamageHints";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
@@ -220,6 +221,7 @@ export default function Damage() {
           </button>
         </div>
       </PageHeader>
+      <DamageHints setup={data()?.setup} />
       <Show when={resetError() || error()}>
         <p
           role="alert"

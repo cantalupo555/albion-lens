@@ -1,12 +1,15 @@
 import { Show } from "solid-js";
-import { snapshot } from "../store";
+import { activeView, snapshot } from "../store";
 
-/** Tells how to be recognized. The game names the character by itself only when a map loads. */
+/**
+ * Tells how to be recognized. The game names the character by itself only when a map loads. The
+ * damage meter has its own hints.
+ */
 export default function CharacterNotice() {
   // The outer element is always there, so that screen readers read what appears in it.
   return (
     <div role="status">
-      <Show when={snapshot().online && !snapshot().player}>
+      <Show when={snapshot().online && !snapshot().player && activeView() !== "damage"}>
         <div
           id="character-notice"
           class="mx-6 mt-4 rounded-xl border border-gold/30 bg-panel-2 px-4 py-3 text-sm"

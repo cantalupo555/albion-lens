@@ -502,8 +502,17 @@ export interface FighterDTO {
   weapon_name: string;
 }
 
+/** What the damage meter still misses after a start in the middle of a map. */
+export interface DamageSetupDTO {
+  mid_map: boolean; // the rest counts only then
+  self: boolean; // the hits of the player count
+  party: boolean; // the members are known
+  waiting: string[]; // members whose hits do not count yet
+}
+
 export interface DamageDTO {
   fighters: FighterDTO[];
+  setup: DamageSetupDTO;
   error: string;
 }
 

@@ -58,6 +58,8 @@ type SessionHandle interface {
 	Loot() ([]session.CharacterLoot, error)
 	// Fighters returns the damage meter, the most damage first.
 	Fighters() []handlers.Fighter
+	// DamageSetup returns what the damage meter still misses.
+	DamageSetup() handlers.DamageSetup
 	// ResetFighters starts the damage meter from zero.
 	ResetFighters()
 	// SetDamageResetOnMap chooses whether each map change does the same.
@@ -125,6 +127,13 @@ func (h managerHandle) Fighters() []handlers.Fighter {
 		return nil
 	}
 	return handler.Fighters()
+}
+func (h managerHandle) DamageSetup() handlers.DamageSetup {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return handlers.DamageSetup{}
+	}
+	return handler.DamageSetup()
 }
 func (h managerHandle) ResetFighters() {
 	if handler := h.mgr.Service().Handler(); handler != nil {
