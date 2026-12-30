@@ -190,6 +190,8 @@ func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params
 			h.damage.end(a, now)
 		}
 	case events.EventNewCharacter:
+		// Someone else may have had the number, and even be in a fight, on the old map.
+		h.damage.forget(object, now)
 		if guid := getGUID(params, 7); object != 0 && guid != "" {
 			a := h.damage.actor(object)
 			a.guid, a.at = guid, now

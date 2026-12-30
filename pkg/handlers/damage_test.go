@@ -82,10 +82,29 @@ func TestDamageOfPlayerAndParty(t *testing.T) {
 	f.hit(mobObject, heroObject, -50, 950)
 	f.hit(heroObject, heroObject, -30, 920) // the cost of a spell
 	f.hit(0, mobObject, -30, 920)
+	f.hit(heroObject, mobObject, 0, 920)
 	f.check(t,
 		Fighter{Name: "Ally", Damage: 400, Combat: 10 * time.Second},
 		Fighter{Name: "Hero", Self: true, Damage: 301, Combat: 10 * time.Second},
 	)
+}
+
+func TestFightersWithoutAChangeAreLeftOut(t *testing.T) {
+	f := newFight()
+	f.hit(heroObject, mobObject, 0, 920)
+	f.check(t)
+}
+
+func TestFightersInOrder(t *testing.T) {
+	f := newFight()
+	for i, name := range []string{"Cid", "Bea", "Ann"} {
+		guid, object := byte(10+i), 500+i
+		sendEvent(f.AlbionHandler, events.EventPartyPlayerJoined, photon.MapParams{1: testGUID(guid), 2: name})
+		f.see(object, guid, name)
+		f.hit(object, mobObject, -10, 90)
+	}
+	f.hit(500, 600, 5, 100)
+	f.check(t, Fighter{Name: "Cid", Damage: 10, Healing: 5}, Fighter{Name: "Ann", Damage: 10}, Fighter{Name: "Bea", Damage: 10})
 }
 
 // The values are those of a real fight.
@@ -104,6 +123,17 @@ func TestDamageInOneEvent(t *testing.T) {
 	f.check(t)
 	send([]float32{33845, 33798, 33755})
 	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 788}, Fighter{Name: "Ally", Damage: 54})
+}
+
+// The game sends whole numbers in smaller types.
+func TestHealingInOneEvent(t *testing.T) {
+	f := newFight()
+	f.hit(mobObject, allyObject, -500, 500)
+	sendEvent(f.AlbionHandler, events.EventHealthUpdates, photon.MapParams{
+		0: int32(allyObject), 2: []int16{300, 300}, 3: []int32{800, 1000}, 6: []byte{heroObject, heroObject},
+	})
+	f.hit(heroObject, allyObject, 50, 1000)
+	f.check(t, Fighter{Name: "Hero", Self: true, Healing: 500, Overhealing: 150})
 }
 
 func TestHealing(t *testing.T) {
@@ -209,6 +239,20 @@ func TestCombatTimeOfTwoPlayers(t *testing.T) {
 	f.check(t, Fighter{Name: "Hero", Self: true, Damage: 10, Combat: 3 * time.Second})
 }
 
+func TestDamageForgetsObjects(t *testing.T) {
+	f := newFight()
+	for object := range 50 {
+		f.combat(1000+object, true, true)
+	}
+	if got := len(f.damage.actors); got != 1 {
+		t.Errorf("%d players on the map, want only the ally", got)
+	}
+	sendEvent(f.AlbionHandler, events.EventLeave, photon.MapParams{0: int32(allyObject)})
+	f.hit(allyObject, mobObject, -10, 90) // the number is of no one now
+	f.hit(heroObject, allyObject, 100, 1000)
+	f.check(t, Fighter{Name: "Hero", Self: true, Healing: 100})
+}
+
 // Until the first map change after a start, the number of the player is not known.
 func TestDamageWithoutTheLocalPlayer(t *testing.T) {
 	f := &fight{AlbionHandler: NewAlbionHandler(), now: fameDay1}
@@ -233,8 +277,29 @@ func TestDamageAfterMapChange(t *testing.T) {
 	f.check(t, Fighter{Name: "Hero", Self: true, Healing: 100})
 }
 
+// A player of the new map can get the number of someone who was in a fight on the old
+// one, before the Join response.
+func TestCombatTimeWhenANumberIsUsedAgain(t *testing.T) {
+	for _, object := range []int{heroObject, allyObject} {
+		f := newFight()
+		f.combat(object, true, false)
+		f.hit(object, mobObject, -10, 90)
+		f.after(5*time.Second).see(object, 9, "Stranger")
+		f.after(newMapWindow/2).enter(51, "4000")
+		f.after(time.Minute)
+		if got := f.Fighters(); len(got) != 1 || got[0].Combat != 5*time.Second {
+			t.Errorf("object %d: fighters = %+v, want 5s of combat", object, got)
+		}
+	}
+}
+
 func TestDamageReset(t *testing.T) {
 	f := newFight()
+	f.combat(heroObject, true, false)
+	f.hit(heroObject, mobObject, -10, 90)
+	f.ResetFighters()
+	f.combat(heroObject, false, false) // ends without a new hit
+	f.check(t)
 	f.combat(heroObject, true, false)
 	f.hit(heroObject, mobObject, -10, 90)
 	f.after(5 * time.Second).ResetFighters()
