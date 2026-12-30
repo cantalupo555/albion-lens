@@ -188,6 +188,36 @@ describe("Dungeons view", () => {
     expect(details({ party: 0 })).toBeUndefined(); // from an older version
   });
 
+  it("leaves out what only random dungeons have", () => {
+    show({ active_dungeon: active({ mode: "Mists", close_at: NEVER }) });
+    expect(text(cards()[0])).not.toMatch(/entrance|tells the type/i);
+    expect(text(cards()[0].querySelector("header"))).toMatch(/^MistsActive/);
+    show({ active_dungeon: active({ mode: "Mists", close_at: NEVER, tier: 5 }) });
+    expect(text(cards()[0].querySelector("header"))).toMatch(/^T6MistsActive/);
+    for (const mode of ["Unknown", "Solo", "Group", "Avalon"]) {
+      show({ active_dungeon: active({ mode }) });
+      expect(text(cards()[0])).toContain("Entrance closed");
+      expect(text(cards()[0].querySelector("header"))).toMatch(/^—/);
+    }
+  });
+
+  it("counts down to the end of a map of the Mists", () => {
+    const at = (time: string) => {
+      vi.setSystemTime(time);
+      show({ active_dungeon: active({ mode: "Mists", close_at: "2026-12-06T15:14:38Z" }) });
+      const line = [...cards()[0].querySelectorAll("p")].find((p) => text(p)?.includes("This map"));
+      return `${text(line ?? null)} ${line?.className.includes("text-warning")}`;
+    };
+    expect(at("2026-12-06T15:00:08Z")).toBe("This map closes in 14m 30s false");
+    expect(at("2026-12-06T15:12:37Z")).toBe("This map closes in 2m 1s false");
+    expect(at("2026-12-06T15:12:38Z")).toBe("This map closes in 2m 0s true");
+    expect(at("2026-12-06T15:14:38Z")).toBe("This map is closing true");
+    show({ recent_runs: [run({ mode: "Mists", close_at: "2026-12-06T15:14:38Z" })] });
+    expect(text(cards()[0])).not.toContain("This map");
+    show({ active_dungeon: active({ mode: "Mists", close_at: NEVER }) });
+    expect(text(cards()[0])).not.toContain("This map");
+  });
+
   it("goes on after the entrance closed", () => {
     const at = (time: string, partial: Partial<DungeonRunDTO> = {}) => {
       vi.setSystemTime(time);
@@ -231,7 +261,19 @@ describe("Dungeons view", () => {
   });
 
   it("names each kind of dungeon, the newest first", () => {
-    const modes = ["Solo", "Group", "Avalon", "Corrupted", "HellGate", "Abyssal", "Later"];
+    const modes = [
+      "Solo",
+      "Group",
+      "Avalon",
+      "Corrupted",
+      "HellGate",
+      "Abyssal",
+      "Expedition",
+      "Mists",
+      "MistsDungeon",
+      "AncientLands",
+      "Later",
+    ];
     show({ recent_runs: modes.map((mode) => run({ mode })) });
     expect(names().reverse()).toEqual([
       "Solo Dungeon",
@@ -240,6 +282,10 @@ describe("Dungeons view", () => {
       "Corrupted",
       "Hellgate",
       "Abyssal Depths",
+      "Expedition",
+      "Mists",
+      "Knightfall Abbey",
+      "Ancient Lands",
       "Later",
     ]);
   });

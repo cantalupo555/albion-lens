@@ -73,3 +73,60 @@ func TestStandingRank(t *testing.T) {
 		t.Errorf("rank of Might = %+v", got)
 	}
 }
+
+// The messages are those of a recording of an objective in the Mists.
+func TestObjectiveInTheMists(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	fame := func(total, gained int64) {
+		sendEvent(h, events.EventUpdateFame, photon.MapParams{0: int32(2318), 1: total, 2: gained})
+	}
+	standing := func(params photon.MapParams) { sendEvent(h, events.EventUpdateStanding, params) }
+	run := func(step string, fame, brecilien int64) {
+		t.Helper()
+		if r := h.GetActiveDungeon(); r.Fame != fame || r.Points[StandingBrecilien] != brecilien {
+			t.Errorf("%s: %d fame, %d of Brecilien", step, r.Fame, r.Points[StandingBrecilien])
+		}
+	}
+	objective := func(total int64) {
+		standing(photon.MapParams{0: byte(0), 1: int32(4676800), 3: int64(13245486923), 5: byte(47)})
+		fame(total, 45598800)
+	}
+	fame(14285781426520, 5214000)
+	now = now.Add(4 * time.Second)
+	objective(14285781426520) // without a run
+	enterFrom(h, "@MISTS@a", "4000")
+	fame(14285806627520, 25201000)
+	before := h.TotalSnapshot().Fame
+	run("a mob", 2520, 0)
+	now = now.Add(4 * time.Second)
+	objective(14285806627520)
+	run("an objective", 2520+4559, 4676800)
+	if got := h.TotalSnapshot().Fame; got != before {
+		t.Errorf("the character gained %d fame, which the game does not count", got-before)
+	}
+	now = now.Add(fameSignalWindow)
+	fame(14285806627520, 45598800) // a fish
+	standing(photon.MapParams{0: byte(4), 1: int32(9)})
+	standing(photon.MapParams{0: int32(-1), 1: int32(9)})
+	standing(photon.MapParams{0: byte(0), 1: int32(0)})
+	fame(14285806627520, 45598800)
+	standing(photon.MapParams{0: byte(3), 1: int32(5)})
+	fame(9285806627520, 45598800) // of someone else
+	run("other events", 2520+4559, 4676800)
+	if got := h.GetActiveDungeon().Points; len(got) != 2 || got[StandingDragons] != 5 {
+		t.Errorf("points = %v", got)
+	}
+	enterFrom(h, "4000", "@MISTS@a")
+	if r := h.GetDungeonRuns(); r[0].Fame != 2520+4559 {
+		t.Errorf("fame of the finished run = %d", r[0].Fame)
+	}
+
+	// The next map has the total of the last gain, which must not count twice.
+	h.fameHistory.mu.Lock()
+	defer h.fameHistory.mu.Unlock()
+	p := h.fameHistory.characters[h.GetLocalPlayer()].Points[StandingBrecilien]
+	if p.Total == nil || *p.Total != 13245486923 {
+		t.Errorf("history = %+v", p)
+	}
+}

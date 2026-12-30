@@ -71,6 +71,10 @@ const DUNGEON_NAMES: Record<string, string> = {
   Corrupted: "Corrupted",
   HellGate: "Hellgate",
   Abyssal: "Abyssal Depths",
+  Expedition: "Expedition",
+  Mists: "Mists",
+  MistsDungeon: "Knightfall Abbey",
+  AncientLands: "Ancient Lands",
 };
 
 /** The name of a kind of dungeon, or fallback while it is not known. */

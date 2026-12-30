@@ -229,15 +229,21 @@ func (d DungeonsPanel) View() string {
 			faction, tier, dur,
 		))
 
-		entrance := "closed"
-		if r.CloseAt.IsZero() {
-			entrance = "stays open"
-		} else if remaining := r.CloseAt.Sub(now); remaining > 0 {
-			entrance = "closes in " + formatElapsed(remaining)
+		what, closing := "Entrance:", "closed"
+		if !r.Mode.HasEntrance() {
+			what = "Map:"
+		}
+		if remaining := r.CloseAt.Sub(now); remaining > 0 {
+			closing = "closes in " + formatElapsed(remaining)
+		} else if r.CloseAt.IsZero() {
+			closing = "stays open"
+			if !r.Mode.HasEntrance() {
+				closing = "closing time not known"
+			}
 		}
 		activeLines = append(activeLines, fmt.Sprintf("%s  %s",
-			labelStyle.Render("Entrance:"),
-			countdownStyle.Render(entrance),
+			labelStyle.Render(what),
+			countdownStyle.Render(closing),
 		))
 	} else {
 		emptyActive := lipgloss.NewStyle().
