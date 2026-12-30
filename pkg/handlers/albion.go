@@ -1653,7 +1653,7 @@ func (h *AlbionHandler) handleUpdateFame(params photon.Params) {
 	if to > from { // the event is about this character
 		h.lastGrowth = now
 		h.setLocalObject(params)
-	} else {
+	} else if !tome {
 		h.mealFameLocked(total, reported, now)
 	}
 	if gained <= 0 {

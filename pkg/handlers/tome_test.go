@@ -59,6 +59,13 @@ func TestTomeFame(t *testing.T) {
 	}
 	h.fameHistory.mu.Unlock()
 
+	// The bonuses of the message count, as for any other gain.
+	start = h.stats.fameNow()
+	fame(photon.MapParams{0: int32(1391150), 1: int64(total), 2: int32(10000000), 5: true, 7: int32(504), 10: int32(2000000)})
+	if got := h.stats.fameNow() - start; got != 1700 {
+		t.Errorf("a tome with bonuses gave %d fame", got)
+	}
+
 	// What grows the total counts once, whatever item it tells.
 	start = h.stats.fameNow()
 	fame(photon.MapParams{0: int32(1391150), 1: int64(total + 30000000), 2: int32(20000000), 7: int32(504)})
@@ -84,5 +91,21 @@ func TestTomeFameRightAfterLaunch(t *testing.T) {
 	defer h.fameHistory.mu.Unlock()
 	if c := h.fameHistory.characters["Hero"]; c.Total != total/10000 {
 		t.Errorf("the history moved to %+v", c)
+	}
+}
+
+func TestTomeNextToAFish(t *testing.T) {
+	h := fishHandler()
+	const total = 50000000000
+	h.fameHistory.record("Hero", 0, total/10000, fameDay1)
+	sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: int32(5), 1: int32(rudd), 2: int32(1)})
+	sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(5)})
+	sendEvent(h, events.EventUpdateFame, photon.MapParams{0: int32(10), 1: int64(total), 2: int32(10000000), 7: int32(504)})
+	h.fameHistory.mu.Lock()
+	defer h.fameHistory.mu.Unlock()
+	for day, d := range h.fameHistory.characters["Hero"].Days {
+		if d.FishEaten != 0 {
+			t.Errorf("%s has %d fame of fish from a tome", day, d.FishEaten)
+		}
 	}
 }
