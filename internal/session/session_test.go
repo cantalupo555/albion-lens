@@ -115,37 +115,6 @@ func TestManagerStartStopLifecycle(t *testing.T) {
 	}
 }
 
-// TestManagerNewAppliesDiscovery verifies New makes Options.Discovery
-// authoritative at the backend boundary (the export gate alone does not prove
-// tracking was enabled).
-func TestManagerNewAppliesDiscovery(t *testing.T) {
-	if !New(Options{Discovery: true}).Service().IsDiscovery() {
-		t.Error("New(Discovery: true) did not enable backend discovery")
-	}
-	if New(Options{Discovery: false}).Service().IsDiscovery() {
-		t.Error("New(Discovery: false) enabled backend discovery")
-	}
-
-	// Discovery must win over a conflicting caller option.
-	conflicting := New(Options{
-		Discovery:      true,
-		BackendOptions: []backend.Option{backend.WithDiscovery(false)},
-	})
-	if !conflicting.Service().IsDiscovery() {
-		t.Error("Options.Discovery did not override backend.WithDiscovery(false)")
-	}
-
-	// Discovery=false must likewise win over a conflicting true option:
-	// otherwise tracking runs while export always refuses.
-	conflictingFalse := New(Options{
-		Discovery:      false,
-		BackendOptions: []backend.Option{backend.WithDiscovery(true)},
-	})
-	if conflictingFalse.Service().IsDiscovery() {
-		t.Error("Options.Discovery=false did not override backend.WithDiscovery(true)")
-	}
-}
-
 // TestManagerDefaultIntervals guards the zero-value defaults that would make
 // time.NewTicker panic if removed.
 func TestManagerDefaultIntervals(t *testing.T) {
@@ -278,47 +247,6 @@ func TestManagerStopFinalSaveFailureWarns(t *testing.T) {
 	t.Errorf("missing final-save failure warning; notes=%v", notes)
 }
 
-// TestManagerExportDiscoveryWithHandler exercises the Manager export wiring
-// against a real handler populated by the backend start path.
-func TestManagerExportDiscoveryWithHandler(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	m := New(Options{
-		Discovery:      true,
-		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
-	})
-	m.startService = func() error {
-		_ = m.Service().Start() // populate the handler; capture start fails
-		return nil
-	}
-	if err := m.Start(); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-
-	h := m.Service().Handler()
-	if h == nil {
-		t.Fatal("handler is nil after Start")
-	}
-	// The injected backend start fails capture and closes the event channel;
-	// disable emission so seeding discovery data cannot send on it.
-	h.SetEventCallback(nil)
-	h.OnEvent(200, photon.MapParams{1: "sample"})
-
-	// Production exports after Manager.Stop; the handler must survive teardown.
-	m.Stop()
-	path, err := m.ExportDiscoveredEvents(t.TempDir())
-	if err != nil {
-		t.Fatalf("ExportDiscoveredEvents after Stop: %v", err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if !strings.Contains(string(data), "200") {
-		t.Errorf("exported file does not contain the discovered code 200:\n%s", data)
-	}
-}
-
 // TestManagerServiceAvailableBeforeStart verifies the pre-start handle is
 // stable across a failed Start. Frontends subscribe to this handle before
 // activation, matching the pre-extraction TUI order.
@@ -417,50 +345,6 @@ func TestManagerStopWaitsForStart(t *testing.T) {
 	}
 }
 
-// TestManagerExportDiscoveryDisabled confirms export refuses to run when
-// discovery mode is off instead of writing an empty file.
-func TestManagerExportDiscoveryDisabled(t *testing.T) {
-	m := New(Options{Discovery: false})
-	if _, err := m.ExportDiscoveredEvents(t.TempDir()); err == nil {
-		t.Fatal("ExportDiscoveredEvents with discovery disabled returned nil error")
-	}
-}
-
-// TestManagerExportDiscoveryNoHandler confirms export fails clearly when the
-// session never started.
-func TestManagerExportDiscoveryNoHandler(t *testing.T) {
-	m := New(Options{Discovery: true})
-	if _, err := m.ExportDiscoveredEvents(t.TempDir()); err == nil {
-		t.Fatal("ExportDiscoveredEvents without a running service returned nil error")
-	}
-}
-
-// TestExportDiscoveredEventsWritesFile exercises the pure export helper: a
-// discovered event code is serialized to the timestamped JSON file.
-func TestExportDiscoveredEventsWritesFile(t *testing.T) {
-	dir := t.TempDir()
-	h := handlers.NewAlbionHandler()
-	h.SetDiscoveryMode(true)
-	h.OnEvent(200, photon.MapParams{1: "sample"})
-
-	now := time.Date(2026, 12, 6, 15, 4, 5, 0, time.UTC)
-	path, err := exportDiscoveredEvents(h, dir, now)
-	if err != nil {
-		t.Fatalf("exportDiscoveredEvents: %v", err)
-	}
-	wantName := "discovered-events-20261206-150405.json"
-	if filepath.Base(path) != wantName {
-		t.Errorf("path = %q, want basename %q", path, wantName)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if !strings.Contains(string(data), "200") {
-		t.Errorf("exported file does not contain the discovered code 200:\n%s", data)
-	}
-}
-
 // TestNotifyfFormatsAndTrims verifies the diagnostic sink formats arguments,
 // trims outer whitespace, and keeps the level. A nil sink must stay silent.
 func TestNotifyfFormatsAndTrims(t *testing.T) {
@@ -482,26 +366,6 @@ func TestNotifyfFormatsAndTrims(t *testing.T) {
 	}
 
 	New(Options{}).notifyf("info", "no sink should not panic")
-}
-
-// TestExportDiscoveredEventsError verifies the pure export helper propagates a
-// filesystem error instead of returning a bogus path.
-func TestExportDiscoveredEventsError(t *testing.T) {
-	h := handlers.NewAlbionHandler()
-	h.SetDiscoveryMode(true)
-	h.OnEvent(200, photon.MapParams{1: "sample"})
-
-	blocker := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	path, err := exportDiscoveredEvents(h, blocker, time.Now())
-	if path != "" {
-		t.Errorf("exportDiscoveredEvents path = %q, want empty on error", path)
-	}
-	if err == nil {
-		t.Fatal("exportDiscoveredEvents into a file path returned nil error")
-	}
 }
 
 // TestPeriodicSaveFiresAndStopsOnCancel confirms the loop saves once per
@@ -947,28 +811,6 @@ func TestManagerLoadFailureWarnsSummary(t *testing.T) {
 	if !foundPerFile {
 		t.Errorf("missing per-file load warning with level; notes=%v", notes)
 	}
-}
-
-// TestManagerExportDiscoveryDisabledWithHandler proves the discovery gate is
-// independent from the handler availability check.
-func TestManagerExportDiscoveryDisabledWithHandler(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-
-	m := New(Options{
-		Discovery:      false,
-		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device")},
-	})
-	m.startService = func() error {
-		_ = m.Service().Start()
-		return nil
-	}
-	if err := m.Start(); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	if _, err := m.ExportDiscoveredEvents(t.TempDir()); err == nil || !strings.Contains(err.Error(), "discovery mode is not enabled") {
-		t.Errorf("ExportDiscoveredEvents error = %v, want discovery-disabled error", err)
-	}
-	m.Stop()
 }
 
 // TestShouldWarnDropped pins the dropped-change warning gate: warn only on

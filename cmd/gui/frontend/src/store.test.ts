@@ -33,7 +33,6 @@ describe("store", () => {
       player: "",
       online: false,
       debug: false,
-      discovery: false,
       server: { name: "Unknown", known: false },
       zone: {
         display: "",
@@ -54,6 +53,7 @@ describe("store", () => {
         packets_processed: 0,
         packets_malformed: 0,
         events_decoded: 0,
+        events_used: 0,
         events_dropped: 0,
         packets_per_second: 0,
         uptime_seconds: 0,

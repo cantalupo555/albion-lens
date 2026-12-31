@@ -25,15 +25,14 @@ import (
 // fakeSnapshotSource is a test snapshotSource with directly controllable
 // accessors (the real backend.Service is the production implementation).
 type fakeSnapshotSource struct {
-	handler   *handlers.AlbionHandler
-	parser    *photon.Stats
-	online    bool
-	debug     bool
-	discovery bool
-	server    serverdetect.ServerLocation
-	zone      handlers.ZoneInfo
-	player    string
-	gameData  backend.GameDataStatus
+	handler  *handlers.AlbionHandler
+	parser   *photon.Stats
+	online   bool
+	debug    bool
+	server   serverdetect.ServerLocation
+	zone     handlers.ZoneInfo
+	player   string
+	gameData backend.GameDataStatus
 }
 
 func (f *fakeSnapshotSource) Handler() *handlers.AlbionHandler { return f.handler }
@@ -41,7 +40,6 @@ func (f *fakeSnapshotSource) ParserStats() *photon.Stats       { return f.parser
 func (f *fakeSnapshotSource) GameData() backend.GameDataStatus { return f.gameData }
 func (f *fakeSnapshotSource) IsOnline() bool                   { return f.online }
 func (f *fakeSnapshotSource) IsDebug() bool                    { return f.debug }
-func (f *fakeSnapshotSource) IsDiscovery() bool                { return f.discovery }
 func (f *fakeSnapshotSource) CurrentServer() serverdetect.ServerLocation {
 	return f.server
 }
@@ -126,15 +124,14 @@ func takeLoot(h *handlers.AlbionHandler, amount int32) {
 func TestBuildSnapshotFromHandler(t *testing.T) {
 	zone := handlers.ZoneInfo{MapType: handlers.MapTypeRandomDungeon, ClusterIndex: "4000", IslandName: "Test Island", HasDungeonInfo: true}
 	src := &fakeSnapshotSource{
-		handler:   seedSnapshotHandler(t),
-		parser:    &photon.Stats{PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2, EventsDecoded: 42, EventsDropped: 3, StartTime: time.Now().Add(-2 * time.Minute)},
-		online:    true,
-		debug:     false,
-		discovery: true,
-		server:    serverdetect.ServerLocationEurope,
-		zone:      zone,
-		player:    "Tester",
-		gameData:  backend.GameDataStatus{Folder: "/games/albion", Items: 12255},
+		handler:  seedSnapshotHandler(t),
+		parser:   &photon.Stats{PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2, EventsDecoded: 42, EventsDropped: 3, StartTime: time.Now().Add(-2 * time.Minute)},
+		online:   true,
+		debug:    false,
+		server:   serverdetect.ServerLocationEurope,
+		zone:     zone,
+		player:   "Tester",
+		gameData: backend.GameDataStatus{Folder: "/games/albion", Items: 12255},
 	}
 
 	snap := BuildSnapshot(src)
@@ -142,12 +139,15 @@ func TestBuildSnapshotFromHandler(t *testing.T) {
 	if snap.Player != "Tester" {
 		t.Errorf("Player = %q, want Tester", snap.Player)
 	}
-	if !snap.Online || snap.Debug || !snap.Discovery {
-		t.Errorf("Online/Debug/Discovery = %v/%v/%v, want true/false/true (swap must fail)", snap.Online, snap.Debug, snap.Discovery)
+	if !snap.Online || snap.Debug {
+		t.Errorf("Online/Debug = %v/%v, want true/false (swap must fail)", snap.Online, snap.Debug)
 	}
-	snapPair := BuildSnapshot(&fakeSnapshotSource{handler: src.handler, discovery: true, player: "Tester"})
-	if snapPair.Online || !snapPair.Discovery {
-		t.Errorf("Online/Discovery = %v/%v, want false/true pairwise (Online must not follow IsDiscovery)", snapPair.Online, snapPair.Discovery)
+	if want := src.handler.UsedEvents(); want == 0 || snap.Parser.EventsUsed != want {
+		t.Errorf("EventsUsed = %d, want %d and not zero", snap.Parser.EventsUsed, want)
+	}
+	snapPair := BuildSnapshot(&fakeSnapshotSource{handler: src.handler, debug: true, player: "Tester"})
+	if snapPair.Online || !snapPair.Debug {
+		t.Errorf("Online/Debug = %v/%v, want false/true pairwise", snapPair.Online, snapPair.Debug)
 	}
 	if !snap.Server.Known || snap.Server.Name != "Europe" {
 		t.Errorf("Server = %#v, want known Europe", snap.Server)
@@ -600,7 +600,6 @@ func literalSnapshot() Snapshot {
 		Player:      "Tester",
 		Online:      true,
 		Debug:       false,
-		Discovery:   true,
 		Server:      ServerDTO{Name: "Europe", Known: true},
 		Zone:        ZoneDTO{Display: "Sunken Catacombs", MapType: "Random Dungeon", ClusterIndex: "4000"},
 		GameData:    GameDataDTO{Folder: "/games/albion", Items: 12255},
@@ -612,7 +611,7 @@ func literalSnapshot() Snapshot {
 		Party:       []PartyMemberDTO{{Name: "Hero", Self: true}, {Name: "Ann"}},
 		Parser: ParserDTO{
 			PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2,
-			EventsDecoded: 42, EventsDropped: 3, PacketsPerSecond: 1.5, UptimeSeconds: 120,
+			EventsDecoded: 42, EventsUsed: 12, EventsDropped: 3, PacketsPerSecond: 1.5, UptimeSeconds: 120,
 		},
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
@@ -673,17 +672,14 @@ func TestSnapshotWireFixture(t *testing.T) {
 		}
 	}
 
-	// The golden has online/discovery both true, so that pair's tag swap
-	// is invisible there; marshal single-true permutations to pin every
-	// pairing of the three boolean tags.
+	// Marshal single-true permutations to pin the two boolean tags.
 	for _, tc := range []struct {
-		name                string
-		snap                Snapshot
-		online, debug, disc bool
+		name          string
+		snap          Snapshot
+		online, debug bool
 	}{
-		{"only online", Snapshot{Player: "T", Online: true}, true, false, false},
-		{"only debug", Snapshot{Player: "T", Debug: true}, false, true, false},
-		{"only discovery", Snapshot{Player: "T", Discovery: true}, false, false, true},
+		{"only online", Snapshot{Player: "T", Online: true}, true, false},
+		{"only debug", Snapshot{Player: "T", Debug: true}, false, true},
 	} {
 		raw, err := json.Marshal(tc.snap)
 		if err != nil {
@@ -693,7 +689,7 @@ func TestSnapshotWireFixture(t *testing.T) {
 		if err := json.Unmarshal(raw, &tags); err != nil {
 			t.Fatalf("%s: unmarshal: %v", tc.name, err)
 		}
-		for key, want := range map[string]bool{"online": tc.online, "debug": tc.debug, "discovery": tc.disc} {
+		for key, want := range map[string]bool{"online": tc.online, "debug": tc.debug} {
 			if got := string(tags[key]) == "true"; got != want {
 				t.Errorf("%s: %s tag = %s, want %v (tag swap between the boolean fields)", tc.name, key, tags[key], want)
 			}
@@ -961,14 +957,14 @@ func TestBuildSnapshotNilHandlerPopulatesRest(t *testing.T) {
 			PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2,
 			EventsDecoded: 42, EventsDropped: 3, StartTime: time.Now().Add(-2 * time.Minute),
 		},
-		online: true, debug: true, discovery: true,
+		online: true, debug: true,
 		server: serverdetect.ServerLocationEurope,
 		zone:   zone,
 		player: "Tester",
 	}
 	snap := BuildSnapshot(src)
-	if snap.Player != "Tester" || !snap.Online || !snap.Debug || !snap.Discovery {
-		t.Errorf("status fields = %q/%v/%v/%v, want Tester/true/true/true", snap.Player, snap.Online, snap.Debug, snap.Discovery)
+	if snap.Player != "Tester" || !snap.Online || !snap.Debug {
+		t.Errorf("status fields = %q/%v/%v, want Tester/true/true", snap.Player, snap.Online, snap.Debug)
 	}
 	if !snap.Server.Known || snap.Server.Name != "Europe" {
 		t.Errorf("Server = %#v, want known Europe", snap.Server)

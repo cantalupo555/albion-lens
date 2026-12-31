@@ -84,18 +84,12 @@ func backendOptions(debug bool, device, items string) []backend.Option {
 	return opts
 }
 
-// shouldExport reports whether discovered events are exported on exit.
-func shouldExport(discover bool) bool {
-	return discover
-}
-
 // serviceOptions has the parts of the service that need no window.
-func serviceOptions(backendOpts []backend.Option, discover bool, emitter gui.Emitter) gui.ServiceOptions {
+func serviceOptions(backendOpts []backend.Option, emitter gui.Emitter) gui.ServiceOptions {
 	return gui.ServiceOptions{
 		NewSession: func(notify func(level, message string)) gui.SessionHandle {
 			mgr := session.New(session.Options{
 				BackendOptions: backendOpts,
-				Discovery:      discover,
 				Notify:         notify,
 			})
 			return gui.NewManagerHandle(mgr)
@@ -234,7 +228,7 @@ func withoutCancelError(path string, err error) (string, error) {
 type appSteps struct {
 	start  func() error // begins the capture
 	run    func() error // shows the window until it closes
-	finish func() error // saves the data, also when run failed
+	finish func()       // saves the data, also when run failed
 }
 
 // runApp goes through steps with Ctrl+C handled from the start. Errors are shown
@@ -245,23 +239,19 @@ func runApp(term terminal, quit func(), steps appSteps) error {
 		term.showError(title, "Could not start the capture. "+captureHint+"\n\n"+err.Error())
 		return fmt.Errorf("start capture session: %w", err)
 	}
-	runErr, finishErr := steps.run(), steps.finish()
-	if runErr != nil {
-		term.showError(title, "The window could not open.\n\n"+runErr.Error())
-		runErr = fmt.Errorf("run gui: %w", runErr)
+	err := steps.run()
+	steps.finish()
+	if err != nil {
+		term.showError(title, "The window could not open.\n\n"+err.Error())
+		return fmt.Errorf("run gui: %w", err)
 	}
-	if finishErr != nil {
-		term.showError(title, "Could not save the discovered events.\n\n"+finishErr.Error())
-		finishErr = fmt.Errorf("save discovered events: %w", finishErr)
-	}
-	return errors.Join(runErr, finishErr)
+	return nil
 }
 
 func main() {
 	listFlag := flag.Bool("list", false, "list capture devices and exit")
 	deviceFlag := flag.String("device", "", "capture device name (empty = all available)")
-	debugFlag := flag.Bool("debug", false, "enable handler debug output")
-	discoverFlag := flag.Bool("discover", false, "dump discovered events to output/ on exit")
+	debugFlag := flag.Bool("debug", false, "show the names of the game events that Albion Lens uses")
 	itemsFlag := flag.String("items", "", "folder of the game, for item names, dungeon tiers and maps (default: found by itself)")
 	switch err := parseFlags(term, flag.CommandLine, os.Args[1:]); {
 	case errors.Is(err, flag.ErrHelp):
@@ -290,7 +280,7 @@ func main() {
 	emitter := &appEmitter{}
 	var app *application.App // set before the window, and so any click, exists
 	var window application.Window
-	options := serviceOptions(backendOpts, *discoverFlag, emitter)
+	options := serviceOptions(backendOpts, emitter)
 	options.PickFolder = func() (string, error) { return pickGameFolder(app, window) }
 	options.PickNewFile = func(name string) (string, error) { return pickNewFile(app, window, name) }
 	options.OpenURL = func(url string) error { return app.Browser.OpenURL(url) }
@@ -318,19 +308,10 @@ func main() {
 			})
 			return app.Run()
 		},
-		finish: func() error {
+		finish: func() {
 			emitter.close()
 			svc.SetLogFallback(os.Stderr)
 			svc.Stop()
-			if !shouldExport(*discoverFlag) {
-				return nil
-			}
-			path, err := svc.ExportDiscoveredEvents()
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Discovered events saved to %s\n", path)
-			return nil
 		},
 	})
 	if err != nil {

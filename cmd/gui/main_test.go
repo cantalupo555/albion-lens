@@ -144,13 +144,6 @@ func TestBackendOptionsCounts(t *testing.T) {
 	}
 }
 
-// TestShouldExport pins the discover flag gate in both directions.
-func TestShouldExport(t *testing.T) {
-	if !shouldExport(true) || shouldExport(false) {
-		t.Error("shouldExport must mirror the discover flag")
-	}
-}
-
 // TestAppEmitterConcurrentClose hammers Emit from many goroutines while
 // close() lands: check-and-call under the read lock vs close under the
 // write lock must be race-free, and emits after close are dropped.
@@ -434,17 +427,13 @@ func TestParseFlagsJoinsTheTerminalFirst(t *testing.T) {
 func TestRunApp(t *testing.T) {
 	failed := errors.New("failed")
 	for _, tc := range []struct {
-		name                        string
-		startErr, runErr, finishErr error
-		want                        []string
+		name             string
+		startErr, runErr error
+		want             []string
 	}{
-		{"closes normally", nil, nil, nil, []string{"handle Ctrl+C", "start", "run", "finish"}},
-		{"no capture", failed, nil, nil, []string{"handle Ctrl+C", "start", "show: Could not start the capture"}},
-		{"no window", nil, failed, nil, []string{"handle Ctrl+C", "start", "run", "finish", "show: The window could not open"}},
-		{"events not saved", nil, nil, failed, []string{"handle Ctrl+C", "start", "run", "finish", "show: Could not save the discovered events"}},
-		{"neither", nil, failed, errors.New("full disk: failed"), []string{
-			"handle Ctrl+C", "start", "run", "finish", "show: The window could not open", "show: Could not save the discovered events",
-		}},
+		{"closes normally", nil, nil, []string{"handle Ctrl+C", "start", "run", "finish"}},
+		{"no capture", failed, nil, []string{"handle Ctrl+C", "start", "show: Could not start the capture"}},
+		{"no window", nil, failed, []string{"handle Ctrl+C", "start", "run", "finish", "show: The window could not open"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []string
@@ -462,12 +451,12 @@ func TestRunApp(t *testing.T) {
 			err := runApp(term, nil, appSteps{
 				start:  func() error { step("start"); return tc.startErr },
 				run:    func() error { step("run"); return tc.runErr },
-				finish: func() error { step("finish"); return tc.finishErr },
+				finish: func() { step("finish") },
 			})
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("steps = %q, want %q", got, tc.want)
 			}
-			for _, want := range []error{tc.startErr, tc.runErr, tc.finishErr} {
+			for _, want := range []error{tc.startErr, tc.runErr} {
 				if want != nil && !errors.Is(err, want) {
 					t.Errorf("err = %v, want it to include %v", err, want)
 				}
@@ -586,7 +575,7 @@ func TestReleasesStampTheVersion(t *testing.T) {
 	}
 	defer func() { appVersion = "" }()
 	appVersion = "1.2.3"
-	if got := serviceOptions(nil, false, nil).Updates.Current(); got != "1.2.3" {
+	if got := serviceOptions(nil, nil).Updates.Current(); got != "1.2.3" {
 		t.Errorf("looks for versions newer than %q", got)
 	}
 }
@@ -595,13 +584,13 @@ func TestServiceOptions(t *testing.T) {
 	gametest.Isolate(t)
 	emitter := &appEmitter{}
 	for _, on := range []bool{true, false} {
-		options := serviceOptions([]backend.Option{backend.WithDebug(on)}, on, emitter)
+		options := serviceOptions([]backend.Option{backend.WithDebug(on)}, emitter)
 		if options.Emitter != gui.Emitter(emitter) {
 			t.Error("another emitter")
 		}
 		snap := options.NewSession(func(string, string) {}).Source().Snapshot()
-		if snap.Discovery != on || snap.Debug != on {
-			t.Errorf("discovery %v and debug %v, want %v", snap.Discovery, snap.Debug, on)
+		if snap.Debug != on {
+			t.Errorf("debug %v, want %v", snap.Debug, on)
 		}
 	}
 
@@ -614,7 +603,7 @@ func TestServiceOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warnings []string
-	options := serviceOptions([]backend.Option{backend.WithDevice("albion-lens-no-such-device")}, false, emitter)
+	options := serviceOptions([]backend.Option{backend.WithDevice("albion-lens-no-such-device")}, emitter)
 	_ = options.NewSession(func(_, message string) { warnings = append(warnings, message) }).Start()
 	if !strings.Contains(strings.Join(warnings, "\n"), "could not load persisted state") {
 		t.Errorf("warnings = %q", warnings)

@@ -44,10 +44,6 @@ func TestNewServiceDefaults(t *testing.T) {
 		t.Error("debug: expected false")
 	}
 
-	if s.discovery != false {
-		t.Error("discovery: expected false")
-	}
-
 	// Check channels are created
 	if s.Events == nil {
 		t.Error("Events channel not created")
@@ -86,20 +82,6 @@ func TestWithDebug(t *testing.T) {
 	s = New(WithDebug(false))
 	if s.debug != false {
 		t.Error("expected debug to be false")
-	}
-}
-
-// TestWithDiscovery tests discovery option
-func TestWithDiscovery(t *testing.T) {
-	s := New(WithDiscovery(true))
-
-	if s.discovery != true {
-		t.Error("expected discovery to be true")
-	}
-
-	s = New(WithDiscovery(false))
-	if s.discovery != false {
-		t.Error("expected discovery to be false")
 	}
 }
 
@@ -164,7 +146,6 @@ func TestMultipleOptions(t *testing.T) {
 	s := New(
 		WithDevice("wlan0"),
 		WithDebug(true),
-		WithDiscovery(true),
 		WithGameFolder("/db/path"),
 		WithBPFFilter("udp"),
 		WithEventBufferSize(200),
@@ -176,9 +157,6 @@ func TestMultipleOptions(t *testing.T) {
 	}
 	if s.debug != true {
 		t.Error("debug: expected true")
-	}
-	if s.discovery != true {
-		t.Error("discovery: expected true")
 	}
 	if s.gameFolder != "/db/path" {
 		t.Errorf("gameFolder: expected '/db/path', got '%s'", s.gameFolder)
@@ -437,17 +415,6 @@ func TestServiceSessionMetricsWithoutHandler(t *testing.T) {
 
 	if s.TotalRespecSilver() != 0 {
 		t.Errorf("TotalRespecSilver: expected 0, got %d", s.TotalRespecSilver())
-	}
-}
-
-// TestWithDiscoveryAccessor verifies the backend exposes the discovery mode
-// configured at construction. Manager.New relies on this being authoritative.
-func TestWithDiscoveryAccessor(t *testing.T) {
-	if New().IsDiscovery() {
-		t.Error("default IsDiscovery() = true, want false")
-	}
-	if !New(WithDiscovery(true)).IsDiscovery() {
-		t.Error("WithDiscovery(true) not reflected by IsDiscovery()")
 	}
 }
 

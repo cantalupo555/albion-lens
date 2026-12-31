@@ -126,12 +126,9 @@ func (m Model) refreshStats(now time.Time) Model {
 // counted and can be re-enabled interactively via the debug filter overlay.
 func defaultHiddenDebugEvents() map[events.EventCode]bool {
 	return map[events.EventCode]bool{
-		events.EventLeave:                    true, // 1 — entity leaves render range (constant spam)
-		events.EventMove:                     true, // 3 — movement updates
-		events.EventActiveSpellEffectsUpdate: true, // 11 — buff tick refresh
-		events.EventTimeSync:                 true, // 159 — periodic clock sync
-		events.EventPlayerCounts:             true, // 276 — periodic population poll
-		events.EventBattlEyeServerMessage:    true, // 407 — anti-cheat heartbeat
+		events.EventHealthUpdate:              true,
+		events.EventHealthUpdates:             true,
+		events.EventRegenerationHealthChanged: true,
 	}
 }
 

@@ -1,6 +1,6 @@
 // Package session owns one Albion Lens capture session: backend lifecycle,
-// per-region persistence, periodic and cluster-change saves, region switching,
-// and discovered-event export. The TUI uses it today; the desktop GUI will
+// per-region persistence, periodic and cluster-change saves, and region
+// switching. The TUI uses it today; the desktop GUI will
 // reuse it.
 package session
 
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -28,15 +27,9 @@ const (
 // Options configures a Manager.
 type Options struct {
 	// BackendOptions are forwarded to backend.New. Do not pass
-	// backend.WithDiscovery or backend.WithPreCaptureHook here:
-	// Discovery below is authoritative and New applies it after these
-	// options, and the Manager's own pre-capture hook (persistence load
-	// and cluster-callback wiring) likewise replaces any hook passed
-	// here.
+	// backend.WithPreCaptureHook here: the Manager's own pre-capture hook
+	// (persistence load and cluster-callback wiring) replaces it.
 	BackendOptions []backend.Option
-	// Discovery enables both backend event tracking and discovered-event
-	// export. It is the single source of truth for discovery mode.
-	Discovery bool
 	// Notify receives already-formatted info/warning diagnostics. It may be
 	// called synchronously from Start and Stop as well as from the periodic
 	// save, cluster save, and region-watcher goroutines, so it must not block
@@ -90,9 +83,7 @@ type Manager struct {
 // New creates a Manager and constructs its backend without starting capture.
 // Frontends may subscribe to Service().Events/Stats before Start; a failed
 // Start closes those channels, so subscribing requires that Start will be
-// called. Stop before Start does not close these channels. Discovery is the
-// single source of truth: New applies backend.WithDiscovery(Discovery) after
-// the caller's options.
+// called. Stop before Start does not close these channels.
 func New(opts Options) *Manager {
 	if opts.SaveInterval <= 0 {
 		opts.SaveInterval = DefaultSaveInterval
@@ -103,7 +94,6 @@ func New(opts Options) *Manager {
 	// Copy the slice so a caller mutating it after New cannot race the backend
 	// construction.
 	opts.BackendOptions = append([]backend.Option(nil), opts.BackendOptions...)
-	opts.BackendOptions = append(opts.BackendOptions, backend.WithDiscovery(opts.Discovery))
 
 	var m *Manager
 	svc := backend.New(append(opts.BackendOptions, backend.WithPreCaptureHook(func(h *handlers.AlbionHandler) {
@@ -441,33 +431,6 @@ func (m *Manager) Service() *backend.Service {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.svc
-}
-
-// ExportDiscoveredEvents writes the discovery map to dir and returns the file
-// path. It fails when discovery mode is off or the backend handler has not
-// been published (Start has not reached handler creation).
-func (m *Manager) ExportDiscoveredEvents(dir string) (string, error) {
-	if !m.opts.Discovery {
-		return "", errors.New("session: discovery mode is not enabled")
-	}
-	h := m.Service().Handler()
-	if h == nil {
-		return "", errors.New("session: handler is not available yet")
-	}
-	return exportDiscoveredEvents(h, dir, time.Now())
-}
-
-// exportDiscoveredEvents is the pure file-writing half of
-// ExportDiscoveredEvents, testable with a seeded handler and fixed clock.
-func exportDiscoveredEvents(h *handlers.AlbionHandler, dir string, now time.Time) (string, error) {
-	if h == nil {
-		return "", errors.New("session: nil handler")
-	}
-	path := filepath.Join(dir, fmt.Sprintf("discovered-events-%s.json", now.Format("20060102-150405")))
-	if err := h.SaveDiscoveredEvents(path); err != nil {
-		return "", err
-	}
-	return path, nil
 }
 
 // notifyf formats a diagnostic and forwards it to the configured Notify

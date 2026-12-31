@@ -3,14 +3,10 @@ package handlers
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -420,8 +416,8 @@ func (c *totalCounters) dailyValueNow(now time.Time, field string) int64 {
 
 // AlbionHandler handles Albion Online game events
 type AlbionHandler struct {
-	debug     atomic.Bool
-	discovery atomic.Bool
+	debug atomic.Bool
+	used  atomic.Uint64 // events that the app uses
 
 	// Fame tracking
 	totalFame atomic.Int64
@@ -513,10 +509,6 @@ type AlbionHandler struct {
 	standings    atomic.Pointer[map[string][]gamedata.Rank]
 	sources      atomic.Pointer[map[string]string]
 
-	// Discovery mode tracking
-	discoveredEvents map[int16]*DiscoveredEvent
-	discoveryMu      sync.RWMutex
-
 	// Local player identity, auto-detected from the OpJoin response (operation
 	// code 2, parameters[2] = Username). Used to filter foreign loot and attribute
 	// kills/deaths to the local player. Empty until the first OpJoin is captured.
@@ -566,20 +558,9 @@ type AlbionHandler struct {
 	clusterChangeCb func()
 }
 
-// DiscoveredEvent tracks unknown events in discovery mode
-type DiscoveredEvent struct {
-	Code       int16                `json:"code"`
-	Count      int                  `json:"count"`
-	FirstSeen  time.Time            `json:"first_seen"`
-	LastSeen   time.Time            `json:"last_seen"`
-	SampleData map[byte]interface{} `json:"sample_data"`
-	ParamTypes map[byte]string      `json:"param_types"`
-}
-
 // NewAlbionHandler creates a new Albion event handler
 func NewAlbionHandler() *AlbionHandler {
 	return &AlbionHandler{
-		discoveredEvents: make(map[int16]*DiscoveredEvent),
 		recentDeaths:     make(map[string]time.Time),
 		deathDedupWindow: defaultDeathDedupWindow,
 		nowFunc:          time.Now,
@@ -595,11 +576,6 @@ func NewAlbionHandler() *AlbionHandler {
 // SetDebug enables or disables debug output
 func (h *AlbionHandler) SetDebug(debug bool) {
 	h.debug.Store(debug)
-}
-
-// SetDiscoveryMode enables discovery mode to log all unknown events
-func (h *AlbionHandler) SetDiscoveryMode(discovery bool) {
-	h.discovery.Store(discovery)
 }
 
 // SetEventCallback sets a callback function for TUI integration
@@ -784,6 +760,9 @@ func (h *AlbionHandler) debugNotify(message string, data interface{}) {
 		h.notifyEvent("debug", message, data)
 	}
 }
+
+// UsedEvents tells how many of the received events the app uses.
+func (h *AlbionHandler) UsedEvents() uint64 { return h.used.Load() }
 
 // FameEventData contains fame-specific event data
 type FameEventData struct {
@@ -1021,16 +1000,11 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			h.fameMu.Unlock()
 		}
 
-		// Debug: surface the full OpJoin map identity for live confirmation.
+		// Debug: the map that the player came from, never the position.
 		if h.debug.Load() {
 			sourceCluster := getString(parameters, 65)
-			posX, posY, hasPos := getFloatPair(parameters, 64)
-			if sourceCluster != "" || hasPos {
-				pos := "?"
-				if hasPos {
-					pos = fmt.Sprintf("(%.0f,%.0f)", posX, posY)
-				}
-				h.debugNotify(fmt.Sprintf("OpJoin source=%q pos=%s", sourceCluster, pos), nil)
+			if sourceCluster != "" {
+				h.debugNotify(fmt.Sprintf("OpJoin source=%q", sourceCluster), nil)
 			}
 		}
 
@@ -1071,12 +1045,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	h.handleSilverSource(actualEventCode, parameters)
 	h.handleCombat(actualEventCode, parameters)
 
-	handled := false
-
 	switch actualEventCode {
 	case events.EventUpdateFame:
 		h.handleUpdateFame(parameters)
-		handled = true
 
 	case events.EventNewSimpleItem:
 		h.handleItemValue(parameters)
@@ -1105,264 +1076,111 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventHarvestFinished:
 		h.handleHarvest(parameters)
-		handled = true
 
 	case events.EventCharacterStats:
 		h.handleCharacterStats(parameters)
-		handled = true
 
 	case events.EventUpdateMoney:
 		h.updateBalance(parameters, 1, 2)
-		handled = true
 
-	case events.EventHealthUpdate:
-		handled = true
+	case events.EventHealthUpdate, events.EventHealthUpdates, events.EventRegenerationHealthChanged,
+		events.EventInCombatStateUpdate, events.EventLeave, events.EventCharacterEquipmentChanged,
+		events.EventTakeSilver, events.EventCraftItemFinished, events.EventFishingStart:
+		// Used by the functions called before this switch.
 
 	case events.EventNewCharacter:
 		h.handleNewCharacter(parameters)
-		handled = true
 
 	case events.EventPartyJoined:
 		h.handlePartyJoined(parameters)
-		handled = true
 
 	case events.EventPartyDisbanded:
 		h.handlePartyDisbanded()
-		handled = true
 
 	case events.EventPartyPlayerJoined:
 		h.handlePartyPlayerJoined(parameters)
-		handled = true
 
 	case events.EventPartyPlayerLeft:
 		h.handlePartyPlayerLeft(parameters)
-		handled = true
 
 	case events.EventPartySetRoleFlag:
 		h.handlePartyRole(parameters)
-		handled = true
 
 	case events.EventPartyFinderUpdate:
 		h.handleFinderUpdate(parameters)
-		handled = true
 
 	case events.EventPartyFinderEquipmentSnapshot:
 		h.handleFinderEquipment(parameters)
-		handled = true
 
 	case events.EventPartyOnClusterPartyJoined:
 		h.handlePartyOnClusterPartyJoined(parameters)
-		handled = true
 
 	case events.EventOtherGrabbedLoot:
 		h.handleOtherGrabbedLoot(parameters)
-		handled = true
 
 	case events.EventNewLoot:
 		h.handleLootSource(parameters)
-		handled = true
 
 	case events.EventKilledPlayer:
 		h.handleKilledPlayer(parameters)
-		handled = true
 
 	case events.EventDied:
 		h.handleDied(parameters)
-		handled = true
 
 	case events.EventUpdateReSpecPoints:
 		h.handleUpdateReSpecPoints(parameters)
 
 	case events.EventMightAndFavorReceivedEvent:
 		h.handleMightAndFavor(parameters)
-		handled = true
 
 	case events.EventUpdateCurrency:
 		h.handleUpdateCurrency(parameters)
-		handled = true
 
 	case events.EventUpdateFactionStanding:
 		h.handleUpdateFactionStanding(parameters)
-		handled = true
 
 	case events.EventUpdateStanding:
 		h.handleUpdateStanding(parameters)
-		handled = true
 
 	case events.EventNewRandomDungeonExit:
 		h.handleDungeonExit(parameters)
-		handled = true
 
 	case events.EventMistsPlayerJoinedInfo:
 		h.handleMistsJoined(parameters)
-		handled = true
 
 	case events.EventPersonalSeasonPointsGained:
 		h.handleChallengePoints(parameters)
-		handled = true
 
 	case events.EventNewShrine:
 		h.handleNewShrine(parameters)
-		handled = true
 
 	case events.EventNewLootChest:
 		h.handleChestSource(parameters)
 		h.handleNewLootChest(parameters)
-		handled = true
 
 	case events.EventUpdateLootChest:
 		h.handleUpdateLootChest(parameters)
-		handled = true
 
 	case events.EventPartyLootItems:
 		h.handlePartyLootItems(parameters)
-		handled = true
 
 	case events.EventPartyLootItemTypesRemoved:
 		h.handlePartyLootItemTypesRemoved(parameters)
-		handled = true
 
 	case events.EventNewMob:
 		h.handleNewMob(parameters)
-		handled = true
-
-	case events.EventSimpleFeedback:
-		// Debug-only: capture params to confirm whether this is the dungeon
-		// "closed" notification. The reference defines it but does not handle it.
-		if h.debug.Load() {
-			h.debugNotify(fmt.Sprintf("SimpleFeedback %s", dumpParams(parameters)), nil)
-		}
-		handled = true
 
 	default:
-		if h.debug.Load() {
-			// Pass "debug" type and the raw event code as data.
-			// The TUI applies interactive filtering (high-frequency events are
-			// hidden by default but toggleable); see internal/tui debug filter.
-			h.notifyEvent("debug", "", actualEventCode)
-		}
+		return // the app does not use it
 	}
+	h.used.Add(1)
 
-	// Discovery mode: track all events (including handled ones for completeness)
-	if h.discovery.Load() {
-		h.trackDiscoveredEvent(int16(actualEventCode), parameters, handled)
+	// Only the name of an event that the app uses, and never one that tells what is
+	// around the player: see "Fair play" in CONTRIBUTING.md. The interfaces filter by
+	// the code, and hide the most frequent ones at first.
+	if h.debug.Load() && !actualEventCode.Surroundings() {
+		h.notifyEvent("debug", "", actualEventCode)
 	}
-}
-
-// maxSampledParams caps how many distinct parameters discovery stores per
-// event code, bounding sample memory on crafted wide tables.
-const maxSampledParams = 64
-
-// trackDiscoveredEvent records event details in discovery mode.
-func (h *AlbionHandler) trackDiscoveredEvent(code int16, params photon.Params, handled bool) {
-	h.discoveryMu.Lock()
-	event, exists := h.discoveredEvents[code]
-	if !exists {
-		event = &DiscoveredEvent{
-			Code:       code,
-			Count:      0,
-			FirstSeen:  time.Now(),
-			SampleData: make(map[byte]interface{}),
-			ParamTypes: make(map[byte]string),
-		}
-		h.discoveredEvents[code] = event
-	}
-
-	event.Count++
-	event.LastSeen = time.Now()
-	var known [256]bool
-	knownCount := len(event.ParamTypes)
-	for key := range event.ParamTypes {
-		known[key] = true
-	}
-	h.discoveryMu.Unlock()
-
-	// Store sample data and types (only first stored occurrence or if new
-	// params appear). Decoding happens outside discoveryMu so lazy
-	// materialization does not serialize concurrent event handling;
-	// candidates are stored under a second short lock with a recheck, so
-	// under concurrency the first sample to store wins. A single RangeWhere
-	// pass decodes only unknown IDs, and only as many distinct ones as the
-	// sample cap still has room for. For parser-supplied Parameters the
-	// values are decoded out of the packet buffer, so SampleData does not
-	// alias it; MapParams values are stored as supplied. Params may be nil
-	// when a frontend reports an event without decoded parameters; the
-	// event is counted.
-	if params == nil {
-		return
-	}
-	if knownCount >= maxSampledParams {
-		return
-	}
-	var candidates map[byte]interface{} // allocated on the first unknown ID
-	params.RangeWhere(func(id byte) bool {
-		if known[id] {
-			return false
-		}
-		// A repeated ID replaces its candidate, matching GetAny's
-		// last-match rule, so it needs no extra room.
-		_, repeated := candidates[id]
-		return repeated || knownCount+len(candidates) < maxSampledParams
-	}, func(id byte, value any) {
-		if candidates == nil {
-			candidates = make(map[byte]interface{})
-		}
-		candidates[id] = value
-	})
-	if len(candidates) == 0 {
-		return
-	}
-
-	h.discoveryMu.Lock()
-	defer h.discoveryMu.Unlock()
-	for key, val := range candidates {
-		if _, exists := event.ParamTypes[key]; exists {
-			continue
-		}
-		if len(event.ParamTypes) >= maxSampledParams {
-			continue
-		}
-		event.ParamTypes[key] = fmt.Sprintf("%T", val)
-		event.SampleData[key] = val
-	}
-}
-
-// GetDiscoveredEvents returns all discovered events
-func (h *AlbionHandler) GetDiscoveredEvents() map[int16]*DiscoveredEvent {
-	h.discoveryMu.RLock()
-	defer h.discoveryMu.RUnlock()
-
-	// Return a copy
-	result := make(map[int16]*DiscoveredEvent)
-	for k, v := range h.discoveredEvents {
-		result[k] = v
-	}
-	return result
-}
-
-// SaveDiscoveredEvents saves discovered events to a JSON file
-func (h *AlbionHandler) SaveDiscoveredEvents(filename string) error {
-	h.discoveryMu.RLock()
-	defer h.discoveryMu.RUnlock()
-
-	// Create output directory if it doesn't exist
-	dir := filepath.Dir(filename)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-
-	// Convert to a serializable format
-	output := make(map[string]*DiscoveredEvent)
-	for code, event := range h.discoveredEvents {
-		output[fmt.Sprintf("%d", code)] = event
-	}
-
-	data, err := json.MarshalIndent(output, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(filename, data, 0644)
 }
 
 // SaveDungeonRuns persists the dungeon run history to path as JSON. The active run
@@ -2074,9 +1892,6 @@ func (h *AlbionHandler) classifyRunFromUniqueName(uniqueName string) {
 // (param[3]) is used for lazy dungeon mode classification.
 func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 	uniqueName := getString(params, 3)
-	if h.debug.Load() {
-		h.debugNotify(fmt.Sprintf("NewShrine uniqueName=%q", uniqueName), nil)
-	}
 	h.classifyRunFromUniqueName(uniqueName)
 }
 
@@ -2084,9 +1899,6 @@ func (h *AlbionHandler) handleNewShrine(params photon.Params) {
 // (param[3]) is used for lazy dungeon mode + faction classification.
 func (h *AlbionHandler) handleNewLootChest(params photon.Params) {
 	uniqueName := getString(params, 3)
-	if h.debug.Load() {
-		h.debugNotify(fmt.Sprintf("NewLootChest uniqueName=%q", uniqueName), nil)
-	}
 	h.classifyRunFromUniqueName(uniqueName)
 }
 
@@ -2100,9 +1912,6 @@ func (h *AlbionHandler) handleNewMob(params photon.Params) {
 	h.handleWisp(params)
 	mobs := h.mobDB.Load()
 	tier := mobs.GetRandomDungeonMobTier(mobIndex)
-	if h.debug.Load() {
-		h.debugNotify(fmt.Sprintf("NewMob index=%d tier=%d", mobIndex, tier), nil)
-	}
 	if tier >= 0 {
 		h.UpdateActiveRunTier(tier)
 	}
@@ -2206,57 +2015,6 @@ func hasParam(params photon.Params, key byte) bool {
 	return false
 }
 
-// getFloatPair extracts a 2-element numeric array (X, Y) from params.GetAny(key).
-// Handles the array encodings the photon decoder may produce for a world
-// position: []interface{}, []float32, []float64, []int, []int32, []int64.
-// Returns ok=false when the key is missing, not an array, or has fewer than 2
-// elements. Mirrors the reference ParseWorldPosition acceptance policy.
-func getFloatPair(params photon.Params, key byte) (x, y float64, ok bool) {
-	if params == nil {
-		return 0, 0, false
-	}
-	val, found := params.GetAny(key)
-	if !found {
-		return 0, 0, false
-	}
-
-	switch arr := val.(type) {
-	case []interface{}:
-		if len(arr) < 2 {
-			return 0, 0, false
-		}
-		x, okX := toFloat(arr[0])
-		y, okY := toFloat(arr[1])
-		return x, y, okX && okY
-	case []float32:
-		if len(arr) < 2 {
-			return 0, 0, false
-		}
-		return float64(arr[0]), float64(arr[1]), true
-	case []float64:
-		if len(arr) < 2 {
-			return 0, 0, false
-		}
-		return arr[0], arr[1], true
-	case []int:
-		if len(arr) < 2 {
-			return 0, 0, false
-		}
-		return float64(arr[0]), float64(arr[1]), true
-	case []int32:
-		if len(arr) < 2 {
-			return 0, 0, false
-		}
-		return float64(arr[0]), float64(arr[1]), true
-	case []int64:
-		if len(arr) < 2 {
-			return 0, 0, false
-		}
-		return float64(arr[0]), float64(arr[1]), true
-	}
-	return 0, 0, false
-}
-
 // toFloat coerces a numeric interface{} value to float64.
 func toFloat(v interface{}) (float64, bool) {
 	switch n := v.(type) {
@@ -2300,33 +2058,4 @@ func floats(params photon.Params, key byte) []float64 {
 		add(v)
 	}
 	return out
-}
-
-// dumpParams renders a parameter table as a compact, key-sorted string for debug
-// logging. Byte slices and large arrays are truncated to keep output readable.
-func dumpParams(params photon.Params) string {
-	if params == nil {
-		return "{}"
-	}
-	// Single pass: collect the last value per ID (matching GetAny's
-	// last-match rule for duplicate IDs) instead of scanning the table
-	// once per key.
-	values := make(map[byte]interface{})
-	params.Range(func(id byte, value any) {
-		values[id] = value
-	})
-	keys := make([]byte, 0, len(values))
-	for k := range values {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
-	parts := make([]string, 0, len(keys))
-	for _, k := range keys {
-		s := fmt.Sprintf("%v", values[k])
-		if len(s) > 40 {
-			s = s[:37] + "..."
-		}
-		parts = append(parts, fmt.Sprintf("[%d]=%s", k, s))
-	}
-	return "{" + strings.Join(parts, " ") + "}"
 }

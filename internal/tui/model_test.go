@@ -473,11 +473,11 @@ func TestUpdateKeyFullNumbers(t *testing.T) {
 
 func TestDebugFilterHidesNoisyByDefault(t *testing.T) {
 	m := readyModel()
-	if !m.debugHidden[events.EventMove] {
-		t.Error("expected EventMove hidden by default")
+	if !m.debugHidden[events.EventHealthUpdate] {
+		t.Error("expected EventHealthUpdate hidden by default")
 	}
-	if !m.debugHidden[events.EventLeave] {
-		t.Error("expected EventLeave hidden by default")
+	if !m.debugHidden[events.EventHealthUpdates] {
+		t.Error("expected EventHealthUpdates hidden by default")
 	}
 }
 
@@ -485,21 +485,21 @@ func TestDebugFilterCountsAndSkipsHidden(t *testing.T) {
 	m := readyModel()
 	// Move is hidden by default; SimpleFeedback is not.
 	m = updateModel(m, BulkEventMsg{
-		{Type: "debug", Timestamp: time.Now(), Data: events.EventMove},
-		{Type: "debug", Timestamp: time.Now(), Data: events.EventMove},
+		{Type: "debug", Timestamp: time.Now(), Data: events.EventHealthUpdate},
+		{Type: "debug", Timestamp: time.Now(), Data: events.EventHealthUpdate},
 		{Type: "debug", Timestamp: time.Now(), Data: events.EventSimpleFeedback},
 	})
 
-	if m.debugCounts[events.EventMove] != 2 {
-		t.Errorf("expected Move counted 2, got %d", m.debugCounts[events.EventMove])
+	if m.debugCounts[events.EventHealthUpdate] != 2 {
+		t.Errorf("expected HealthUpdate counted 2, got %d", m.debugCounts[events.EventHealthUpdate])
 	}
 	if m.debugCounts[events.EventSimpleFeedback] != 1 {
 		t.Errorf("expected SimpleFeedback counted 1, got %d", m.debugCounts[events.EventSimpleFeedback])
 	}
-	// The hidden Move events must not appear in the rendered log view.
+	// The hidden HealthUpdate events must not appear in the rendered log view.
 	view := m.View().Content
-	if strings.Contains(view, "Move") {
-		t.Error("hidden Move event leaked into the view")
+	if strings.Contains(view, "HealthUpdate") {
+		t.Error("hidden HealthUpdate event leaked into the view")
 	}
 	if !strings.Contains(view, "SimpleFeedback") {
 		t.Error("expected SimpleFeedback to be visible in the view")
@@ -509,14 +509,14 @@ func TestDebugFilterCountsAndSkipsHidden(t *testing.T) {
 func TestDebugFilterToggleRevealsHidden(t *testing.T) {
 	m := readyModel()
 	m = updateModel(m, BulkEventMsg{
-		{Type: "debug", Timestamp: time.Now(), Data: events.EventMove},
+		{Type: "debug", Timestamp: time.Now(), Data: events.EventHealthUpdate},
 	})
 	// Open filter, move cursor onto Move (first sorted code), toggle it visible.
 	m = updateModel(m, tea.KeyPressMsg{Code: '/'})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeySpace}) // toggle cursor row
 
-	if m.debugHidden[events.EventMove] {
-		t.Error("expected Move to be revealed after toggling")
+	if m.debugHidden[events.EventHealthUpdate] {
+		t.Error("expected HealthUpdate to be revealed after toggling")
 	}
 }
 

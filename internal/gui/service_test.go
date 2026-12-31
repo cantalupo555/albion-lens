@@ -106,11 +106,9 @@ type fakeSession struct {
 	order         *[]string
 	startErr      error
 	startGate     chan struct{}
-	exportDir     string
 	started       atomic.Bool
 	stopped       atomic.Bool
 	debug         atomic.Bool
-	exportErr     error
 	playErr       error
 	folder        string
 	folderErr     error
@@ -192,14 +190,6 @@ func (f *fakeSession) ChooseGameFolder(folder string) error {
 func (f *fakeSession) GameFolder() string { return f.folder }
 
 func (f *fakeSession) SetDebug(enabled bool) { f.debug.Store(enabled) }
-
-func (f *fakeSession) ExportDiscoveredEvents(dir string) (string, error) {
-	f.exportDir = dir
-	if f.exportErr != nil {
-		return "", f.exportErr
-	}
-	return dir + "/discovered-events.json", nil
-}
 
 func newFakeSession(order *[]string) *fakeSession {
 	return &fakeSession{
@@ -475,43 +465,6 @@ func TestServiceStopDrainsLoops(t *testing.T) {
 	after := len(emitter.byName(EventNameEvents)) + len(emitter.byName(EventNameLog)) + len(emitter.byName(EventNameSnapshot))
 	if after != before {
 		t.Errorf("emits after Stop = %d, want unchanged %d", after, before)
-	}
-}
-
-// TestServiceExportGating verifies ExportDiscoveredEvents delegates to the
-// session with the fixed "output" directory and propagates its gating
-// error with an empty path.
-func TestServiceExportGating(t *testing.T) {
-	var order []string
-	sess := newFakeSession(&order)
-	svc, _, _ := newTestService(t, sess)
-
-	if path, err := svc.ExportDiscoveredEvents(); err == nil || path != "" {
-		t.Errorf("Export before Start = (%q, %v), want empty path and error", path, err)
-	}
-
-	if err := svc.Start(); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	defer svc.Stop()
-
-	sentinel := errors.New("session: discovery mode is not enabled")
-	sess.exportErr = sentinel
-	if path, err := svc.ExportDiscoveredEvents(); !errors.Is(err, sentinel) || path != "" {
-		t.Errorf("Export disabled = (%q, %v), want empty path and the sentinel session error", path, err)
-	}
-	if sess.exportDir != "output" {
-		t.Errorf("delegate dir = %q, want the fixed %q", sess.exportDir, "output")
-	}
-
-	sess.exportErr = nil
-	if path, err := svc.ExportDiscoveredEvents(); err != nil || path != "output/discovered-events.json" {
-		t.Errorf("Export enabled = (%q, %v), want the delegated path under output/", path, err)
-	}
-
-	svc.Stop()
-	if path, err := svc.ExportDiscoveredEvents(); err != nil || path != "output/discovered-events.json" {
-		t.Errorf("Export after Stop = (%q, %v), want the delegated path (host exit path)", path, err)
 	}
 }
 
@@ -1003,8 +956,7 @@ func TestServiceFiltersHiddenDebugEvents(t *testing.T) {
 
 	ts := time.Unix(1_700_000_000, 0)
 	hidden := []events.EventCode{
-		events.EventLeave, events.EventMove, events.EventActiveSpellEffectsUpdate,
-		events.EventTimeSync, events.EventPlayerCounts, events.EventBattlEyeServerMessage,
+		events.EventHealthUpdate, events.EventHealthUpdates, events.EventRegenerationHealthChanged,
 	}
 	for _, code := range hidden {
 		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "spam", Timestamp: ts, Data: code}
@@ -1028,7 +980,7 @@ func TestServiceFiltersHiddenDebugEvents(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	if len(got) != 4 {
-		t.Fatalf("forwarded events = %d (%#v), want 4 pass-throughs and 6 hidden drops", len(got), got)
+		t.Fatalf("forwarded events = %d (%#v), want 4 pass-throughs and 3 hidden drops", len(got), got)
 	}
 	hiddenSet := map[events.EventCode]bool{}
 	for _, code := range hidden {
@@ -1217,9 +1169,6 @@ func (nilSourceSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 
 func (nilSourceSession) ChooseGameFolder(string) error { return nil }
 func (nilSourceSession) SetDebug(bool)                 {}
-func (nilSourceSession) ExportDiscoveredEvents(string) (string, error) {
-	return "", nil
-}
 
 // TestServiceStartRejectsNilSessionAndSource verifies a factory returning
 // nil (or a session with a nil Source) fails Start with an error instead of
@@ -1716,9 +1665,6 @@ func (s *closingSession) Characters() ([]session.Character, error) {
 
 func (s *closingSession) ChooseGameFolder(string) error { return nil }
 func (s *closingSession) SetDebug(bool)                 {}
-func (s *closingSession) ExportDiscoveredEvents(string) (string, error) {
-	return "", nil
-}
 
 // TestServiceStopDrainsQueuedEvents verifies events still queued in the
 // backend channel at shutdown are flushed deterministically: repeated
@@ -1806,9 +1752,6 @@ func (s *stopEnqueueSession) Characters() ([]session.Character, error) {
 
 func (s *stopEnqueueSession) ChooseGameFolder(string) error { return nil }
 func (s *stopEnqueueSession) SetDebug(bool)                 {}
-func (s *stopEnqueueSession) ExportDiscoveredEvents(string) (string, error) {
-	return "", nil
-}
 
 // TestServiceStopDeliversEventEnqueuedDuringStop pins Stop ordering
 // (session Stop before closeDone): an event enqueued by the session
@@ -1932,7 +1875,7 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 	defer svc.Stop()
 
 	ts := time.Unix(1_700_000_000, 0)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-spam", Timestamp: ts, Data: events.EventMove}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-spam", Timestamp: ts, Data: events.EventHealthUpdate}
 	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "party", Timestamp: ts, Data: events.EventCode(231)}
 	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "named", Timestamp: ts, Data: "Tester"}
 
@@ -1962,8 +1905,8 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("DebugFilter entries = %#v, want Move + 231 counted pre-ready (string debug uncounted)", entries)
 	}
-	if entries[0].Code != int(events.EventMove) || entries[0].Count != 1 || !entries[0].Hidden || entries[0].Name != events.EventCodeNames[events.EventMove] {
-		t.Errorf("entries[0] = %#v, want Move counted+hidden with its catalog name", entries[0])
+	if entries[0].Code != int(events.EventHealthUpdate) || entries[0].Count != 1 || !entries[0].Hidden || entries[0].Name != events.EventCodeNames[events.EventHealthUpdate] {
+		t.Errorf("entries[0] = %#v, want HealthUpdate counted+hidden with its catalog name", entries[0])
 	}
 	if entries[1].Code != 231 || entries[1].Count != 1 || !entries[1].Hidden {
 		t.Errorf("entries[1] = %#v, want 231 counted+hidden by the pre-Start toggle", entries[1])
@@ -1989,8 +1932,8 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 		t.Fatalf("forwarded messages = %v, want only the string debug line (both codes dropped)", msgs)
 	}
 
-	svc.SetDebugHidden(int(events.EventMove), false)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-visible", Timestamp: ts, Data: events.EventMove}
+	svc.SetDebugHidden(int(events.EventHealthUpdate), false)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-visible", Timestamp: ts, Data: events.EventHealthUpdate}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		found := false
@@ -2044,7 +1987,7 @@ func TestServiceDebugFilterConcurrentToggleAndCount(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < 50; i++ {
-				svc.SetDebugHidden(int(events.EventMove), i%2 == 0)
+				svc.SetDebugHidden(int(events.EventHealthUpdate), i%2 == 0)
 			}
 		}()
 	}
@@ -2072,22 +2015,22 @@ func TestServiceDebugFilterConcurrentToggleAndCount(t *testing.T) {
 
 	ts := time.Unix(1_700_000_000, 0)
 	for i := 0; i < 200; i++ {
-		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "flood", Timestamp: ts, Data: events.EventMove}
+		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "flood", Timestamp: ts, Data: events.EventHealthUpdate}
 	}
 	wg.Wait()
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		entries := svc.GetSnapshot().DebugFilter
-		if len(entries) == 1 && entries[0].Code == int(events.EventMove) && entries[0].Count == 200 {
+		if len(entries) == 1 && entries[0].Code == int(events.EventHealthUpdate) && entries[0].Count == 200 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("DebugFilter entries = %#v, want Move counted 200 times regardless of toggles", entries)
+			t.Fatalf("DebugFilter entries = %#v, want HealthUpdate counted 200 times regardless of toggles", entries)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	svc.SetDebugHidden(int(events.EventMove), true)
+	svc.SetDebugHidden(int(events.EventHealthUpdate), true)
 	entries := svc.GetSnapshot().DebugFilter
 	if len(entries) != 1 || !entries[0].Hidden {
 		t.Errorf("final entries = %#v, want Move hidden after the last toggle", entries)
@@ -2124,7 +2067,7 @@ func TestServiceDebugFilterUnknownCodeName(t *testing.T) {
 }
 
 // TestServiceSetDebugHiddenRejectsAliasedCode pins the int16 range
-// guard: 65539 aliases EventMove (3) via truncation and must not toggle it.
+// guard: 65542 aliases EventHealthUpdate (6) via truncation and must not toggle it.
 func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 	var order []string
 	sess := newFakeSession(&order)
@@ -2135,10 +2078,10 @@ func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 	defer svc.Stop()
 	_ = svc.GetSnapshot() // flip ready
 
-	svc.SetDebugHidden(int(events.EventMove), false) // valid unhide first
-	svc.SetDebugHidden(65539, true)                  // int16 truncation would alias EventMove=3 back to hidden
+	svc.SetDebugHidden(int(events.EventHealthUpdate), false) // valid unhide first
+	svc.SetDebugHidden(65542, true)                          // int16 truncation would alias EventHealthUpdate=6 back to hidden
 	ts := time.Unix(1_700_000_000, 0)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-alias", Timestamp: ts, Data: events.EventMove}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-alias", Timestamp: ts, Data: events.EventHealthUpdate}
 	deadline := time.Now().Add(2 * time.Second)
 	found := false
 	for time.Now().Before(deadline) && !found {
@@ -2154,15 +2097,15 @@ func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("aliased SetDebugHidden(65539) hid EventMove; out-of-range codes must be ignored")
+		t.Fatal("aliased SetDebugHidden(65542) hid EventHealthUpdate; out-of-range codes must be ignored")
 	}
 	entries := svc.GetSnapshot().DebugFilter
 	if len(entries) != 1 || entries[0].Hidden {
-		t.Errorf("entries = %#v, want Move counted and still visible", entries)
+		t.Errorf("entries = %#v, want HealthUpdate counted and still visible", entries)
 	}
 
-	svc.SetDebugHidden(-65533, true) // int16 truncation would also alias EventMove=3
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-neg-alias", Timestamp: ts, Data: events.EventMove}
+	svc.SetDebugHidden(-65530, true) // int16 truncation would also alias EventHealthUpdate=6
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-neg-alias", Timestamp: ts, Data: events.EventHealthUpdate}
 	foundNeg := false
 	deadline2 := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline2) && !foundNeg {
@@ -2178,13 +2121,13 @@ func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 		}
 	}
 	if !foundNeg {
-		t.Fatal("aliased SetDebugHidden(-65533) hid EventMove; negative out-of-range codes must be ignored")
+		t.Fatal("aliased SetDebugHidden(-65530) hid EventHealthUpdate; negative out-of-range codes must be ignored")
 	}
 
 	// Valid wide codes stay toggleable: 407 (default-hidden) unhide delivers,
 	// and the int16 max 32767 hides and counts.
-	svc.SetDebugHidden(int(events.EventBattlEyeServerMessage), false)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "battlEye-visible", Timestamp: ts, Data: events.EventBattlEyeServerMessage}
+	svc.SetDebugHidden(int(events.EventHealthUpdates), false)
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "battlEye-visible", Timestamp: ts, Data: events.EventHealthUpdates}
 	svc.SetDebugHidden(32767, true)
 	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "max-code", Timestamp: ts, Data: events.EventCode(32767)}
 	found407 := false
@@ -2297,13 +2240,13 @@ func TestServiceDebugFilterEntriesSortedAscending(t *testing.T) {
 
 	ts := time.Unix(1_700_000_000, 0)
 	for _, code := range []events.EventCode{
-		events.EventCode(231), events.EventCode(32000), events.EventMove,
+		events.EventCode(231), events.EventCode(32000), events.EventHealthUpdate,
 		events.EventLeave, events.EventCode(-32768), events.EventTimeSync,
-		events.EventBattlEyeServerMessage,
+		events.EventHealthUpdates,
 	} {
 		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "scramble", Timestamp: ts, Data: code}
 	}
-	want := []int{-32768, 1, 3, 159, 231, 407, 32000}
+	want := []int{-32768, 1, 6, 7, 159, 231, 32000}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		entries := svc.GetSnapshot().DebugFilter
@@ -2334,7 +2277,7 @@ func TestServiceDebugFilterStateIsPerService(t *testing.T) {
 		NewSession: func(func(string, string)) SessionHandle { return sessA },
 		Emitter:    &fakeEmitter{},
 	})
-	svcA.SetDebugHidden(int(events.EventMove), false)
+	svcA.SetDebugHidden(int(events.EventHealthUpdate), false)
 
 	sessB := newFakeSession(&orderB)
 	svcB, _, _ := newTestServiceOpts(t, sessB, 10*time.Millisecond, 100)
@@ -2344,18 +2287,18 @@ func TestServiceDebugFilterStateIsPerService(t *testing.T) {
 	defer svcB.Stop()
 
 	ts := time.Unix(1_700_000_000, 0)
-	sessB.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-b", Timestamp: ts, Data: events.EventMove}
+	sessB.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-b", Timestamp: ts, Data: events.EventHealthUpdate}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		entries := svcB.GetSnapshot().DebugFilter
-		if len(entries) == 1 && entries[0].Code == int(events.EventMove) {
+		if len(entries) == 1 && entries[0].Code == int(events.EventHealthUpdate) {
 			if !entries[0].Hidden {
-				t.Fatalf("fresh Service Move hidden = false; svcA toggle leaked across instances (%#v)", entries)
+				t.Fatalf("fresh Service HealthUpdate hidden = false; svcA toggle leaked across instances (%#v)", entries)
 			}
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("entries = %#v, want Move counted with default-hidden preserved", entries)
+			t.Fatalf("entries = %#v, want HealthUpdate counted with default-hidden preserved", entries)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}

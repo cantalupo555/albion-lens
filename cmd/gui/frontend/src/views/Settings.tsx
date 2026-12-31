@@ -151,8 +151,8 @@ export default function Settings() {
           <span>Debug events</span>
         </label>
         <p id="settings-debug-help" class="mt-1 text-xs text-mist">
-          Enables handler debug output on the live backend. The choice is remembered when storage is
-          available and re-applied on the next launch.
+          Shows the names of the game events that Albion Lens uses, in Diagnostics. Never what they
+          carry, nor the ones that tell what is around you.
         </p>
         <Show when={error()}>
           <p

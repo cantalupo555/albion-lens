@@ -147,7 +147,7 @@ func TestGUIArgsForwardsOnlySetFlags(t *testing.T) {
 	fs.SetOutput(io.Discard)
 	fs.Bool(guiFlagName, false, "")
 	fs.Bool("debug", false, "")
-	fs.Bool("discover", false, "")
+	fs.Bool("list", false, "")
 	fs.String("device", "", "")
 	fs.String("items", "", "")
 	if err := fs.Parse([]string{"-gui", "-debug", "-items", "my dir", "-device", "eth0"}); err != nil {

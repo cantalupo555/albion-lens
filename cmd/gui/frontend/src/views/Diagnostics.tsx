@@ -24,8 +24,8 @@ export default function Diagnostics(props: { children: JSX.Element }) {
       value: () => formatInt(Math.round(snapshot().parser.packets_per_second)),
     },
     { label: "Received", value: () => formatInt(snapshot().parser.packets_received) },
+    { label: "Used", value: () => formatInt(snapshot().parser.events_used) },
     { label: "Dropped", value: () => formatInt(snapshot().parser.events_dropped) },
-    { label: "Discovery", value: () => (snapshot().discovery ? "Enabled" : "Disabled") },
   ];
   return (
     <>

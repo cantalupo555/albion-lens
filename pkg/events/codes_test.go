@@ -864,3 +864,18 @@ func TestPartyOperationCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestSurroundings(t *testing.T) {
+	for code, want := range map[EventCode]bool{
+		EventNewCharacter: true, EventNewMistsWispSpawn: true, EventMiniMapPing: true, EventMinimapPositionMarkers: true,
+		EventMistsWispSpawnStateChange: true, EventLocalTreasuresUpdate: true, EventMistsEntranceDataChanged: true,
+		EventFactionPortalTargetUpdate: true, EventHuntTrackUsed: true, EventRemoveMapMarkerTimer: true,
+		EventRandomDungeonPositionInfo: true, EventLootChestOpened: true,
+		EventLeave: true, EventCharacterEquipmentChanged: true,
+		EventCastSpell: false, EventMounted: false, EventSimpleFeedback: false,
+	} {
+		if got := code.Surroundings(); got != want {
+			t.Errorf("%v = %v, want %v", code, got, want)
+		}
+	}
+}

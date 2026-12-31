@@ -23,13 +23,6 @@ func WithDebug(debug bool) Option {
 	}
 }
 
-// WithDiscovery enables discovery mode in the handler
-func WithDiscovery(discovery bool) Option {
-	return func(s *Service) {
-		s.discovery = discovery
-	}
-}
-
 // WithInstalledGame reads items, mobs and zones from the installed game when
 // WithGameFolder is not given.
 func WithInstalledGame() Option {

@@ -14,7 +14,6 @@ describe("wire fixture", () => {
       player: "Tester",
       online: true,
       debug: false,
-      discovery: true,
       server: { name: "Europe", known: true },
       zone: {
         display: "Sunken Catacombs",
@@ -62,6 +61,7 @@ describe("wire fixture", () => {
         packets_processed: 90,
         packets_malformed: 2,
         events_decoded: 42,
+        events_used: 12,
         events_dropped: 3,
         packets_per_second: 1.5,
         uptime_seconds: 120,
