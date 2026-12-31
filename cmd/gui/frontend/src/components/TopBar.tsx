@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { formatInt } from "../format";
 import { snapshot } from "../store";
+import PartyMenu from "./PartyMenu";
 
 /** Who is playing and where, in sight on every page. */
 export default function TopBar() {
@@ -32,6 +33,9 @@ export default function TopBar() {
             (snapshot().online ? "Change maps to see it" : "Not detected yet"),
           () => snapshot().zone.display !== "",
         )}
+        <Show when={snapshot().party.length > 1}>
+          <PartyMenu />
+        </Show>
         <Show when={snapshot().balance}>
           {(balance) => (
             <>

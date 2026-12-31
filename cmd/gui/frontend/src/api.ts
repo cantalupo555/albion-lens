@@ -36,6 +36,11 @@ export interface ParserDTO {
   uptime_seconds: number;
 }
 
+export interface PartyMemberDTO {
+  name: string; // empty until the game told it
+  self: boolean; // the local player
+}
+
 export interface DungeonRunDTO {
   entered_at: string;
   exited_at: string;
@@ -129,6 +134,7 @@ export interface Snapshot {
   today: StatValues;
   /** What the character has, null until the game told. */
   balance: { silver: number; gold: number } | null;
+  party: PartyMemberDTO[]; // the local player first; empty without a party
   parser: ParserDTO;
   active_dungeon?: DungeonRunDTO;
   recent_runs: DungeonRunDTO[];

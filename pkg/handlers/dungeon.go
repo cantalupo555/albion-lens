@@ -369,7 +369,7 @@ func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, 
 		Map:              entrance,
 		Floors:           1,
 		floors:           map[string]bool{floor: true},
-		Party:            h.party.size(),
+		Party:            h.partySize(),
 		snapFame:         snap.Fame,
 		snapSilver:       snap.Silver,
 		snapRespec:       snap.Respec,
@@ -480,10 +480,11 @@ func (h *AlbionHandler) enterFloor(floor string) {
 
 // partyChanged keeps the largest party of the active run. The caller holds fameMu.
 func (h *AlbionHandler) partyChanged() {
+	size := h.partySize()
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
 	if h.activeRun != nil {
-		h.activeRun.Party = max(h.activeRun.Party, h.party.size())
+		h.activeRun.Party = max(h.activeRun.Party, size)
 	}
 }
 

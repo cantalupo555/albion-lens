@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
@@ -212,6 +213,138 @@ func TestPartyOnClusterPartyJoined(t *testing.T) {
 	if got := h.party.name(string(elsewhere)); got != "Elsewhere" {
 		t.Errorf("member outside the cluster list = %q, want %q", got, "Elsewhere")
 	}
+}
+
+// In a recording, the app started when the player was already in a party. On the next map
+// the list only had who was there first, and the others came later.
+func TestPartyCompletesWhenMembersArrive(t *testing.T) {
+	h := NewAlbionHandler()
+	local, first, later := testGUID(1), testGUID(2), testGUID(3)
+	joinLocal(h, "Hero", local)
+	h.EnterDungeon(h.nowFunc())
+	role := func(guid []byte) {
+		sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{0: byte(5), 1: guid})
+	}
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, first)})
+	if got := h.GetActiveDungeon().Party; got != 2 {
+		t.Errorf("party of %d after the list of the map, want 2", got)
+	}
+	role(local)
+	if got := h.GetActiveDungeon().Party; got != 2 {
+		t.Errorf("party of %d before the last one came, want 2", got)
+	}
+
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(100), 1: "Later", 7: later})
+	role(later)
+	role(later) // the game sends it twice
+	if got := h.party.name(string(later)); got != "Later" {
+		t.Errorf("name = %q, want %q", got, "Later")
+	}
+	if got := h.GetActiveDungeon().Party; got != 3 {
+		t.Errorf("party of %d, want 3", got)
+	}
+
+	sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: later})
+	if h.party.isMember(string(later)) {
+		t.Error("who left is still in the party")
+	}
+}
+
+// The role may come before the character is described, or change later.
+func TestPartyRoleKeepsAndLearnsNames(t *testing.T) {
+	h := NewAlbionHandler()
+	local, known, unnamed := testGUID(1), testGUID(2), testGUID(3)
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: known, 2: "Known"})
+	for _, guid := range [][]byte{known, unnamed, nil, []byte("short"), append(testGUID(4), 0)} {
+		sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{0: int16(-1), 1: guid})
+	}
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(100), 1: "Unnamed", 7: unnamed})
+	if a, b := h.party.name(string(known)), h.party.name(string(unnamed)); a != "Known" || b != "Unnamed" {
+		t.Errorf("names = %q and %q", a, b)
+	}
+	if got := h.partySize(); got != 3 {
+		t.Errorf("party of %d, want 3", got)
+	}
+}
+
+// Without our user id, ours is one of those in the list and does not count twice.
+func TestPartySizeBeforeThePlayerIsKnown(t *testing.T) {
+	h := NewAlbionHandler()
+	h.EnterDungeon(h.nowFunc())
+	if got := h.GetActiveDungeon().Party; got != 1 {
+		t.Errorf("party of %d alone, want 1", got)
+	}
+	local, other := testGUID(1), testGUID(2)
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, other)})
+	if got := h.GetActiveDungeon().Party; got != 2 {
+		t.Errorf("party of %d before the player is known, want 2", got)
+	}
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: local})
+	if got := h.partySize(); got != 2 {
+		t.Errorf("party of %d after the player is known, want 2", got)
+	}
+}
+
+func TestPartyMembers(t *testing.T) {
+	h := NewAlbionHandler()
+	check := func(when string, want ...PartyMember) {
+		t.Helper()
+		if got := h.Party(); !slices.Equal(got, want) {
+			t.Errorf("%s: party = %+v, want %+v", when, got, want)
+		}
+	}
+	local, zoe, ann, unnamed := testGUID(1), testGUID(2), testGUID(3), testGUID(4)
+	check("alone")
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(local, zoe, ann), 9: []string{"Hero", "Zoe", "ann"}})
+	check("before the player is known", PartyMember{Name: "ann"}, PartyMember{Name: "Hero"}, PartyMember{Name: "Zoe"})
+	h.SetLocalPlayer("Hero")
+	hero := PartyMember{Name: "Hero", Self: true}
+	check("only the name is known", hero, PartyMember{Name: "ann"}, PartyMember{Name: "Zoe"})
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("someone without a name", hero, PartyMember{Name: "ann"}, PartyMember{Name: "Zoe"}, PartyMember{})
+	for _, guid := range [][]byte{zoe, ann, unnamed} {
+		sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: guid})
+	}
+	check("everyone left")
+	// The list of a map has no names, not even the player's own.
+	sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, unnamed)})
+	check("after a map change", hero, PartyMember{})
+
+	// Silver told the name, and nothing the user id.
+	h = NewAlbionHandler()
+	h.SetLocalPlayer("Hero")
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: local})
+	check("only the player's own role")
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: zoe, 2: "Zoe"})
+	check("one of the unnamed is the player", hero, PartyMember{Name: "Zoe"})
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: ann})
+	check("another without a name", hero, PartyMember{Name: "Zoe"}, PartyMember{})
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(100), 1: "ann", 7: ann})
+	h.party.learnName(string(local), "Hero")
+	check("all names are known", hero, PartyMember{Name: "ann"}, PartyMember{Name: "Zoe"})
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("the player has a name, and another does not", hero, PartyMember{Name: "ann"}, PartyMember{Name: "Zoe"}, PartyMember{})
+
+	h = NewAlbionHandler()
+	h.SetLocalPlayer("Hero")
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: zoe, 2: "Zoe"})
+	check("only someone with a name", hero, PartyMember{Name: "Zoe"})
+	if got := h.partySize(); got != 2 {
+		t.Errorf("party of %d with only the other in the list, want 2", got)
+	}
+
+	h = NewAlbionHandler()
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("the user id is known and not in the list", hero, PartyMember{})
+
+	h = NewAlbionHandler()
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("nothing is known", PartyMember{})
 }
 
 func TestNewCharacterNamesPartyMember(t *testing.T) {

@@ -236,3 +236,102 @@ func TestBalanceTellsTheLocalObject(t *testing.T) {
 		t.Errorf("local object = %d, want 7", h.localObject)
 	}
 }
+
+func TestIdentifyByParty(t *testing.T) {
+	hero, ann, bob, stranger := testGUID(1), testGUID(2), testGUID(3), testGUID(4)
+	now := time.Now()
+	list := func(h *AlbionHandler) {
+		sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(ann, hero, bob), 9: []string{"Ann", "Hero", "Bob"}})
+	}
+	onMap := func(guids ...[]byte) func(*AlbionHandler) {
+		return func(h *AlbionHandler) {
+			sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(guids...)})
+		}
+	}
+	role := func(guid []byte) func(*AlbionHandler) {
+		return func(h *AlbionHandler) { sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: guid}) }
+	}
+	later := func(h *AlbionHandler) { h.nowFunc = func() time.Time { return now.Add(ownMemberWait) } }
+	known := func(name string) func(*AlbionHandler) {
+		return func(h *AlbionHandler) { h.identified(name) }
+	}
+	unnamed := func(h *AlbionHandler) {
+		sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(ann, hero)})
+	}
+	seen := func(h *AlbionHandler) { h.party.learnName(string(stranger), "Stranger") }
+	for _, tt := range []struct {
+		name  string
+		steps []func(*AlbionHandler)
+		want  string
+		guid  []byte
+	}{
+		{"alone on the map", []func(*AlbionHandler){list, onMap(hero)}, "Hero", hero},
+		{"alone, and another comes", []func(*AlbionHandler){list, onMap(hero), role(ann)}, "Hero", hero},
+		{"with others on the map", []func(*AlbionHandler){list, onMap(ann, hero), role(hero), role(ann)}, "Hero", hero},
+		{"others on the map and no role", []func(*AlbionHandler){list, onMap(ann, hero)}, "", nil},
+		{"a role before the map", []func(*AlbionHandler){list, role(ann)}, "", nil},
+		{"a new list starts over", []func(*AlbionHandler){list, onMap(ann, hero), list, role(ann)}, "", nil},
+		{"no list", []func(*AlbionHandler){onMap(hero), role(ann)}, "", nil},
+		{"too late", []func(*AlbionHandler){list, later, onMap(ann)}, "", nil},
+		{"a role too late", []func(*AlbionHandler){list, onMap(ann, hero), later, role(ann)}, "", nil},
+		{"not in the list", []func(*AlbionHandler){list, onMap(stranger)}, "", nil},
+		{"a player seen on the map, not in the list", []func(*AlbionHandler){seen, list, onMap(stranger)}, "", nil},
+		{"the first role is of someone else", []func(*AlbionHandler){list, onMap(ann, hero), role(stranger), role(ann)}, "", nil},
+		{"without a name", []func(*AlbionHandler){unnamed, onMap(hero)}, "", nil},
+		{"name already known", []func(*AlbionHandler){known("Hero"), list, onMap(hero)}, "Hero", hero},
+		{"another name already known", []func(*AlbionHandler){known("Ann"), list, onMap(hero)}, "Ann", nil},
+	} {
+		h := NewAlbionHandler()
+		h.nowFunc = func() time.Time { return now }
+		for _, step := range tt.steps {
+			step(h)
+		}
+		if got := h.GetLocalPlayer(); got != tt.want {
+			t.Errorf("%s: player = %q, want %q", tt.name, got, tt.want)
+		}
+		if got := h.party.localGUID; got != string(tt.guid) {
+			t.Errorf("%s: user id = %x, want %x", tt.name, got, tt.guid)
+		}
+	}
+
+	// A map that loaded tells it better.
+	h := NewAlbionHandler()
+	joinLocal(h, "Ann", ann)
+	list(h)
+	onMap(hero)(h)
+	if got := h.GetLocalPlayer(); got != "Ann" || h.party.localGUID != string(ann) {
+		t.Errorf("player = %q after a map told Ann", got)
+	}
+}
+
+func TestDamageSetupAfterIdentifyByParty(t *testing.T) {
+	now := time.Now()
+	fixed := func() time.Time { return now } // a slow machine must not run out of time
+	h := NewAlbionHandler()
+	h.nowFunc = fixed
+	hero, ann := testGUID(1), testGUID(2)
+	for _, guid := range [][]byte{hero, nil} { // the map may not tell the user id
+		h := NewAlbionHandler()
+		h.nowFunc = fixed
+		sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+		sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero)})
+		joinLocal(h, "Hero", guid)
+		if got := h.DamageSetup(); got.MidMap {
+			t.Errorf("setup = %+v after a map with user id %x, want nothing missing", got, guid)
+		}
+	}
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero)})
+	if got := h.DamageSetup(); !got.MidMap || got.Self || !got.Party || len(got.Waiting) != 1 || got.Waiting[0] != "Ann" {
+		t.Errorf("setup = %+v, want our number and Ann still missing", got)
+	}
+	joinLocal(h, "Hero", hero)
+	if got := h.DamageSetup(); got.MidMap {
+		t.Errorf("setup = %+v after a map loaded, want nothing missing", got)
+	}
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero)})
+	if got := h.DamageSetup(); got.MidMap {
+		t.Errorf("setup = %+v after another party, want nothing missing", got)
+	}
+}

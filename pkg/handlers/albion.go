@@ -642,7 +642,7 @@ func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 
 // GetLocalPlayer returns the local player's name, or "" while it is not known: the
 // tool was started in the middle of a map, and neither the next OpJoin response nor
-// the silver or the fame told it yet (see identify.go).
+// the silver, the fame or a new party told it yet (see identify.go).
 func (h *AlbionHandler) GetLocalPlayer() string {
 	h.localPlayerMu.RLock()
 	defer h.localPlayerMu.RUnlock()
@@ -1103,6 +1103,10 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventPartyPlayerLeft:
 		h.handlePartyPlayerLeft(parameters)
+		handled = true
+
+	case events.EventPartySetRoleFlag:
+		h.handlePartyRole(parameters)
 		handled = true
 
 	case events.EventPartyOnClusterPartyJoined:

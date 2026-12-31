@@ -53,6 +53,10 @@ describe("wire fixture", () => {
         loot: 1,
       },
       balance: { silver: 3973621, gold: 150 },
+      party: [
+        { name: "Hero", self: true },
+        { name: "Ann", self: false },
+      ],
       parser: {
         packets_received: 100,
         packets_processed: 90,

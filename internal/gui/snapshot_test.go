@@ -609,6 +609,7 @@ func literalSnapshot() Snapshot {
 		TotalsSince: "2026-12-27",
 		Today:       StatValuesDTO{Fame: 555, Silver: 500, Respec: 66, RespecSilver: 77, Kills: 1, Deaths: 0, Loot: 1},
 		Balance:     &BalanceDTO{Silver: 3973621, Gold: 150},
+		Party:       []PartyMemberDTO{{Name: "Hero", Self: true}, {Name: "Ann"}},
 		Parser: ParserDTO{
 			PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2,
 			EventsDecoded: 42, EventsDropped: 3, PacketsPerSecond: 1.5, UptimeSeconds: 120,
@@ -1073,6 +1074,19 @@ func TestBuildSnapshotBalance(t *testing.T) {
 	h.OnEvent(81, photon.MapParams{1: int64(39736212646), 2: int32(1500000)})
 	if got := BuildSnapshot(src).Balance; got == nil || *got != (BalanceDTO{Silver: 3973621, Gold: 150}) {
 		t.Errorf("balance = %+v", got)
+	}
+}
+
+func TestBuildSnapshotParty(t *testing.T) {
+	h := handlers.NewAlbionHandler()
+	src := &fakeSnapshotSource{handler: h}
+	if got := BuildSnapshot(src).Party; got == nil || len(got) != 0 {
+		t.Errorf("party = %#v without one, want an empty list", got)
+	}
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{1: []byte("hero567890123456"), 2: "Hero"})
+	h.OnEvent(1, photon.MapParams{252: int16(events.EventPartyPlayerJoined), 1: []byte("ann4567890123456"), 2: "Ann"})
+	if got, want := BuildSnapshot(src).Party, []PartyMemberDTO{{Name: "Hero", Self: true}, {Name: "Ann"}}; !slices.Equal(got, want) {
+		t.Errorf("party = %+v, want %+v", got, want)
 	}
 }
 
