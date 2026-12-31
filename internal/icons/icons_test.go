@@ -357,6 +357,19 @@ func TestMiddleware(t *testing.T) {
 	}
 }
 
+// Without a folder nothing is kept on the disk, instead of in the working directory.
+func TestNewWithoutACacheFolder(t *testing.T) {
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, "")
+	}
+	if store := New(nil); store.folder != "" {
+		t.Errorf("folder of items %q, want none", store.folder)
+	}
+	if store := NewSpells(); store.folder != "" {
+		t.Errorf("folder of spells %q, want none", store.folder)
+	}
+}
+
 func TestNewUsesTheCacheFolder(t *testing.T) {
 	home := t.TempDir()
 	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {

@@ -10,7 +10,7 @@ import type { PartyDTO } from "./api";
 const api = vi.hoisted(() => ({ getParty: vi.fn() }));
 vi.mock("./api", () => api);
 
-import Party, { tierOf } from "./views/Party";
+import Party, { PICTURE_RETRY_MS, tierOf } from "./views/Party";
 
 // Written by the backend's test, so that both sides agree on the format.
 const read = (): PartyDTO =>
@@ -151,6 +151,32 @@ it("follows the spells, and shows a sign for one without a picture", async () =>
     "/icons/UNIQUE_MOUNT.png",
   ]);
   expect(rows()[1][1]).toContain("✦Speed Shot");
+  expect(titles(1)[2]).toBe("Speed Shot");
+  const sign = [...document.querySelectorAll("#party-gear span")].find(
+    (el) => el.textContent === "✦",
+  );
+  expect(sign?.getAttribute("aria-hidden")).toBe("true");
+
+  // Being offline for a moment does not hide a picture for good.
+  await settle(PICTURE_RETRY_MS - 1000);
+  expect(icons(1)).not.toContain("/spell-icons/SPEEDSHOT.png");
+  await settle(1000);
+  expect(icons(1)).toContain("/spell-icons/SPEEDSHOT.png");
+
+  // Another spell in the same place has its own picture.
+  document
+    .querySelector('img[src="/spell-icons/SPEEDSHOT.png"]')
+    ?.dispatchEvent(new Event("error"));
+  flush();
+  const last = read();
+  last.members[1].gear[0].spells = [
+    { spell: "MULTISHOT", name: "Multishot" },
+    { spell: "FROSTSHOT", name: "Frost Shot" },
+  ];
+  api.getParty.mockResolvedValue(last);
+  await settle(1000);
+  expect(icons(1)).toContain("/spell-icons/FROSTSHOT.png");
+  expect(rows()[1][1]).not.toContain("✦");
 });
 
 it("fills the row of a member whose equipment is not known", async () => {

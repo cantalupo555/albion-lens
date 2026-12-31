@@ -178,7 +178,7 @@ func TestPartySpells(t *testing.T) {
 	}
 	h.LoadGameData(&gamedata.Data{Spells: spells})
 	check("Ann comes into sight", "", "0:QWE 2:D 3:R 4:F")
-	changes(wears, []int16{2, -1, 77, -1, 4, 5, -1})
+	changes(wears, []int16{2, -1, 7, -1, 4, 5, -1})
 	check("other spells, one unknown", "", "0:E 2:D 4:F")
 	changes(wears, []int16{1, 2})
 	check("a list that is not the spells", "", "0:E 2:D 4:F")
@@ -188,12 +188,13 @@ func TestPartySpells(t *testing.T) {
 		describe(80, 100, []int16{0, 1}, []byte{6})
 		describe(82, 102, []byte{4}, []byte{})
 		describe(83, 103, []int16{3}, []int16{6})
+		describe(84, 104, []int16{5}, []byte{6})
 		describe(85, 105, nil, []byte{6}) // a bag has no choice
-		h.OnResponse(events.OperationGetCharacterEquipment, 0, "", photon.MapParams{0: guid, 1: []int32{80, 0, 82, 83, 0, 85, 0, 0, 0, 0}})
+		h.OnResponse(events.OperationGetCharacterEquipment, 0, "", photon.MapParams{0: guid, 1: []int32{80, 0, 82, 83, 84, 85, 0, 0, 0, 0}})
 	}
 	inspect(stranger)
 	inspect(ann)
-	check("inspected", "", "0:QWX 2:D 3:RX")
+	check("inspected", "", "0:QWX 2:D 3:RX 4:FX")
 	other := []int32{100, 0, 102, 203, 0, 0, 0, 0, 0, 0}
 	changes(other, []int16{2, 1, 0, 4, -1, -1})
 	check("another chest", "", "0:EWQX 3:D")
@@ -266,6 +267,9 @@ func TestOwnGearFromASpellChange(t *testing.T) {
 	sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(60), 1: "Stranger", 7: ann})
 	look(60, 200, 1)
 	check("someone who the game described", "")
+	if h.localObject != 0 {
+		t.Errorf("the player is number %d, who is someone else", h.localObject)
+	}
 	now = now.Add(spellAnswerWait)
 	look(50, 100, 1)
 	check("too late", "")

@@ -735,13 +735,13 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Version 2 had no goals of the challenge, 3 no ranks,
-	// 4 no daily rewards of the factions, 5 no other standings, and 6 no sources of
-	// loot.
-	for _, version := range []int{2, 3, 4, 5, 6, cacheVersion - 1, cacheVersion + 1} {
+	// 4 no daily rewards of the factions, 5 no other standings, 6 no sources of
+	// loot, and 8 no spells.
+	for _, version := range []int{2, 3, 4, 5, 6, 8, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}
-		if data, err := Load(folder); err != nil || len(data.Items) != 11 {
+		if data, err := Load(folder); err != nil || len(data.Items) != 11 || len(data.Spells) == 0 {
 			t.Errorf("version %d: got %+v, %v", version, data, err)
 		}
 	}

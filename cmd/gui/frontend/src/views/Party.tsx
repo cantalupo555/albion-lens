@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { type GearItemDTO, getParty, type MemberGearDTO, type SpellDTO } from "../api";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
@@ -7,6 +7,9 @@ import { createHistory } from "../history";
 
 /** Players change what they wear at any moment, and it is in memory. */
 export const PARTY_REFRESH_MS = 1000;
+
+/** The backend asks for a picture that it could not get again after the same time. */
+export const PICTURE_RETRY_MS = 60_000;
 
 /** The columns, with the position that the backend gives to each slot. */
 const SLOTS: { label: string; at: number }[] = [
@@ -30,6 +33,12 @@ export function tierOf(item: string): string {
 
 function Spell(props: { spell: SpellDTO }) {
   const [missing, setMissing] = createSignal(false);
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(retry));
+  const failed = () => {
+    setMissing(true);
+    retry = setTimeout(() => setMissing(false), PICTURE_RETRY_MS);
+  };
   return (
     <span class="flex size-6 items-center justify-center" title={props.spell.name}>
       <Show when={!missing()} fallback={<span aria-hidden="true">✦</span>}>
@@ -37,7 +46,7 @@ function Spell(props: { spell: SpellDTO }) {
           src={`/spell-icons/${props.spell.spell}.png`}
           alt=""
           loading="lazy"
-          onError={() => setMissing(true)}
+          onError={failed}
           class="size-6 rounded"
         />
       </Show>
