@@ -617,7 +617,8 @@ func literalSnapshot() Snapshot {
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
 			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26,
-			Greater: true, Rarity: "Epic",
+			PartyLoot: &RunLootDTO{Items: 32, Value: 33, Unvalued: 34},
+			Greater:   true, Rarity: "Epic",
 			Map: "Skysand Ridge · T5 · Yellow", Floors: 29, Party: 27, Chests: []ChestCountDTO{{ChestKindDTO: ChestKindDTO{Name: "Rare Chest", Rarity: "Rare", Boss: true}, Count: 31}}, Points: []RunPointsDTO{{Name: "Might", Gained: 28.5}},
 		},
 		RecentRuns: []DungeonRunDTO{{
@@ -1142,5 +1143,17 @@ func TestDungeonRunDTODetails(t *testing.T) {
 	}
 	if got := toDungeonRunDTO(handlers.DungeonRun{}, nil); got.Map != "" || got.Points == nil || len(got.Points) != 0 || got.Chests == nil || len(got.Chests) != 0 {
 		t.Errorf("an old run has map %q and points %v", got.Map, got.Points)
+	}
+}
+
+func TestDungeonPartyLoot(t *testing.T) {
+	run := handlers.DungeonRun{Loot: 5, LootValue: 15_000, LootUnvalued: 1}
+	if got := toDungeonRunDTO(run, nil).PartyLoot; got != nil {
+		t.Errorf("a run of an older version = %+v", got)
+	}
+	run.OthersLoot = &handlers.RunLoot{Items: 7, Value: 25_000, Unvalued: 2}
+	// Added up before the fractions are cut.
+	if got := toDungeonRunDTO(run, nil).PartyLoot; got == nil || *got != (RunLootDTO{Items: 12, Value: 4, Unvalued: 3}) {
+		t.Errorf("party loot = %+v", got)
 	}
 }

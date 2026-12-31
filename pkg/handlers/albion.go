@@ -479,6 +479,9 @@ type AlbionHandler struct {
 	// itemValues has the last estimated value of each item, by its number, in
 	// ten-thousandths of silver. fameMu guards it.
 	itemValues map[int64]int64
+	// savedValues has the last value of each item without a quality in the loot history, by
+	// unique name, for the ones that are not in itemValues yet. fameMu guards it.
+	savedValues map[string]int64
 	// harvestEnds tells the last harvests, the newest first, to count each one
 	// once. fameMu guards it.
 	harvestEnds [8]int64
@@ -1480,6 +1483,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.loot.replace(nil, h.nowFunc())
 	h.othersLoot.replace(nil, h.nowFunc())
 	clear(h.itemValues) // each server has its own market
+	clear(h.savedValues)
 	h.localObject = 0
 	h.looting = lootTracker{}
 	h.mists = mistsPortals{}

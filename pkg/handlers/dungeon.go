@@ -143,6 +143,9 @@ type DungeonRun struct {
 	// silver. LootUnvalued are the items it leaves out, since the game told no value.
 	LootValue    int64 `json:"loot_value,omitempty"`
 	LootUnvalued int64 `json:"loot_unvalued,omitempty"`
+	// OthersLoot is what the rest of the party took near the player. It is nil in the runs
+	// of older versions, which did not count it.
+	OthersLoot *RunLoot `json:"others_loot,omitempty"`
 
 	// Points are the gains of each kind, in ten-thousandths as in the points history.
 	// Only the kinds that were gained are there.
@@ -172,6 +175,13 @@ type DungeonRun struct {
 	snapKills        int
 	snapDeaths       int
 	snapLoot         int
+}
+
+// RunLoot adds up what others took in a run, like the loot of the player.
+type RunLoot struct {
+	Items    int64 `json:"items"`
+	Value    int64 `json:"value,omitempty"` // in ten-thousandths of silver
+	Unvalued int64 `json:"unvalued,omitempty"`
 }
 
 // Duration returns the effective run duration. For active runs this is
@@ -370,6 +380,7 @@ func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, 
 		Floors:           1,
 		floors:           map[string]bool{floor: true},
 		Party:            h.partySize(),
+		OthersLoot:       &RunLoot{},
 		snapFame:         snap.Fame,
 		snapSilver:       snap.Silver,
 		snapRespec:       snap.Respec,
@@ -425,6 +436,8 @@ func (h *AlbionHandler) activeWithGainsLocked() DungeonRun {
 	r.Kills = int(cur.Kills) - r.snapKills
 	r.Deaths = int(cur.Deaths) - r.snapDeaths
 	r.Loot = int(cur.Loot) - r.snapLoot
+	others := *r.OthersLoot
+	r.OthersLoot = &others
 	r.Points = maps.Clone(r.Points)
 	r.Chests = slices.Clone(r.Chests)
 	for i := range r.Chests {
@@ -449,6 +462,22 @@ func (h *AlbionHandler) countLoot(chest string, item RunItem, now time.Time) {
 	}
 	if i := h.activeRun.findChest(chest); i >= 0 {
 		h.activeRun.Chests[i].add(item)
+	}
+}
+
+// countOthersLoot counts what someone else of the party took in the active run. value is
+// of all, 0 when it is not known.
+func (h *AlbionHandler) countOthersLoot(amount, value int64) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if h.activeRun == nil {
+		return
+	}
+	l := h.activeRun.OthersLoot
+	l.Items += amount
+	l.Value += value
+	if value == 0 {
+		l.Unvalued += amount
 	}
 }
 

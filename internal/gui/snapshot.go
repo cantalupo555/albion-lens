@@ -105,15 +105,25 @@ type DungeonRunDTO struct {
 	Loot         int       `json:"loot"`
 	LootValue    int64     `json:"loot_value"`    // in silver, of the items with a value
 	LootUnvalued int64     `json:"loot_unvalued"` // items without one
-	Greater      bool      `json:"greater"`       // the larger Mists
-	Rarity       string    `json:"rarity"`        // of the Mists, empty when unknown
-	Map          string    `json:"map"`           // with the entrance, empty when unknown
-	Floors       int       `json:"floors"`        // the player was on; 0 in the runs of older versions
-	Party        int       `json:"party"`         // 0 in the runs of older versions
+	// PartyLoot is what the whole party took near the player, with the player's own. It is
+	// null in the runs of older versions.
+	PartyLoot *RunLootDTO `json:"party_loot"`
+	Greater   bool        `json:"greater"` // the larger Mists
+	Rarity    string      `json:"rarity"`  // of the Mists, empty when unknown
+	Map       string      `json:"map"`     // with the entrance, empty when unknown
+	Floors    int         `json:"floors"`  // the player was on; 0 in the runs of older versions
+	Party     int         `json:"party"`   // 0 in the runs of older versions
 	// Points are never null, and have only the kinds that were gained.
 	Points []RunPointsDTO `json:"points"`
 	// Chests are never null, and only have the ones that the player opened.
 	Chests []ChestCountDTO `json:"chests"`
+}
+
+// RunLootDTO adds up items.
+type RunLootDTO struct {
+	Items    int64 `json:"items"`
+	Value    int64 `json:"value"`    // in silver, of the items with a value
+	Unvalued int64 `json:"unvalued"` // items without one
 }
 
 // RunPointsDTO is what a run gave of one kind of points.
@@ -378,6 +388,11 @@ func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) Dung
 		Party:        r.Party,
 		Points:       []RunPointsDTO{},
 		Chests:       countChests(r.Chests, sourceName),
+	}
+	if o := r.OthersLoot; o != nil {
+		dto.PartyLoot = &RunLootDTO{
+			Items: int64(r.Loot) + o.Items, Value: (r.LootValue + o.Value) / 10000, Unvalued: r.LootUnvalued + o.Unvalued,
+		}
 	}
 	if r.Map != "" {
 		dto.Map = handlers.MapDisplay(r.Map)

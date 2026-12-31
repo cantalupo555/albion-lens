@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"testing"
 	"time"
@@ -454,4 +455,96 @@ func TestPartyChestIsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkOthersLoot(t, loaded, sword.from("", 1, at))
+}
+
+// What the rest of the party takes counts for the run, by whichever way it is known.
+func TestRunCountsTheLootOfTheParty(t *testing.T) {
+	check := func(h *AlbionHandler, when string, want RunLoot) {
+		t.Helper()
+		if got := *h.GetActiveDungeon().OthersLoot; got != want {
+			t.Errorf("%s = %+v, want %+v", when, got, want)
+		}
+	}
+	h, now := chestParty(t)
+	othersTake(h, int16(979), byte(9), mobName, "Ann") // before the run
+	h.EnterDungeon(*now)
+	entered := h.GetActiveDungeon()
+	check(h, "nothing", RunLoot{})
+	othersTake(h, int16(979), byte(3), mobName, "Ann")
+	othersTake(h, int16(979), byte(50), mobName, "Stranger")
+	othersTake(h, int16(979), byte(50), mobName, "Hero")
+	check(h, "a bag", RunLoot{Items: 3, Unvalued: 3})
+	chestWaits(h, ann, bob, hero)
+	chestShares(h, relic, sword)
+	leaveChest(h, relic) // still undecided when the run ends
+	check(h, "a share", RunLoot{Items: 5, Value: 2 * relic.value, Unvalued: 3})
+	if *entered.OthersLoot != (RunLoot{}) {
+		t.Error("a copy of the run changes with it")
+	}
+	h.ExitDungeon(*now)
+	leaveChest(h, sword)
+	othersTake(h, int16(979), byte(3), mobName, "Ann")
+	h.OthersLootHistory()
+	if got := *h.GetDungeonRuns()[0].OthersLoot; got != (RunLoot{Items: 5, Value: 2 * relic.value, Unvalued: 3}) {
+		t.Errorf("after the run = %+v", got)
+	}
+
+	h, now = freeParty(t, ann, bob)
+	h.EnterDungeon(*now)
+	openFree(h, 211)
+	goneFrom(h, 211)
+	check(h, "a chest that is free for all", RunLoot{Items: 8, Value: 800})
+
+	h, now = chestParty(t)
+	h.EnterDungeon(*now)
+	chestWaits(h, ann, hero)
+	chestShares(h, relic)
+	h.localPlayer = ""
+	leaveChest(h, relic)
+	check(h, "without a character", RunLoot{})
+}
+
+// The value of an item is known from the saved loot, before it comes up again.
+func TestRunUsesTheSavedValues(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	at := func(minute int) time.Time { return now.Add(time.Duration(minute) * time.Minute) }
+	path := filepath.Join(t.TempDir(), "loot.json")
+	h.loot.replace(map[string][]Loot{
+		"Hero": {{Item: "T5_ROCK", Last: at(2), Amount: 2, Value: 60}, {Item: "T5_ROCK", Last: at(1), Amount: 1, Value: 10}},
+		"Alt":  {{Item: "T5_ROCK", Last: at(3), Amount: 1}, {Item: "#5", Last: at(1), Amount: 1, Value: 10}},
+	}, now)
+	h.othersLoot.replace(map[string][]Loot{
+		"Hero": {{Item: "T5_ROCK", Last: at(4), Quality: 2, Amount: 1, Value: 99}, {Item: "T5_ROCK", Last: at(5), Value: 99}, {Item: "T4_ORE", Last: at(1), Amount: 1, Value: 7}},
+	}, now)
+	if err := h.SaveLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	h.ResetPersistedState()
+	if err := h.LoadLoot(path); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]int64{"T5_ROCK": 30, "T4_ORE": 7}; !maps.Equal(h.savedValues, want) {
+		t.Errorf("values = %v, want %v", h.savedValues, want)
+	}
+	h.setLocalIdentity("Hero", string(hero))
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+	h.EnterDungeon(now)
+	othersTake(h, int16(979), byte(2), mobName, "Ann")
+	if got := *h.GetActiveDungeon().OthersLoot; got != (RunLoot{Items: 2, Value: 60}) {
+		t.Errorf("run = %+v", got)
+	}
+	// The history has only what the game told.
+	if got := h.OthersLootHistory()["Hero"]; got[len(got)-1].Value != 0 {
+		t.Errorf("history = %+v", got[len(got)-1])
+	}
+	sendEvent(h, events.EventNewSimpleItem, photon.MapParams{0: int32(2), 1: int16(979), 2: byte(1), 4: int32(50)})
+	othersTake(h, int16(979), byte(1), mobName, "Ann")
+	if got := *h.GetActiveDungeon().OthersLoot; got != (RunLoot{Items: 3, Value: 110}) {
+		t.Errorf("with a newer value = %+v", got)
+	}
+	h.ResetPersistedState()
+	if len(h.savedValues) != 0 {
+		t.Error("another server has the values of the last one")
+	}
 }
