@@ -180,7 +180,7 @@ export function loadChoice<T extends string>(
   try {
     saved ??= globalThis.localStorage.getItem(choiceKey(name));
   } catch {
-    // Without storage, the fallback.
+    // What was chosen in this run still counts, and without it the fallback.
   }
   return options.find((o) => o.id === saved)?.id ?? fallback;
 }

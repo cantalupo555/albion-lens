@@ -217,7 +217,7 @@ describe("settingsStorage debug preference", () => {
 });
 
 describe("settingsStorage choices", () => {
-  const options = [{ id: "today" }, { id: "week" }, { id: "all" }] as const;
+  const options = [{ id: "all" }, { id: "today" }, { id: "week" }] as const;
   const load = (name = "loot") => storage.loadChoice(name, options, "today");
 
   it("remembers each choice under its own name, and only a known one", () => {
