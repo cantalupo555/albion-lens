@@ -1,7 +1,7 @@
 # Albion Lens GUI
 
 Desktop frontend for Albion Lens (Wails v3 + SolidJS). A sidebar opens
-the pages, and a bar at the top shows the character, server, zone and
+the pages, and a bar at the top shows the character, server, zone, party and
 connection on all of them. The event log, the debug filter and the packet
 counters are under Settings, in Diagnostics. The number keys open any page.
 

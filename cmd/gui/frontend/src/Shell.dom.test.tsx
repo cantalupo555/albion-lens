@@ -168,6 +168,52 @@ it("shows the silver and the gold once the game told them", () => {
   }
 });
 
+it("shows who is in the party after a click", () => {
+  const button = () => document.querySelector<HTMLButtonElement>("header dd button");
+  const names = () => [...document.querySelectorAll("header li")].map((li) => li.textContent);
+  const hero = { name: "Hero", self: true };
+  open();
+  for (const party of [[], [hero]]) {
+    applySnapshot({ ...emptySnapshot(), party });
+    flush();
+    expect(button()).toBeNull();
+  }
+  const party = [hero, { name: "Ann", self: false }, { name: "", self: false }];
+  applySnapshot({ ...emptySnapshot(), party });
+  flush();
+  expect(facts()[3]).toEqual(["Party", "3 players"]);
+  expect(button()?.title).toBe("Hero (you)\nAnn\nName not known yet");
+  expect(button()?.getAttribute("aria-expanded")).toBe("false");
+  expect(names()).toEqual([]);
+
+  const press = () => {
+    button()?.click();
+    flush();
+  };
+  press();
+  expect(button()?.getAttribute("aria-expanded")).toBe("true");
+  expect(names()).toEqual(["Hero (you)", "Ann", "Name not known yet"]);
+  applySnapshot({ ...emptySnapshot(), party: [hero, { name: "Bob", self: false }] });
+  flush();
+  expect(names()).toEqual(["Hero (you)", "Bob"]); // still open after an update
+  press();
+  expect(names()).toEqual([]);
+
+  press();
+  document.querySelector("header li")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  flush();
+  expect(names()).toHaveLength(2);
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  flush();
+  expect(names()).toEqual([]);
+
+  press();
+  button()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  flush();
+  expect(names()).toEqual([]);
+  expect(document.activeElement).toBe(button());
+});
+
 it("tells how to be recognized until the character is known", () => {
   const notice = () => document.querySelector("#character-notice");
   open();
@@ -183,7 +229,7 @@ it("tells how to be recognized until the character is known", () => {
     "If you played with Albion Lens closed, gain some fame and also open your profile.",
   ]);
   const ways = [...document.querySelectorAll("#character-notice li")].map((li) => li.textContent);
-  expect(ways).toHaveLength(4);
+  expect(ways).toHaveLength(5);
   for (const way of ["silver", "fame", "profile", "Change maps"]) {
     expect(ways.filter((text) => text?.includes(way))).toHaveLength(1);
   }

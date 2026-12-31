@@ -46,6 +46,12 @@ type BalanceDTO struct {
 	Gold   int64 `json:"gold"`
 }
 
+// PartyMemberDTO is one player of the party. Name is empty until the game told it.
+type PartyMemberDTO struct {
+	Name string `json:"name"`
+	Self bool   `json:"self"` // the local player
+}
+
 // ServerDTO identifies the detected game server region.
 type ServerDTO struct {
 	Name  string `json:"name"`
@@ -140,7 +146,7 @@ type LogDTO struct {
 // gains since launch, Totals is cumulative across launches, and Today is
 // the local-calendar-day bucket.
 // PlaySessions holds the newest play sessions of all servers, newest first.
-// RecentRuns, PlaySessions, Logs, and DebugFilter are always non-nil so the frontend
+// Party, RecentRuns, PlaySessions, Logs, and DebugFilter are always non-nil so the frontend
 // never sees JSON null for them.
 type Snapshot struct {
 	Version       string           `json:"version"` // of the app; "dev" in a build that is not a release
@@ -156,6 +162,7 @@ type Snapshot struct {
 	TotalsSince   string           `json:"totals_since"` // local day; empty when unknown
 	Today         StatValuesDTO    `json:"today"`
 	Balance       *BalanceDTO      `json:"balance"` // null until the game told
+	Party         []PartyMemberDTO `json:"party"`   // the local player first; empty without a party
 	Parser        ParserDTO        `json:"parser"`
 	ActiveDungeon *DungeonRunDTO   `json:"active_dungeon,omitempty"`
 	RecentRuns    []DungeonRunDTO  `json:"recent_runs"`
@@ -258,6 +265,7 @@ type ZoneDataDTO struct {
 // the corresponding zero values.
 func BuildSnapshot(svc snapshotSource) Snapshot {
 	snap := Snapshot{
+		Party:        []PartyMemberDTO{},
 		RecentRuns:   []DungeonRunDTO{},
 		PlaySessions: []PlaySessionDTO{},
 		Logs:         []LogDTO{},
@@ -311,6 +319,10 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 	snap.Today = StatValuesDTO(stats.Today)
 	if b, ok := h.Balance(); ok {
 		snap.Balance = &BalanceDTO{Silver: b.Silver, Gold: b.Gold}
+	}
+
+	for _, m := range h.Party() {
+		snap.Party = append(snap.Party, PartyMemberDTO(m))
 	}
 
 	recent, active := h.RecentDungeonRuns(500)

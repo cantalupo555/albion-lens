@@ -22,6 +22,7 @@ export default function CharacterNotice() {
             <li>Pick up silver from the ground, while no one shares it with you</li>
             <li>Gain some fame</li>
             <li>Open your profile</li>
+            <li>Create or join a party</li>
             <li>Change maps or log in again, which also tells the zone</li>
           </ul>
           <p class="mt-1 text-xs text-mist">
