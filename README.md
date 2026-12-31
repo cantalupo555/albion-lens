@@ -126,7 +126,7 @@ Albion Lens only reads, on your computer, the network traffic of the game and th
 - It has no overlay: everything is in its own window
 - It uses the internet only to get item pictures from the official Albion Online server and to look for new versions on GitHub
 
-Sandbox Interactive also has [rules about third-party software](https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/), and changes that break them are [never accepted here](CONTRIBUTING.md#fair-play). Albion Lens is an independent project. Sandbox Interactive has not reviewed or endorsed it, and its rules can change, so the responsibility for using it is yours.
+Sandbox Interactive also has [rules about third-party software](https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/), and changes that break them are [never accepted here](CONTRIBUTING.md#fair-play).
 
 
 ## License
