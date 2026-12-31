@@ -1,7 +1,7 @@
 // Package icons gives the interface the pictures of the game's items and spells. Each one is
 // downloaded from the game's official image service the first time it is needed,
 // and read from the disk afterwards. The items that the service does not have are read
-// from the installed game each time.
+// from the installed game each time, and the spells that it does not have get no picture.
 package icons
 
 import (

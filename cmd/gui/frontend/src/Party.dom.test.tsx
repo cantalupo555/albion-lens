@@ -179,6 +179,18 @@ it("follows the spells, and shows a sign for one without a picture", async () =>
   expect(rows()[1][1]).not.toContain("✦");
 });
 
+it("waits as long as the backend for a picture, and stops when the page closes", async () => {
+  expect(PICTURE_RETRY_MS).toBe(60_000);
+  await open(read());
+  document
+    .querySelector('img[src="/spell-icons/MULTISHOT.png"]')
+    ?.dispatchEvent(new Event("error"));
+  flush();
+  dispose?.();
+  dispose = undefined;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it("fills the row of a member whose equipment is not known", async () => {
   await open(read());
   const message = document.querySelector<HTMLTableCellElement>("#party-gear td[colspan]");

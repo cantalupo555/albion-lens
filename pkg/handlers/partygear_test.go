@@ -296,6 +296,15 @@ func TestOwnGearFromASpellChange(t *testing.T) {
 	check("another weapon", "#101 WERD")
 	look(50, 100, 2)
 	check("the first weapon again", "#100 WERYD")
+	sendEvent(h, events.EventCharacterEquipmentChanged, photon.MapParams{
+		0: int32(50), 2: []int32{100, 0, 102, 103, 104, 0, 0, 0, 0, 0}, 7: []int16{2, 3, 4, 5, 1, 6, -1},
+	})
+	for i, passive := range []byte{7, 8, 7} { // of the head, chest and shoes
+		object := int32(72 + i)
+		asks(object, false, int16(passive))
+		item(object, object+30, passive)
+	}
+	check("passive ones of the armor", "#100 WERY"+"QX"+"DY"+"FX")
 
 	// A new map tells all of it.
 	item(80, 100, 7)
