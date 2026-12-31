@@ -30,10 +30,11 @@ func freeParty(t *testing.T, others ...[]byte) (*AlbionHandler, *time.Time) {
 	return h, now
 }
 
-func freeWaits(h *AlbionHandler, guids ...[]byte) {
-	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{
-		0: int16(partyChestObject), 3: guidList(guids...), 5: guidList(guids...),
-	})
+func freeWaits(h *AlbionHandler, guids ...[]byte) { freeState(h, chestOpen, guids...) }
+
+func freeState(h *AlbionHandler, state byte, guids ...[]byte) {
+	list := append([]byte{}, guidList(guids...)...) // the game sends an empty one, not none
+	sendEvent(h, events.EventUpdateLootChest, photon.MapParams{0: int16(partyChestObject), 1: state, 3: list, 5: list})
 }
 
 func openFree(h *AlbionHandler, slots ...byte) {
@@ -203,6 +204,77 @@ func TestFreeChestOfWhoTakesAll(t *testing.T) {
 	openFree(h, 0)
 	checkOthersLoot(t, h, want)
 	checkOwnRunes(t, h, 0)
+}
+
+// In a recording, the player took a stack, saw another one leave and closed the chest. The
+// rest left it later, which the game only tells by the state of the chest.
+func TestFreeChestEmptiedWhileClosed(t *testing.T) {
+	h, now := freeParty(t, ann, bob)
+	openFree(h, 211, 212, 213, 214)
+	first := *now
+	goneFrom(h, 211)
+	askFree(h, 213)
+	containerState(h, chestID, []byte{0, 212, 0, 214})
+	closeFree(h)
+	want := []Loot{freeLoot("", "#522", 8, 0, first)}
+	*now = now.Add(20 * time.Second)
+	freeWaits(h, hero, ann) // Bob has finished, but it still has something
+	checkOthersLoot(t, h, want...)
+
+	*now = now.Add(11 * time.Second)
+	freeState(h, chestEmpty, hero, ann, bob)
+	want = append(want, freeLoot("", "#2014", 8, 0, *now), freeLoot("", "#2514", 1, 2, *now))
+	checkOthersLoot(t, h, want...)
+	freeState(h, chestEmpty, hero, ann, bob) // sent again
+	openFree(h, 0, 0, 0, 0)
+	checkOthersLoot(t, h, want...)
+	checkOwnRunes(t, h, 8)
+}
+
+// Who takes the rest while the player looks is already booked.
+func TestFreeChestEmptiedWhileOpen(t *testing.T) {
+	h, now := freeParty(t, ann)
+	openFree(h, 211, 212)
+	closeFree(h)
+	openFree(h, 211, 212)
+	containerState(h, chestID, []byte{0, 0})
+	freeState(h, chestEmpty, hero, ann)
+	checkOthersLoot(t, h, freeLoot("Ann", "#522", 8, 0, *now), freeLoot("Ann", "#2014", 8, 0, *now))
+}
+
+// The members may change while the player has the chest closed, and any of them may have
+// taken the rest. The party has only Ann here.
+func TestFreeChestEmptiedAfterTheMembersChanged(t *testing.T) {
+	for name, tt := range map[string]struct {
+		before, after []byte
+		by            string
+	}{
+		"nobody":     {ann, ann, "Ann"},
+		"Bob left":   {bob, ann, ""},
+		"Bob joined": {ann, bob, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, now := freeParty(t, ann)
+			freeWaits(h, hero, tt.before)
+			openFree(h, 211)
+			closeFree(h)
+			freeState(h, chestEmpty, hero, tt.after)
+			checkOthersLoot(t, h, freeLoot(tt.by, "#522", 8, 0, *now))
+		})
+	}
+}
+
+// When the time of the party is over, anyone may take what is left.
+func TestFreeChestEmptiedByAnyone(t *testing.T) {
+	for _, states := range [][]byte{{chestOpen, chestEmpty}, {chestEmpty}} {
+		h, _ := freeParty(t, ann)
+		openFree(h, 211)
+		closeFree(h)
+		for _, state := range states {
+			freeState(h, state)
+		}
+		checkOthersLoot(t, h)
+	}
 }
 
 func TestFreeChestIgnoresOtherItems(t *testing.T) {
