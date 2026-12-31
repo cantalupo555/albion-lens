@@ -24,6 +24,11 @@ type partyRoster struct {
 	// named has the names of members that came without their user ids, from the party finder
 	// of the game or from what it asks when a map loads.
 	named []string
+	// whole tells that named came from the party finder, which has everyone.
+	whole bool
+	// near has the user ids of members who came to the player's map, so they are not those
+	// that the game asks about by name, who are on other maps.
+	near map[string]bool
 	// names and before hold the names of the characters described on this map and
 	// the one before, by user id. The game describes players before the party list.
 	names, before map[string]string
@@ -43,16 +48,14 @@ func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	if guid == "" {
 		if characterChanged {
 			p.localGUID = ""
-			p.members = nil
-			p.named = nil
+			p.clearMembers()
 		}
 		p.listed = nil
 		return
 	}
 	if characterChanged || (p.localGUID != "" && p.localGUID != guid) {
 		if !p.listed[guid] {
-			p.members = nil
-			p.named = nil
+			p.clearMembers()
 		}
 	}
 	p.listed = nil
@@ -93,15 +96,15 @@ func (p *partyRoster) setMembers(guids, names []string) {
 		members[guid] = p.resolveName(guid, name)
 		listed[guid] = true
 	}
+	p.clearMembers()
 	p.members = members
 	p.listed = listed
-	p.named = nil
 }
 
 // setFinder takes the names of the whole party. Members who are not there have left. The
 // user id comes from the characters seen on this or the previous map.
 func (p *partyRoster) setFinder(names []string, leader, leaderName string) {
-	p.named = names
+	p.named, p.whole = names, true
 	for guid, name := range p.members {
 		if name != "" && !slices.Contains(names, name) {
 			delete(p.members, guid)
@@ -170,17 +173,17 @@ func (p *partyRoster) removeMember(guid string) {
 	if name := p.members[guid]; name != "" {
 		p.named = slices.DeleteFunc(p.named, func(n string) bool { return n == name })
 	} else {
-		p.named = nil // it can be any of them
+		p.named, p.whole = nil, false // it can be any of them
 	}
 	delete(p.members, guid)
 	delete(p.listed, guid)
+	delete(p.near, guid)
 }
 
 // clearMembers forgets the party while keeping the local user id.
 func (p *partyRoster) clearMembers() {
-	p.members = nil
-	p.named = nil
-	p.listed = nil
+	p.members, p.listed, p.near = nil, nil, nil
+	p.named, p.whole = nil, false
 }
 
 // learnName caches a character's name by user id for later party lists and
@@ -278,7 +281,7 @@ func (h *AlbionHandler) partyLocked() []partyEntry {
 		}
 	}
 	members = slices.DeleteFunc(members, func(e partyEntry) bool {
-		if e.Name != "" || unnamed == 0 {
+		if e.Name != "" || unnamed == 0 || (h.party.near[e.key] && !h.party.whole) {
 			return false
 		}
 		unnamed--
@@ -385,6 +388,10 @@ func (h *AlbionHandler) handlePartyRole(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.addMember(guid, "")
+	if h.party.near == nil {
+		h.party.near = make(map[string]bool)
+	}
+	h.party.near[guid] = true
 	if h.party.onMap {
 		h.identifyByParty(guid)
 	}

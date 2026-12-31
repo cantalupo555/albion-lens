@@ -880,6 +880,14 @@ func TestDungeonPartySize(t *testing.T) {
 	five := guidList(testGUID(1), testGUID(5), testGUID(6), testGUID(7), testGUID(8))
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: five, 9: []string{"Hero", "E", "F", "G", "H"}})
 	check("another party", 5)
+	h.ExitDungeon(fameDay1)
+	sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
+
+	h.EnterDungeon(fameDay1)
+	h.OnRequest(byte(events.OperationGetPartyMemberCluster&0xff), photon.MapParams{0: "B", events.ParamOperationCode: int16(events.OperationGetPartyMemberCluster)})
+	check("the game asks about a member", 2)
+	sendEvent(h, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "B", "C"}})
+	check("the party finder", 3)
 }
 
 func TestDungeonLevelAndKindFromMobs(t *testing.T) {

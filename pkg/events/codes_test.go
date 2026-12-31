@@ -848,3 +848,16 @@ func TestRedZoneEventClusterStatusRemoved(t *testing.T) {
 		}
 	}
 }
+
+// TestPartyOperationCodes pins the values seen in recordings of the game, since the tests
+// of the handlers use the names on both sides.
+func TestPartyOperationCodes(t *testing.T) {
+	if OperationGetCharacterEquipment != 143 || OperationGetPartyMemberCluster != 546 {
+		t.Errorf("codes = %d and %d, want 143 and 546", OperationGetCharacterEquipment, OperationGetPartyMemberCluster)
+	}
+	for code, want := range map[EventCode]int{EventPartyFinderUpdate: 371, EventPartyFinderEquipmentSnapshot: 373} {
+		if int(code) != want {
+			t.Errorf("event = %d, want %d", code, want)
+		}
+	}
+}

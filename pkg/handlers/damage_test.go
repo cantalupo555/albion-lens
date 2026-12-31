@@ -477,6 +477,7 @@ func TestDamageSetup(t *testing.T) {
 	want("map change", DamageSetup{})
 
 	h = NewAlbionHandler()
+	h.nowFunc = func() time.Time { return fameDay1 }
 	newBalance(h, heroObject)
 	pickUpSilver(h, heroObject, "Hero")
 	newBalance(h, heroObject)

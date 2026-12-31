@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   throwProgress: false,
   throwLoot: false,
   throwDamage: false,
+  throwParty: false,
 }));
 
 vi.mock("./api", () => ({
@@ -101,7 +102,12 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
-vi.mock("./views/Party", () => ({ default: () => <div>MockParty</div> }));
+vi.mock("./views/Party", () => ({
+  default: () => {
+    if (h.throwParty) throw new Error("party boom");
+    return <div>MockParty</div>;
+  },
+}));
 
 vi.mock("./views/Damage", () => ({
   default: () => {
@@ -149,6 +155,7 @@ beforeEach(async () => {
   h.throwProgress = false;
   h.throwLoot = false;
   h.throwDamage = false;
+  h.throwParty = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
   h.store = store;
@@ -571,6 +578,18 @@ describe("App wiring", () => {
     expect(html).toContain("Something went wrong:");
     expect(html).toContain('role="alert"');
     expect(html).toContain("damage boom");
+    expect(html).toContain("Overview");
+  });
+
+  it("falls back per-view while navigation survives a Party crash", async () => {
+    h.throwParty = true;
+    h.store.setActiveView("party");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    const html = renderToString(() => createComponent(App, {}));
+    expect(html).toContain("Something went wrong:");
+    expect(html).toContain("party boom");
     expect(html).toContain("Overview");
   });
 

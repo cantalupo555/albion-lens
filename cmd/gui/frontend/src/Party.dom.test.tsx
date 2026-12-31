@@ -116,6 +116,13 @@ it("shows what each member wears, each item under its slot", async () => {
   ]);
 });
 
+it("fills the row of a member whose equipment is not known", async () => {
+  await open(read());
+  const message = document.querySelector<HTMLTableCellElement>("#party-gear td[colspan]");
+  const columns = document.querySelectorAll("#party-gear thead th").length;
+  expect(message?.colSpan).toBe(columns - 1);
+});
+
 it("follows what changes", async () => {
   const data = read();
   await open(data);
