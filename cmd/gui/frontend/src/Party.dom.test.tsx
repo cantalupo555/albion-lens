@@ -6,11 +6,12 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PartyDTO } from "./api";
+import { formatClock } from "./format";
 
 const api = vi.hoisted(() => ({ getParty: vi.fn() }));
 vi.mock("./api", () => api);
 
-import Party, { PICTURE_RETRY_MS, tierOf } from "./views/Party";
+import Party, { averagePower, PICTURE_RETRY_MS, powerWarning, tierOf } from "./views/Party";
 
 // Written by the backend's test, so that both sides agree on the format.
 const read = (): PartyDTO =>
@@ -35,6 +36,7 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
   api.getParty.mockReset();
+  localStorage.clear();
 });
 
 async function settle(ms = 0) {
@@ -71,6 +73,7 @@ it("shows what each member wears, each item under its slot", async () => {
     [...document.querySelectorAll("#party-gear thead th")].map((th) => th.textContent),
   ).toEqual([
     "Player",
+    "Item power",
     "Main hand",
     "Off hand",
     "Head",
@@ -84,6 +87,7 @@ it("shows what each member wears, each item under its slot", async () => {
   ]);
   expect(rows()[0]).toEqual([
     "Hero (you)",
+    "–",
     "Elder's Broadsword 8.1",
     "T4_OFF_SHIELD 4.0",
     "T4_HEAD_CLOTH_SET1 4.0",
@@ -97,6 +101,7 @@ it("shows what each member wears, each item under its slot", async () => {
   ]);
   expect(rows()[1]).toEqual([
     "Ann",
+    `1,248at ${formatClock("2026-12-31T20:24:00Z")}`,
     "Master's Bow 6.2Multishot PASSIVE_BOW",
     "–",
     "Unknown item",
@@ -123,6 +128,7 @@ it("shows what each member wears, each item under its slot", async () => {
   ]);
   expect(rows()[2]).toEqual([
     "Name not known yet",
+    "–",
     "Shows when they come into your sight. To see it now, open it in the game's party finder.",
   ]);
 });
@@ -150,7 +156,7 @@ it("follows the spells, and shows a sign for one without a picture", async () =>
     "/spell-icons/MULTISHOT.png",
     "/icons/UNIQUE_MOUNT.png",
   ]);
-  expect(rows()[1][1]).toContain("✦Speed Shot");
+  expect(rows()[1][2]).toContain("✦Speed Shot");
   expect(titles(1)[2]).toBe("Speed Shot");
   const sign = [...document.querySelectorAll("#party-gear span")].find(
     (el) => el.textContent === "✦",
@@ -176,7 +182,7 @@ it("follows the spells, and shows a sign for one without a picture", async () =>
   api.getParty.mockResolvedValue(last);
   await settle(1000);
   expect(icons(1)).toContain("/spell-icons/FROSTSHOT.png");
-  expect(rows()[1][1]).not.toContain("✦");
+  expect(rows()[1][2]).not.toContain("✦");
 });
 
 it("waits as long as the backend for a picture, and stops when the page closes", async () => {
@@ -195,7 +201,7 @@ it("fills the row of a member whose equipment is not known", async () => {
   await open(read());
   const message = document.querySelector<HTMLTableCellElement>("#party-gear td[colspan]");
   const columns = document.querySelectorAll("#party-gear thead th").length;
-  expect(message?.colSpan).toBe(columns - 1);
+  expect(message?.colSpan).toBe(columns - 2);
 });
 
 it("follows what changes", async () => {
@@ -203,7 +209,7 @@ it("follows what changes", async () => {
   await open(data);
   const next = read();
   next.members = [
-    { name: "Hero", self: true, gear: [] },
+    { ...next.members[0], gear: [] },
     {
       ...next.members[1],
       gear: next.members[1].gear.map((g, i) =>
@@ -215,9 +221,10 @@ it("follows what changes", async () => {
   await settle(1000);
   expect(rows()[0]).toEqual([
     "Hero (you)",
+    "–",
     "Choose another spell in your equipment, or change maps.",
   ]);
-  expect(rows()[1][1]).toBe("Axe 4.0");
+  expect(rows()[1][2]).toBe("Axe 4.0");
   expect(icons(1)[0]).toBe("/icons/T4_2H_AXE.png");
   expect(rows()).toHaveLength(2);
 });
@@ -265,4 +272,53 @@ it("tells a party with unknown members from no party", async () => {
   expect(text()).not.toContain("No party yet.");
   expect(text()).toContain("You are in a party.");
   expect(text()).toContain("Open the game's party finder once");
+});
+
+it("compares the item power with the limits, and remembers them", async () => {
+  const data = read();
+  data.members[0].item_power = 1500;
+  await open(data);
+  const average = () => document.querySelector("#party-power")?.textContent;
+  expect(average()).toBe("Average item power: 1,374 2 of 3 members");
+  const limit = (id: string, value: string) => {
+    const input = document.querySelector<HTMLInputElement>(id);
+    if (input) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    flush();
+  };
+  const warnings = () => rows().map((row) => /⚠ [^\d]*(?=at)/.exec(row[1] ?? "")?.[0] ?? "");
+  expect(warnings()).toEqual(["", "", ""]);
+  limit("#party-min", "1300");
+  expect(warnings()).toEqual(["", "⚠ Below the minimum", ""]);
+  limit("#party-max", "1400");
+  expect(warnings()).toEqual(["⚠ Above the maximum", "⚠ Below the minimum", ""]);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  limit("#party-max", "1200");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "The minimum is above the maximum.",
+  );
+
+  dispose?.();
+  document.body.replaceChildren();
+  await open(data);
+  expect(document.querySelector<HTMLInputElement>("#party-min")?.value).toBe("1300");
+  limit("#party-min", "");
+  limit("#party-max", "-5");
+  expect(warnings()).toEqual(["", "", ""]);
+});
+
+it("knows what is inside the limits", () => {
+  const limits = { min: 1200, max: 1400 };
+  expect([0, 1199, 1200, 1400, 1401].map((power) => powerWarning(power, limits))).toEqual([
+    "",
+    "Below the minimum",
+    "",
+    "",
+    "Above the maximum",
+  ]);
+  const [member] = read().members;
+  expect(averagePower([])).toBe(0);
+  expect(averagePower([1000, 0, 1501].map((item_power) => ({ ...member, item_power })))).toBe(1250);
 });

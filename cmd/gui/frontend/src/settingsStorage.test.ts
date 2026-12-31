@@ -24,6 +24,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("settingsStorage item power", () => {
+  const key = "albion-lens.item-power.v1";
+
+  it("has no limits until they are chosen, and remembers", () => {
+    expect(storage.loadItemPowerLimits()).toEqual({ min: 0, max: 0 });
+    storage.saveItemPowerLimits({ min: 1200, max: 1400 });
+    expect(storage.loadItemPowerLimits()).toEqual({ min: 1200, max: 1400 });
+    for (const bad of ["null", "{", '{"min":-1,"max":"5"}', '{"min":1.5}']) {
+      fakeStore.set(key, bad);
+      expect(storage.loadItemPowerLimits()).toEqual({ min: 0, max: 0 });
+    }
+  });
+
+  it("keeps the limits for this run while storage fails", () => {
+    fakeStore.set(key, '{"min":1,"max":2}');
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => fakeStore.get(k) ?? null,
+      setItem: () => {
+        throw new Error("denied");
+      },
+    });
+    storage.saveItemPowerLimits({ min: 1100, max: 0 });
+    expect(storage.loadItemPowerLimits()).toEqual({ min: 1100, max: 0 });
+  });
+});
+
 describe("settingsStorage reset of the damage meter", () => {
   const key = "albion-lens.damage-reset.v1";
 

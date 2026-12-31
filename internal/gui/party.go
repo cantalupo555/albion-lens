@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
@@ -20,6 +21,10 @@ type PartyDTO struct {
 type MemberGearDTO struct {
 	Name string `json:"name"` // empty until it is known
 	Self bool   `json:"self"`
+	// ItemPower is the average of the player when the game told it, at ItemPowerAt. It is 0
+	// until then, and ItemPowerAt is not a time.
+	ItemPower   int64     `json:"item_power"`
+	ItemPowerAt time.Time `json:"item_power_at"`
 	// Gear has the main hand, off hand, head, chest, shoes, bag, cape, mount, potion and
 	// food. It is empty until the game described the player.
 	Gear []GearItemDTO `json:"gear"`
@@ -58,7 +63,10 @@ func (s *Service) GetParty() (PartyDTO, error) {
 func toPartyDTO(members []handlers.MemberGear, itemName func(string) string) PartyDTO {
 	out := PartyDTO{Members: make([]MemberGearDTO, 0, len(members))}
 	for _, m := range members {
-		dto := MemberGearDTO{Name: m.Name, Self: m.Self, Gear: make([]GearItemDTO, 0, len(m.Items))}
+		dto := MemberGearDTO{
+			Name: m.Name, Self: m.Self, ItemPower: int64(m.Power.Value), ItemPowerAt: m.Power.ReadAt,
+			Gear: make([]GearItemDTO, 0, len(m.Items)),
+		}
 		for slot, item := range m.Items {
 			name := ""
 			if item != "" && !strings.HasPrefix(item, "#") {

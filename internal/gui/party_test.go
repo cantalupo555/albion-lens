@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
 )
@@ -18,6 +19,7 @@ func TestPartyDTO(t *testing.T) {
 	}
 	ann := member("Ann", false, "T6_2H_BOW@2", "", "#77", "", "", "", "", "UNIQUE_MOUNT", "", "")
 	ann.Spells = [][]handlers.GearSpell{0: {{UniqueName: "MULTISHOT", Name: "Multishot"}, {UniqueName: "PASSIVE_BOW"}}, 9: nil}
+	ann.Power = handlers.ItemPower{Value: 1248.9, ReadAt: time.Date(2026, 12, 31, 20, 24, 0, 0, time.UTC)}
 	got, err := json.MarshalIndent(toPartyDTO([]handlers.MemberGear{
 		member("Hero", true, "T8_MAIN_SWORD@1", "T4_OFF_SHIELD", "T4_HEAD_CLOTH_SET1", "T4_ARMOR_CLOTH_SET1", "T4_SHOES_CLOTH_SET1",
 			"T4_BAG", "T4_CAPE", "T3_MOUNT_HORSE", "T4_POTION_HEAL", "T7_MEAL_OMELETTE@3"),
