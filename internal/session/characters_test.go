@@ -397,8 +397,8 @@ func TestJoinLootEstimatesValues(t *testing.T) {
 			"Alt":  {loot("RUNE", 12, 1, 0), loot("TIE", 9, 1, 40)},
 		},
 		map[string][]handlers.Loot{
-			"Hero": {loot("RUNE", 9, 5, 0), loot("RUNE", 12, 4, 0), loot("RUNE", 21, 1, 777), loot("AXE", 10, 1, 0), good, loot("#7", 1, 1, 0), loot("ORE", 1, 1, 0), loot("TIE", 10, 2, 0)},
-			"Else": {loot("TIE", 11, 1, 30), loot("RUNE", 1, 0, 60)},
+			"Hero": {loot("RUNE", 9, 5, 0), loot("RUNE", 12, 4, 0), loot("RUNE", 21, 1, 777), loot("AXE", 10, 1, 0), good, loot("#7", 1, 1, 0), loot("ORE", 1, 1, 0), loot("TIE", 10, 2, 0), loot("TIE", 15, 1, 0), loot("RUNE", 30, 1, 0), loot("SAME", 5, 1, 0), loot("FALL", 2, 1, 0)},
+			"Else": {loot("TIE", 11, 1, 30), loot("RUNE", 1, 0, 60), loot("TIE", 19, 1, 35), loot("SAME", 5, 1, 9), loot("SAME", 5, 1, 8), loot("FALL", 20, 1, 10), loot("FALL", 10, 1, 50), loot("FALL", 1, 1, 90)},
 		},
 	)
 	values := func(records []handlers.Loot) (got []int64) {
@@ -412,9 +412,9 @@ func TestJoinLootEstimatesValues(t *testing.T) {
 		got, want []int64
 	}{
 		{"what Hero took", values(all["Hero"].Records), []int64{200, 900, 900, 50, 80}},
-		{"what others took near Hero", values(all["Hero"].Others), []int64{5 * 100, 4 * 300, 777, 0, 0, 0, 0, 2 * 30}},
+		{"what others took near Hero", values(all["Hero"].Others), []int64{5 * 100, 4 * 300, 777, 0, 0, 0, 0, 2 * 30, 30, 777, 8, 90}},
 		{"what Alt took", values(all["Alt"].Records), []int64{300, 40}},
-		{"what others took near Else", values(all["Else"].Others), []int64{30, 60}},
+		{"what others took near Else", values(all["Else"].Others), []int64{30, 60, 35, 9, 8, 10, 50, 90}},
 	} {
 		if !slices.Equal(tt.got, tt.want) {
 			t.Errorf("%s: values = %v, want %v", tt.what, tt.got, tt.want)

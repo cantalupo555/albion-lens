@@ -191,16 +191,24 @@ func estimateLoot(all map[string]CharacterLoot) {
 			}
 		}
 	}
+	for _, prices := range known {
+		// By value too, since the order of characters is random.
+		slices.SortFunc(prices, func(a, b price) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.each, b.each)) })
+	}
 	for _, l := range missing {
-		if prices := known[l.Item]; len(prices) > 0 {
-			closest := slices.MinFunc(prices, func(a, b price) int {
-				return cmp.Or(
-					cmp.Compare(a.at.Sub(l.First).Abs(), b.at.Sub(l.First).Abs()),
-					cmp.Compare(a.each, b.each), // the order of characters is random
-				)
-			})
-			l.Value = l.Amount * closest.each
+		prices := known[l.Item]
+		if len(prices) == 0 {
+			continue
 		}
+		i, _ := slices.BinarySearchFunc(prices, l.First, func(p price, at time.Time) int { return p.at.Compare(at) })
+		closest := prices[min(i, len(prices)-1)]
+		if i > 0 {
+			before := prices[i-1]
+			if cmp.Or(cmp.Compare(l.First.Sub(before.at), closest.at.Sub(l.First)), cmp.Compare(before.each, closest.each)) < 0 {
+				closest = before
+			}
+		}
+		l.Value = l.Amount * closest.each
 	}
 }
 
