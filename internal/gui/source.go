@@ -133,7 +133,7 @@ func (h managerHandle) Fighters() []handlers.Fighter {
 	if handler == nil {
 		return nil
 	}
-	return handler.Fighters()
+	return handler.Meter()
 }
 func (h managerHandle) PartyGear() []handlers.MemberGear {
 	handler := h.mgr.Service().Handler()

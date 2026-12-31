@@ -490,3 +490,49 @@ func TestDamageSetup(t *testing.T) {
 		t.Error("the hits of a member of the party finder do not count")
 	}
 }
+
+func TestMeterListsTheParty(t *testing.T) {
+	f := newFight()
+	check := func(when string, want ...Fighter) {
+		t.Helper()
+		if got := f.Meter(); !slices.Equal(got, want) {
+			t.Errorf("%s: meter = %+v, want %+v", when, got, want)
+		}
+	}
+	hero, ally := Fighter{Name: "Hero", Self: true}, Fighter{Name: "Ally"}
+	check("before a fight", hero, ally)
+	sendEvent(f.AlbionHandler, events.EventPartyFinderEquipmentSnapshot, photon.MapParams{0: "Ally", 1: []int32{5, 0, 0, 0, 0, 0, 0, 0, 0, 0}})
+	sendEvent(f.AlbionHandler, events.EventPartyFinderEquipmentSnapshot, photon.MapParams{0: "Hero", 1: []int32{0, 6, 0, 0, 0, 0, 0, 0, 0, 0}})
+	ally.Weapon = "#5"
+	check("equipment opened", hero, ally)
+	sendEvent(f.AlbionHandler, events.EventPartyPlayerJoined, photon.MapParams{1: testGUID(9)})
+	check("a member without a name", hero, ally)
+	f.hit(allyObject, mobObject, -40, 60)
+	check("one hits", Fighter{Name: "Ally", Damage: 40}, hero)
+	f.hit(heroObject, mobObject, -50, 10)
+	check("both hit", Fighter{Name: "Hero", Self: true, Damage: 50}, Fighter{Name: "Ally", Damage: 40})
+	f.ResetFighters()
+	check("reset", hero, ally)
+	sendEvent(f.AlbionHandler, events.EventPartyDisbanded, photon.MapParams{})
+	check("no party")
+
+	f = newFight()
+	f.hit(allyObject, mobObject, -40, 60)
+	sendEvent(f.AlbionHandler, events.EventPartyDisbanded, photon.MapParams{})
+	for range 2 { // two maps without Ally, so the user id is forgotten
+		f.party.changeMap()
+		f.see(12, 9, "Stranger")
+	}
+	sendEvent(f.AlbionHandler, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "Ally"}})
+	check("who came back is there once", Fighter{Name: "Ally", Damage: 40}, hero)
+
+	f = &fight{AlbionHandler: NewAlbionHandler(), now: fameDay1} // in the middle of a map
+	f.nowFunc = func() time.Time { return f.now }
+	sendEvent(f.AlbionHandler, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "Ally"}})
+	check("the player is not known", Fighter{Name: "Ally"}, Fighter{Name: "Hero"})
+	newBalance(f.AlbionHandler, heroObject)
+	f.hit(heroObject, mobObject, -50, 10)
+	check("the player hits before that", Fighter{Self: true, Damage: 50})
+	f.enter(heroObject, "3206")
+	check("the player is known after hitting", Fighter{Self: true, Damage: 50}, Fighter{Name: "Ally"})
+}

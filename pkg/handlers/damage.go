@@ -279,6 +279,34 @@ func (h *AlbionHandler) addHealthChange(target, causer int64, change, health flo
 func (h *AlbionHandler) Fighters() []Fighter {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
+	return h.fightersLocked()
+}
+
+// Meter returns Fighters and then the players of the party who did nothing yet.
+func (h *AlbionHandler) Meter() []Fighter {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	out := h.fightersLocked()
+	if h.damage.fighters[localFighter] != nil && h.GetLocalPlayer() == "" {
+		return out // one of the party is the player, who must not show twice
+	}
+	fought := out
+	for _, e := range h.partyLocked() {
+		// By name too, since who left and came back can be known only by it.
+		if e.Name == "" || h.damage.fighters[e.key] != nil ||
+			slices.ContainsFunc(fought, func(f Fighter) bool { return f.Name == e.Name }) {
+			continue
+		}
+		idle := Fighter{Name: e.Name, Self: e.Self}
+		if items, ok := h.gearOf(e); ok && items[0] != 0 {
+			idle.Weapon = h.uniqueName(items[0])
+		}
+		out = append(out, idle)
+	}
+	return out
+}
+
+func (h *AlbionHandler) fightersLocked() []Fighter {
 	now := h.nowFunc()
 	open := make(map[string]time.Duration)
 	for _, a := range h.damage.actors {
