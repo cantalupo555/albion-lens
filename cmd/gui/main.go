@@ -126,7 +126,7 @@ func appOptions(svc *gui.Service) application.Options {
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
-			Middleware: icons.New(gamePicture(svc)).Middleware,
+			Middleware: application.ChainMiddleware(icons.New(gamePicture(svc)).Middleware, icons.NewSpells().Middleware),
 		},
 	}
 }

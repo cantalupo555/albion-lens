@@ -10,7 +10,7 @@ import type { PartyDTO } from "./api";
 const api = vi.hoisted(() => ({ getParty: vi.fn() }));
 vi.mock("./api", () => api);
 
-import Party, { tierOf } from "./views/Party";
+import Party, { PICTURE_RETRY_MS, tierOf } from "./views/Party";
 
 // Written by the backend's test, so that both sides agree on the format.
 const read = (): PartyDTO =>
@@ -97,7 +97,7 @@ it("shows what each member wears, each item under its slot", async () => {
   ]);
   expect(rows()[1]).toEqual([
     "Ann",
-    "Master's Bow 6.2",
+    "Master's Bow 6.2Multishot PASSIVE_BOW",
     "–",
     "Unknown item",
     "–",
@@ -108,12 +108,87 @@ it("shows what each member wears, each item under its slot", async () => {
     "–",
     "–",
   ]);
-  expect(titles(1)).toEqual(["Master's Bow", "Unknown item", "UNIQUE_MOUNT"]);
-  expect(icons(1)).toEqual(["/icons/T6_2H_BOW@2.png", "/icons/UNIQUE_MOUNT.png"]);
+  expect(titles(1)).toEqual([
+    "Master's Bow",
+    "Multishot",
+    "PASSIVE_BOW",
+    "Unknown item",
+    "UNIQUE_MOUNT",
+  ]);
+  expect(icons(1)).toEqual([
+    "/icons/T6_2H_BOW@2.png",
+    "/spell-icons/MULTISHOT.png",
+    "/spell-icons/PASSIVE_BOW.png",
+    "/icons/UNIQUE_MOUNT.png",
+  ]);
   expect(rows()[2]).toEqual([
     "Name not known yet",
     "Shows when they come into your sight. To see it now, open it in the game's party finder.",
   ]);
+});
+
+it("follows the spells, and shows a sign for one without a picture", async () => {
+  await open(read());
+  const next = read();
+  next.members[1].gear[0].spells = [
+    { spell: "MULTISHOT", name: "Multishot" },
+    { spell: "SPEEDSHOT", name: "Speed Shot" },
+  ];
+  api.getParty.mockResolvedValue(next);
+  await settle(1000);
+  expect(titles(1).slice(0, 4)).toEqual([
+    "Master's Bow",
+    "Multishot",
+    "Speed Shot",
+    "Unknown item",
+  ]);
+  const picture = document.querySelector('img[src="/spell-icons/SPEEDSHOT.png"]');
+  picture?.dispatchEvent(new Event("error"));
+  flush();
+  expect(icons(1)).toEqual([
+    "/icons/T6_2H_BOW@2.png",
+    "/spell-icons/MULTISHOT.png",
+    "/icons/UNIQUE_MOUNT.png",
+  ]);
+  expect(rows()[1][1]).toContain("✦Speed Shot");
+  expect(titles(1)[2]).toBe("Speed Shot");
+  const sign = [...document.querySelectorAll("#party-gear span")].find(
+    (el) => el.textContent === "✦",
+  );
+  expect(sign?.getAttribute("aria-hidden")).toBe("true");
+
+  // Being offline for a moment does not hide a picture for good.
+  await settle(PICTURE_RETRY_MS - 1000);
+  expect(icons(1)).not.toContain("/spell-icons/SPEEDSHOT.png");
+  await settle(1000);
+  expect(icons(1)).toContain("/spell-icons/SPEEDSHOT.png");
+
+  // Another spell in the same place has its own picture.
+  document
+    .querySelector('img[src="/spell-icons/SPEEDSHOT.png"]')
+    ?.dispatchEvent(new Event("error"));
+  flush();
+  const last = read();
+  last.members[1].gear[0].spells = [
+    { spell: "MULTISHOT", name: "Multishot" },
+    { spell: "FROSTSHOT", name: "Frost Shot" },
+  ];
+  api.getParty.mockResolvedValue(last);
+  await settle(1000);
+  expect(icons(1)).toContain("/spell-icons/FROSTSHOT.png");
+  expect(rows()[1][1]).not.toContain("✦");
+});
+
+it("waits as long as the backend for a picture, and stops when the page closes", async () => {
+  expect(PICTURE_RETRY_MS).toBe(60_000);
+  await open(read());
+  document
+    .querySelector('img[src="/spell-icons/MULTISHOT.png"]')
+    ?.dispatchEvent(new Event("error"));
+  flush();
+  dispose?.();
+  dispose = undefined;
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("fills the row of a member whose equipment is not known", async () => {
@@ -131,14 +206,16 @@ it("follows what changes", async () => {
     { name: "Hero", self: true, gear: [] },
     {
       ...next.members[1],
-      gear: next.members[1].gear.map((g, i) => (i === 0 ? { item: "T4_2H_AXE", name: "Axe" } : g)),
+      gear: next.members[1].gear.map((g, i) =>
+        i === 0 ? { item: "T4_2H_AXE", name: "Axe", spells: [] } : g,
+      ),
     },
   ];
   api.getParty.mockResolvedValue(next);
   await settle(1000);
   expect(rows()[0]).toEqual([
     "Hero (you)",
-    "Change maps, or open your equipment in the game's party finder.",
+    "Choose another spell in your equipment, or change maps.",
   ]);
   expect(rows()[1][1]).toBe("Axe 4.0");
   expect(icons(1)[0]).toBe("/icons/T4_2H_AXE.png");

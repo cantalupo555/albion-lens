@@ -1,5 +1,5 @@
-import { For, Show } from "solid-js";
-import { type GearItemDTO, getParty, type MemberGearDTO } from "../api";
+import { createSignal, For, onCleanup, Show } from "solid-js";
+import { type GearItemDTO, getParty, type MemberGearDTO, type SpellDTO } from "../api";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
@@ -7,6 +7,9 @@ import { createHistory } from "../history";
 
 /** Players change what they wear at any moment, and it is in memory. */
 export const PARTY_REFRESH_MS = 1000;
+
+/** The backend asks for a picture that it could not get again after the same time. */
+export const PICTURE_RETRY_MS = 60_000;
 
 /** The columns, with the position that the backend gives to each slot. */
 const SLOTS: { label: string; at: number }[] = [
@@ -28,17 +31,51 @@ export function tierOf(item: string): string {
   return found ? `${found[1]}.${found[2] ?? 0}` : "";
 }
 
+function Spell(props: { spell: SpellDTO }) {
+  const [missing, setMissing] = createSignal(false);
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(retry));
+  const failed = () => {
+    setMissing(true);
+    retry = setTimeout(() => setMissing(false), PICTURE_RETRY_MS);
+  };
+  return (
+    <span class="flex size-6 items-center justify-center" title={props.spell.name}>
+      <Show when={!missing()} fallback={<span aria-hidden="true">✦</span>}>
+        <img
+          src={`/spell-icons/${props.spell.spell}.png`}
+          alt=""
+          loading="lazy"
+          onError={failed}
+          class="size-6 rounded"
+        />
+      </Show>
+      <span class="sr-only">{props.spell.name} </span>
+    </span>
+  );
+}
+
 function Item(props: { item: GearItemDTO | undefined }) {
   return (
     <Show keyed when={props.item?.item} fallback={<span class="text-mist">–</span>}>
       {(item) => {
+        const spells = () => props.item?.spells ?? [];
         const name = () => props.item?.name || (item.startsWith("#") ? "Unknown item" : item);
         return (
-          <span class="inline-flex flex-col items-center" title={name()}>
-            <ItemIcon name={item.startsWith("#") ? "" : item} />
-            <span class="sr-only">{name()} </span>
-            <span class="text-xs text-mist">{tierOf(item)}</span>
-          </span>
+          <>
+            <span class="inline-flex flex-col items-center" title={name()}>
+              <ItemIcon name={item.startsWith("#") ? "" : item} />
+              <span class="sr-only">{name()} </span>
+              <span class="text-xs text-mist">{tierOf(item)}</span>
+            </span>
+            <Show when={spells().length > 0}>
+              <span class="mt-1 flex justify-center gap-0.5">
+                <For each={spells()} keyed={(s) => s.spell}>
+                  {(spell) => <Spell spell={spell()} />}
+                </For>
+              </span>
+            </Show>
+          </>
         );
       }}
     </Show>
@@ -61,14 +98,14 @@ function Member(props: { member: MemberGearDTO }) {
         fallback={
           <td colspan={SLOTS.length} class="text-mist">
             {props.member.self
-              ? "Change maps, or open your equipment in the game's party finder."
+              ? "Choose another spell in your equipment, or change maps."
               : "Shows when they come into your sight. To see it now, open it in the game's party finder."}
           </td>
         }
       >
         <For each={SLOTS}>
           {(slot) => (
-            <td class="text-center">
+            <td class="text-center" style={{ "vertical-align": "top" }}>
               <Item item={props.member.gear[slot.at]} />
             </td>
           )}
@@ -83,7 +120,10 @@ export default function Party() {
   const members = () => data()?.members ?? [];
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
-      <PageHeader title="Party" description="What each member of your party has equipped." />
+      <PageHeader
+        title="Party"
+        description="What each member of your party has equipped, and the spells they chose. The spells show when they come into your sight, or when you inspect them in the game."
+      />
       <Show when={error()}>
         <p
           role="alert"

@@ -78,6 +78,10 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{"5100", "Brecilien Weald", "6", "MIS", "OPENPVP_RED"},
 			{"NEW-EXP", "New Expedition", "", "", "EXPEDITION"},
 		},
+		Spells: []Spell{
+			{"DUNGEON_01", ""}, {"DUNGEON_02", ""}, {"MISTS_01", ""}, {"ZONE_Q2", ""},
+			{"WHIRLWIND", "Whirlwind"}, {"WHIRLWIND", "Whirlwind"}, {"PASSIVE_SWORD", "Strong"}, {"NAMELESS", ""},
+		},
 		Challenges: []Challenge{{1, 1200, 600000}, {12, 1000, 500000}},
 		Ranks: []Rank{
 			{0, map[string]string{"Mountain": "Footman / Footwoman", "Caerleon": "Thug"}},
@@ -308,7 +312,11 @@ func TestLoadWithoutMobHealth(t *testing.T) {
 		{"gamedata": "<gamedata />"},
 		{"spells": strings.TrimSuffix(gametest.Spells, "</spells>")},
 	} {
-		if data := load(changes); len(data.MobHealth.Levels) != 0 || len(data.MobHealth.Zones) != 0 {
+		data := load(changes)
+		if broken := changes["spells"] != ""; (len(data.Spells) == 0) != broken {
+			t.Errorf("%v: %d spells", changes, len(data.Spells))
+		}
+		if len(data.MobHealth.Levels) != 0 || len(data.MobHealth.Zones) != 0 {
 			t.Errorf("%v: %+v", changes, data.MobHealth)
 		}
 	}
@@ -727,13 +735,13 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Version 2 had no goals of the challenge, 3 no ranks,
-	// 4 no daily rewards of the factions, 5 no other standings, and 6 no sources of
-	// loot.
-	for _, version := range []int{2, 3, 4, 5, 6, cacheVersion - 1, cacheVersion + 1} {
+	// 4 no daily rewards of the factions, 5 no other standings, 6 no sources of
+	// loot, and 8 no spells.
+	for _, version := range []int{2, 3, 4, 5, 6, 8, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}
-		if data, err := Load(folder); err != nil || len(data.Items) != 11 {
+		if data, err := Load(folder); err != nil || len(data.Items) != 11 || len(data.Spells) == 0 {
 			t.Errorf("version %d: got %+v, %v", version, data, err)
 		}
 	}

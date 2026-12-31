@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 
@@ -28,8 +29,16 @@ type MemberGearDTO struct {
 // or "#" and a number when the game's files do not have it. Name is the one that players
 // know.
 type GearItemDTO struct {
-	Item string `json:"item"`
-	Name string `json:"name"`
+	Item   string     `json:"item"`
+	Name   string     `json:"name"`
+	Spells []SpellDTO `json:"spells"` // empty until they are known, and where there is no choice
+}
+
+// SpellDTO is a spell that the player chose. Spell is its unique name, and Name the one
+// that players know, or the unique one when the game has none.
+type SpellDTO struct {
+	Spell string `json:"spell"`
+	Name  string `json:"name"`
 }
 
 // GetParty returns the players of the party and what they wear. The page asks for it
@@ -50,12 +59,18 @@ func toPartyDTO(members []handlers.MemberGear, itemName func(string) string) Par
 	out := PartyDTO{Members: make([]MemberGearDTO, 0, len(members))}
 	for _, m := range members {
 		dto := MemberGearDTO{Name: m.Name, Self: m.Self, Gear: make([]GearItemDTO, 0, len(m.Items))}
-		for _, item := range m.Items {
+		for slot, item := range m.Items {
 			name := ""
 			if item != "" && !strings.HasPrefix(item, "#") {
 				name = itemName(item)
 			}
-			dto.Gear = append(dto.Gear, GearItemDTO{Item: item, Name: name})
+			gear := GearItemDTO{Item: item, Name: name, Spells: []SpellDTO{}}
+			if slot < len(m.Spells) {
+				for _, s := range m.Spells[slot] {
+					gear.Spells = append(gear.Spells, SpellDTO{Spell: s.UniqueName, Name: cmp.Or(s.Name, s.UniqueName)})
+				}
+			}
+			dto.Gear = append(dto.Gear, gear)
 		}
 		out.Members = append(out.Members, dto)
 	}

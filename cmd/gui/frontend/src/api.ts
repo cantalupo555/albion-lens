@@ -560,10 +560,17 @@ export interface DamageDTO {
   error: string;
 }
 
+/** A spell that a player chose. */
+export interface SpellDTO {
+  spell: string; // unique name, for the icon at /spell-icons/<spell>.png
+  name: string;
+}
+
 /** The item of one slot. */
 export interface GearItemDTO {
   item: string; // unique name, empty for an empty slot, or "#" and a number when it has none
   name: string;
+  spells: SpellDTO[]; // empty until they are known, and where there is no choice
 }
 
 export interface MemberGearDTO {

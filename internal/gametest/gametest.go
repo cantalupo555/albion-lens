@@ -55,6 +55,8 @@ const (
   <tu tuid="@MOB_T5_MOB_KEEPER"><tuv xml:lang="EN-US"><seg>Keeper</seg></tuv></tu>
   <tu tuid="@MOB_UNDEAD"><tuv xml:lang="EN-US"><seg>Undead Archer</seg></tuv></tu>
   <tu tuid="@LOOTCHEST_NAME_STANDARD"><tuv xml:lang="EN-US"><seg>Common Chest</seg></tuv></tu>
+  <tu tuid="@SPELLS_WHIRLWIND"><tuv xml:lang="EN-US"><seg>Whirlwind</seg></tuv></tu>
+  <tu tuid="@SPELLS_PASSIVE_STRONG"><tuv xml:lang="EN-US"><seg>Strong</seg></tuv></tu>
   <tu tuid="@LEVEL_3"><tuv xml:lang="EN-US"><seg>3</seg></tuv></tu>
   <tu tuid="@ITEMS_T4_ARTEFACT_BOW"><tuv xml:lang="EN-US"><seg>Carved Bone</seg></tuv></tu>
 </body></tmx>`
@@ -142,6 +144,10 @@ const (
   <activespell uniquename="DUNGEON_02"><buffovertime type="hitpointsmaxbonus" value="0.5" /></activespell>
   <activespell uniquename="MISTS_01"><buffovertime type="hitpointsmaxbonus" value="0.7" /></activespell>
   <activespell uniquename="ZONE_Q2"><mobdamagemodifier value="1.9" /><mobhealthmodifier value="1.125"><not /></mobhealthmodifier><mobhealthmodifier /><buffovertime type="hitpointsmaxbonus" value="much" /></activespell>
+  <colortag uniquename="damage"><channelingspell /></colortag>
+  <activespell uniquename="WHIRLWIND"><channelingspell /></activespell>
+  <passivespell uniquename="PASSIVE_SWORD" namelocatag="@spells_passive_strong"><other><channelingspell /></other></passivespell>
+  <togglespell uniquename="NAMELESS" />
 </spells>`
 )
 

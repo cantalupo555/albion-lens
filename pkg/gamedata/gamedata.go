@@ -32,6 +32,12 @@ type Mob struct {
 	Health     int    `json:"h,omitempty"` // the most it has, before any bonus
 }
 
+// Spell is one spell. Its position in the list is what network events refer to.
+type Spell struct {
+	UniqueName string `json:"u"`
+	Name       string `json:"n,omitempty"` // English name, empty when the game has none
+}
+
 // MobHealth has by how much the game multiplies the health of the mobs of random
 // dungeons. It is empty when the game does not tell all of it.
 type MobHealth struct {
@@ -67,6 +73,8 @@ type Data struct {
 	Items []Item `json:"items"`
 	Mobs  []Mob  `json:"mobs"`
 	Zones []Zone `json:"zones"`
+	// Spells is empty when the game does not tell them.
+	Spells []Spell `json:"spells"`
 
 	MobHealth MobHealth `json:"mob_health"`
 	// Challenges is empty when the game does not tell them.
@@ -88,7 +96,7 @@ type Data struct {
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 8
+const cacheVersion = 9
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -275,7 +283,11 @@ func extract(folder string) (*Data, error) {
 		maps.Copy(sources, readChests(folder))
 		ranks := readRanks(folder)
 		standings := readStandings(folder)
-		texts := make(map[string]string, len(names))
+		spells, spellKeys := readSpells(folder)
+		texts := make(map[string]string, len(names)+len(spellKeys))
+		for _, key := range spellKeys {
+			wantText(texts, key)
+		}
 		for _, name := range names {
 			name.want(texts)
 		}
@@ -303,6 +315,10 @@ func extract(folder string) (*Data, error) {
 			items[i].Name = name.in(texts)
 		}
 		data.Items = items
+		for i, key := range spellKeys {
+			spells[i].Name = texts[strings.ToUpper(key)]
+		}
+		data.Spells = spells
 		for _, rank := range ranks {
 			data.Ranks = append(data.Ranks, rank.in(texts))
 		}

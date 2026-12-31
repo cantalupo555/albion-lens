@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"slices"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
@@ -66,6 +67,40 @@ func (h *AlbionHandler) identifyBySilver(code events.EventCode, params photon.Pa
 		}
 	}
 	h.silverNames = silverNames{} // those of the next pickup are others
+}
+
+// spellAnswerWait is how long the game takes at most to tell everyone about a spell that
+// the player chose. It took less than 0.3 seconds in all recordings.
+const spellAnswerWait = 2 * time.Second
+
+// askedSpell is what the player asked for last: the object of the item, and the spell when
+// it is an active one, since the others do not see the passive ones.
+type askedSpell struct {
+	object, spell int64
+	at            time.Time
+}
+
+// handleChangeSpell keeps what the player asked for.
+func (h *AlbionHandler) handleChangeSpell(params photon.Params) {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.askedSpell = askedSpell{object: number(params, 0), at: h.nowFunc()}
+	if getBool(params, 1) {
+		h.askedSpell.spell = number(params, 3)
+	}
+}
+
+// findLocalBySpell learns the number of the local player on the map from the spells of
+// someone who now has the one that the player asked for. The caller holds fameMu.
+func (h *AlbionHandler) findLocalBySpell(object int64, spells []int64, now time.Time) {
+	asked := h.askedSpell
+	if h.localObject != 0 || asked.spell == 0 || now.Sub(asked.at) >= spellAnswerWait || !slices.Contains(spells, asked.spell) {
+		return
+	}
+	if a := h.damage.actors[object]; a != nil && a.guid != "" {
+		return // the game describes only the others
+	}
+	h.localObject = object
 }
 
 // identifyByFame names the local player by the whole fame they had before a gain:

@@ -357,6 +357,19 @@ func TestMiddleware(t *testing.T) {
 	}
 }
 
+// Without a folder nothing is kept on the disk, instead of in the working directory.
+func TestNewWithoutACacheFolder(t *testing.T) {
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, "")
+	}
+	if store := New(nil); store.folder != "" {
+		t.Errorf("folder of items %q, want none", store.folder)
+	}
+	if store := NewSpells(); store.folder != "" {
+		t.Errorf("folder of spells %q, want none", store.folder)
+	}
+}
+
 func TestNewUsesTheCacheFolder(t *testing.T) {
 	home := t.TempDir()
 	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
@@ -465,5 +478,30 @@ func TestMiddlewareKeepsOnlyTheIconsOfTheService(t *testing.T) {
 		if got := recorder.Header().Get("Cache-Control"); got != want || recorder.Code != 200 || recorder.Body.String() != png {
 			t.Errorf("status %d, %q; want %q", recorder.Code, got, want)
 		}
+	}
+}
+
+func TestSpellsHaveTheirOwnFolderAndAddress(t *testing.T) {
+	cache := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, cache)
+	}
+	items, spells := New(nil), NewSpells()
+	if items.folder == spells.folder || !strings.HasPrefix(spells.folder, cache) {
+		t.Errorf("folders %q and %q", items.folder, spells.folder)
+	}
+	if spells.service != "https://render.albiononline.com/v1/spell/" || items.service != "https://render.albiononline.com/v1/item/" {
+		t.Errorf("addresses %q and %q", items.service, spells.service)
+	}
+	if err := spells.save("BLOCK", []byte(png)); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(path string) int {
+		recorder := httptest.NewRecorder()
+		spells.Middleware(http.NotFoundHandler()).ServeHTTP(recorder, httptest.NewRequest("GET", path, nil))
+		return recorder.Code
+	}
+	if found, other := ask("/spell-icons/BLOCK.png"), ask("/icons/BLOCK.png"); found != 200 || other != 404 {
+		t.Errorf("status %d, and %d for an item", found, other)
 	}
 }
