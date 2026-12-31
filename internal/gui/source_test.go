@@ -376,11 +376,11 @@ func TestManagerHandleFighters(t *testing.T) {
 		0: int64(9), 2: float32(-100), 3: float32(500), 6: int64(7),
 		events.ParamEventCode: int16(events.EventHealthUpdate),
 	})
-	if got := handle.Fighters(); len(got) != 1 || got[0].Name != "Hero" || got[0].Damage != 100 {
-		t.Errorf("fighters = %+v, want 100 damage of Hero", got)
+	if got := handle.Fighters(); len(got) != 2 || got[0].Name != "Hero" || got[0].Damage != 100 || got[1].Name != "Ally" {
+		t.Errorf("fighters = %+v, want 100 damage of Hero, and Ally", got)
 	}
 	handle.ResetFighters()
-	if got := handle.Fighters(); len(got) != 0 {
+	if got := handle.Fighters(); len(got) != 2 || got[0].Damage != 0 {
 		t.Errorf("fighters after a reset = %+v", got)
 	}
 	hit := func() {
@@ -395,8 +395,8 @@ func TestManagerHandleFighters(t *testing.T) {
 		}
 		hit()
 		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 2: "Hero"})
-		if got := len(handle.Fighters()); (got == 0) != perMap {
-			t.Errorf("per map %v: %d fighters after a map change", perMap, got)
+		if got := handle.Fighters()[0].Damage; (got == 0) != perMap {
+			t.Errorf("per map %v: %d damage after a map change", perMap, got)
 		}
 	}
 	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 1: bytes.Repeat([]byte{1}, 16), 2: "Hero"})

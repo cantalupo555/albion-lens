@@ -142,6 +142,23 @@ it("follows the fight", async () => {
   expect(text()).not.toContain("No fights yet.");
 });
 
+it("lists the party before a fight", async () => {
+  const none = { damage: 0, healing: 0, overhealing: 0, dps: 0, hps: 0, combat_ms: 0 };
+  const data = read();
+  data.fighters = data.fighters.slice(0, 2).map((f) => ({ ...f, ...none }));
+  await open(data);
+  expect(rows()).toEqual([
+    ["Hero (you)", "00.0%", "–", "00.0%", "–", "0", "0s"],
+    ["Ally", "00.0%", "–", "00.0%", "–", "0", "0s"],
+  ]);
+  expect(bars().map(([width]) => width)).toEqual(["0%", "0%"]);
+  expect(text()).not.toContain("No fights yet.");
+  const copy = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Copy summary",
+  );
+  expect(copy?.disabled).toBe(true);
+});
+
 it("starts again from zero", async () => {
   await open(read());
   api.getDamage.mockResolvedValue({ fighters: [], setup: ready, error: "" });

@@ -27,11 +27,7 @@ func (h *AlbionHandler) PartyGear() []MemberGear {
 	var out []MemberGear
 	for _, e := range h.partyLocked() {
 		m := MemberGear{PartyMember: e.PartyMember}
-		items, ok := h.gear[e.key]
-		if !ok { // from before the user id was known
-			items, ok = h.gear[nameKey(e.Name)]
-		}
-		if ok {
+		if items, ok := h.gearOf(e); ok {
 			m.Items = make([]string, gearSlots)
 			for i, item := range items {
 				if item > 0 {
@@ -42,6 +38,14 @@ func (h *AlbionHandler) PartyGear() []MemberGear {
 		out = append(out, m)
 	}
 	return out
+}
+
+// gearOf returns what one player of the party wears. The caller holds fameMu.
+func (h *AlbionHandler) gearOf(e partyEntry) (items [gearSlots]int64, ok bool) {
+	if items, ok = h.gear[e.key]; !ok { // from before the user id was known
+		items, ok = h.gear[nameKey(e.Name)]
+	}
+	return items, ok
 }
 
 // setGear keeps what the local player or a member of the party wears, by the key of
