@@ -456,7 +456,7 @@ type AlbionHandler struct {
 	damage damageMeter
 	// gear has the items that the local player and the party wear, by the same keys as
 	// damage.weapons. fameMu protects it.
-	gear map[string][gearSlots]int64
+	gear map[string]outfit
 	// damageResetOnMap is outside of the meter, since a server switch replaces that.
 	damageResetOnMap atomic.Bool
 	// localObject is the number of the local player on the current map, 0 until
@@ -465,6 +465,10 @@ type AlbionHandler struct {
 	// seenProfiles has the total fame of the profiles opened while the local player
 	// is not known, by name. fameMu guards it.
 	seenProfiles map[string]int64
+	// askedSpell is the last spell that the player chose, and ownPassive the passive spells
+	// of the items where they chose one on this map, by item. fameMu guards them.
+	askedSpell askedSpell
+	ownPassive map[int64][]int64
 	// silverNames has the last pickup of silver while the local player is not known.
 	// fameMu guards it.
 	silverNames silverNames
@@ -494,6 +498,8 @@ type AlbionHandler struct {
 
 	// challenges are the goals of each month, nil until the game was read.
 	challenges atomic.Pointer[[]gamedata.Challenge]
+	// spells have the position that the game refers to, nil until the game was read.
+	spells atomic.Pointer[[]gamedata.Spell]
 	// ranks are those of the factions, from the installed game too.
 	ranks        atomic.Pointer[[]gamedata.Rank]
 	factionDaily atomic.Pointer[[]int64]
@@ -912,6 +918,7 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 
 	useGameZones(data.Zones)
 	h.challenges.Store(&data.Challenges)
+	h.spells.Store(&data.Spells)
 	h.ranks.Store(&data.Ranks)
 	h.factionDaily.Store(&data.FactionDaily)
 	h.standings.Store(&data.Standings)
@@ -953,6 +960,8 @@ func (h *AlbionHandler) OnRequest(operationCode byte, parameters photon.Params) 
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationGetPartyMemberCluster:
 		h.handleMemberCluster(parameters)
+	case events.OperationChangeEquipmentSpell:
+		h.handleChangeSpell(parameters)
 	case events.OperationInventoryMoveItem:
 		h.handleMoveItem(parameters)
 	case events.OperationInventoryMoveItems:
@@ -966,7 +975,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
 		// Read before the map change forgets the objects.
-		gear, gearKnown := h.equipment(numbers(parameters, 52))
+		worn, gearKnown := h.equipment(numbers(parameters, 52))
 		h.forgetLocalObject()
 
 		// The Join response carries the local player's identity:
@@ -997,9 +1006,10 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()
 			h.setLocalObject(parameters)
-			h.damage.setWeapon(localFighter, gear)
+			h.damage.setWeapon(localFighter, worn.items[:])
+			h.ownPassive = nil
 			if gearKnown {
-				h.setGear(localFighter, gear)
+				h.setGear(localFighter, worn)
 			}
 			h.fameMu.Unlock()
 		}

@@ -18,6 +18,42 @@ type MemberGear struct {
 	// Items has the unique names by slot, in the order of the game and empty for an empty
 	// slot. It is nil until the game described the player.
 	Items []string
+	// Spells has the spells that the player chose in the weapon and in the armor pieces, by
+	// the same slots. A slot has none until the game told them.
+	Spells [][]GearSpell
+}
+
+// GearSpell is a spell of an item.
+type GearSpell struct {
+	UniqueName string
+	Name       string // the English name, empty when the game has none
+}
+
+// outfit is what a player wears, by slot.
+type outfit struct {
+	items           [gearSlots]int64
+	active, passive slotSpells
+}
+
+// slotSpells has the numbers of the spells of each slot. It is nil when the game did not
+// tell them.
+type slotSpells map[int][]int64
+
+// spellSlots are the slots where the player chooses spells.
+var spellSlots = []int{0, 2, 3, 4}
+
+// activeSpells reads the list that comes with the look of a character: the three of the
+// weapon, and those of the chest, head and shoes. The others are not of these slots.
+func activeSpells(list []int64) slotSpells {
+	order := []int{0, 0, 0, 3, 2, 4}
+	if len(list) < len(order) {
+		return nil
+	}
+	out := make(slotSpells)
+	for i, slot := range order {
+		out[slot] = append(out[slot], list[i])
+	}
+	return out
 }
 
 // PartyGear returns what the players of the party wear, in the order of Party.
@@ -27,11 +63,12 @@ func (h *AlbionHandler) PartyGear() []MemberGear {
 	var out []MemberGear
 	for _, e := range h.partyLocked() {
 		m := MemberGear{PartyMember: e.PartyMember}
-		if items, ok := h.gearOf(e); ok {
-			m.Items = make([]string, gearSlots)
-			for i, item := range items {
+		if worn, ok := h.gearOf(e); ok {
+			m.Items, m.Spells = make([]string, gearSlots), make([][]GearSpell, gearSlots)
+			for i, item := range worn.items {
 				if item > 0 {
 					m.Items[i] = h.uniqueName(item)
+					m.Spells[i] = append(h.gearSpells(worn.active[i]), h.gearSpells(worn.passive[i])...)
 				}
 			}
 		}
@@ -40,36 +77,93 @@ func (h *AlbionHandler) PartyGear() []MemberGear {
 	return out
 }
 
-// gearOf returns what one player of the party wears. The caller holds fameMu.
-func (h *AlbionHandler) gearOf(e partyEntry) (items [gearSlots]int64, ok bool) {
-	if items, ok = h.gear[e.key]; !ok { // from before the user id was known
-		items, ok = h.gear[nameKey(e.Name)]
+// gearSpells names the spells that the installed game has. The game sends -1 for none.
+func (h *AlbionHandler) gearSpells(numbers []int64) (out []GearSpell) {
+	known := h.spells.Load()
+	if known == nil {
+		return nil
 	}
-	return items, ok
+	for _, n := range numbers {
+		if n >= 0 && n < int64(len(*known)) {
+			out = append(out, GearSpell(((*known)[n])))
+		}
+	}
+	return out
+}
+
+// gearOf returns what one player of the party wears. The caller holds fameMu.
+func (h *AlbionHandler) gearOf(e partyEntry) (worn outfit, ok bool) {
+	if worn, ok = h.gear[e.key]; !ok { // from before the user id was known
+		worn, ok = h.gear[nameKey(e.Name)]
+	}
+	return worn, ok
 }
 
 // setGear keeps what the local player or a member of the party wears, by the key of
-// fighterOf. That of anyone else is never kept. The caller holds fameMu.
-func (h *AlbionHandler) setGear(key string, items []int64) {
-	if len(items) != gearSlots {
-		return
+// fighterOf. That of anyone else is never kept. Spells that this message did not tell stay
+// while the item is the same. The caller holds fameMu.
+func (h *AlbionHandler) setGear(key string, worn outfit) {
+	last := h.gear[key]
+	keep := func(now, before slotSpells) slotSpells {
+		if now != nil {
+			return now
+		}
+		same := make(slotSpells)
+		for slot, spells := range before {
+			if worn.items[slot] == last.items[slot] {
+				same[slot] = spells
+			}
+		}
+		return same
 	}
+	worn.active, worn.passive = keep(worn.active, last.active), keep(worn.passive, last.passive)
 	if h.gear == nil {
-		h.gear = make(map[string][gearSlots]int64)
+		h.gear = make(map[string]outfit)
 	}
-	h.gear[key] = [gearSlots]int64(items)
+	h.gear[key] = worn
+}
+
+// choseSpells follows the spells of an item of the local player, which the game describes
+// again after each choice. The caller holds fameMu.
+func (h *AlbionHandler) choseSpells(s itemStack) {
+	if h.ownPassive == nil {
+		h.ownPassive = make(map[int64][]int64)
+	}
+	h.ownPassive[s.item] = s.passive
+	h.addOwnPassive()
+}
+
+// addOwnPassive completes the gear of the local player, since the look of a character has
+// no passive spells. The caller holds fameMu.
+func (h *AlbionHandler) addOwnPassive() {
+	worn := h.gear[localFighter]
+	for _, slot := range spellSlots {
+		if passive, ok := h.ownPassive[worn.items[slot]]; ok && worn.passive != nil {
+			worn.passive[slot] = passive
+		}
+	}
+}
+
+// setLook is setGear for the lists that come with the look of a character.
+func (h *AlbionHandler) setLook(key string, items, spells []int64) {
+	if len(items) == gearSlots {
+		h.setGear(key, outfit{items: [gearSlots]int64(items), active: activeSpells(spells)})
+		if key == localFighter {
+			h.addOwnPassive()
+		}
+	}
 }
 
 // forgetGear drops what those who are no longer in the party wear. What was kept by name
 // goes to the user id once it is known. The caller holds fameMu.
 func (h *AlbionHandler) forgetGear() {
 	for guid, name := range h.party.members {
-		items, ok := h.gear[nameKey(name)]
+		worn, ok := h.gear[nameKey(name)]
 		if _, newer := h.gear[guid]; ok && !newer && name != "" {
-			h.gear[guid] = items
+			h.gear[guid] = worn
 		}
 	}
-	maps.DeleteFunc(h.gear, func(key string, _ [gearSlots]int64) bool {
+	maps.DeleteFunc(h.gear, func(key string, _ outfit) bool {
 		name, byName := strings.CutPrefix(key, nameKey(""))
 		if byName {
 			return !slices.Contains(h.party.named, name)
@@ -83,11 +177,11 @@ func (h *AlbionHandler) forgetGear() {
 // for it by itself, and ignores those outside the party.
 func (h *AlbionHandler) handleInspect(params photon.Params) {
 	guid := getGUID(params, 0)
-	items, known := h.equipment(numbers(params, 1))
+	worn, known := h.equipment(numbers(params, 1))
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	if known && h.party.isMember(guid) {
-		h.setGear(guid, items)
+		h.setGear(guid, worn)
 	}
 }
 
@@ -103,24 +197,28 @@ func (h *AlbionHandler) handleFinderEquipment(params photon.Params) {
 	defer h.fameMu.Unlock()
 	for _, e := range h.partyLocked() {
 		if e.Name == name {
-			h.setGear(e.key, numbers(params, 1))
+			h.setLook(e.key, numbers(params, 1), nil) // it has no spells
 			return
 		}
 	}
 }
 
-// equipment returns the items of a list of objects. The game describes them right before
-// it. An object that was not described gives 0, and known tells whether there was none.
-func (h *AlbionHandler) equipment(objects []int64) (items []int64, known bool) {
+// equipment returns what a list of objects is. The game describes them right before it, with
+// their spells. It is not known when one was not described, or without a slot for each.
+func (h *AlbionHandler) equipment(objects []int64) (worn outfit, known bool) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	known = true
-	for _, object := range objects {
-		item := h.looting.stacks[object].item
-		if object > 0 && item == 0 {
+	worn.active, worn.passive = make(slotSpells), make(slotSpells)
+	known = len(objects) == gearSlots
+	for i, object := range objects[:min(len(objects), gearSlots)] {
+		stack := h.looting.stacks[object]
+		if object > 0 && stack.item == 0 {
 			known = false
 		}
-		items = append(items, item)
+		worn.items[i] = stack.item
+		if slices.Contains(spellSlots, i) {
+			worn.active[i], worn.passive[i] = stack.active, stack.passive
+		}
 	}
-	return items, known
+	return worn, known
 }

@@ -97,7 +97,7 @@ it("shows what each member wears, each item under its slot", async () => {
   ]);
   expect(rows()[1]).toEqual([
     "Ann",
-    "Master's Bow 6.2",
+    "Master's Bow 6.2Multishot PASSIVE_BOW",
     "–",
     "Unknown item",
     "–",
@@ -108,12 +108,49 @@ it("shows what each member wears, each item under its slot", async () => {
     "–",
     "–",
   ]);
-  expect(titles(1)).toEqual(["Master's Bow", "Unknown item", "UNIQUE_MOUNT"]);
-  expect(icons(1)).toEqual(["/icons/T6_2H_BOW@2.png", "/icons/UNIQUE_MOUNT.png"]);
+  expect(titles(1)).toEqual([
+    "Master's Bow",
+    "Multishot",
+    "PASSIVE_BOW",
+    "Unknown item",
+    "UNIQUE_MOUNT",
+  ]);
+  expect(icons(1)).toEqual([
+    "/icons/T6_2H_BOW@2.png",
+    "/spell-icons/MULTISHOT.png",
+    "/spell-icons/PASSIVE_BOW.png",
+    "/icons/UNIQUE_MOUNT.png",
+  ]);
   expect(rows()[2]).toEqual([
     "Name not known yet",
     "Shows when they come into your sight. To see it now, open it in the game's party finder.",
   ]);
+});
+
+it("follows the spells, and shows a sign for one without a picture", async () => {
+  await open(read());
+  const next = read();
+  next.members[1].gear[0].spells = [
+    { spell: "MULTISHOT", name: "Multishot" },
+    { spell: "SPEEDSHOT", name: "Speed Shot" },
+  ];
+  api.getParty.mockResolvedValue(next);
+  await settle(1000);
+  expect(titles(1).slice(0, 4)).toEqual([
+    "Master's Bow",
+    "Multishot",
+    "Speed Shot",
+    "Unknown item",
+  ]);
+  const picture = document.querySelector('img[src="/spell-icons/SPEEDSHOT.png"]');
+  picture?.dispatchEvent(new Event("error"));
+  flush();
+  expect(icons(1)).toEqual([
+    "/icons/T6_2H_BOW@2.png",
+    "/spell-icons/MULTISHOT.png",
+    "/icons/UNIQUE_MOUNT.png",
+  ]);
+  expect(rows()[1][1]).toContain("✦Speed Shot");
 });
 
 it("fills the row of a member whose equipment is not known", async () => {
@@ -131,14 +168,16 @@ it("follows what changes", async () => {
     { name: "Hero", self: true, gear: [] },
     {
       ...next.members[1],
-      gear: next.members[1].gear.map((g, i) => (i === 0 ? { item: "T4_2H_AXE", name: "Axe" } : g)),
+      gear: next.members[1].gear.map((g, i) =>
+        i === 0 ? { item: "T4_2H_AXE", name: "Axe", spells: [] } : g,
+      ),
     },
   ];
   api.getParty.mockResolvedValue(next);
   await settle(1000);
   expect(rows()[0]).toEqual([
     "Hero (you)",
-    "Change maps, or open your equipment in the game's party finder.",
+    "Choose another spell in your equipment, or change maps.",
   ]);
   expect(rows()[1][1]).toBe("Axe 4.0");
   expect(icons(1)[0]).toBe("/icons/T4_2H_AXE.png");

@@ -757,6 +757,10 @@ const (
 	// map, with the name in parameters[0].
 	OperationGetPartyMemberCluster = 546
 
+	// OperationChangeEquipmentSpell is the client request to choose another spell of an item
+	// that the player wears: [1] tells an active one from a passive one, and [3] is the spell.
+	OperationChangeEquipmentSpell = 270
+
 	// OperationInventoryMoveItem is the client request to move one stack of items:
 	// parameters[0] is the slot and parameters[1] the container that it leaves,
 	// and parameters[3] and parameters[4] those that it goes to.

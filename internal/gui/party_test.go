@@ -16,10 +16,12 @@ func TestPartyDTO(t *testing.T) {
 	member := func(name string, self bool, items ...string) handlers.MemberGear {
 		return handlers.MemberGear{PartyMember: handlers.PartyMember{Name: name, Self: self}, Items: items}
 	}
+	ann := member("Ann", false, "T6_2H_BOW@2", "", "#77", "", "", "", "", "UNIQUE_MOUNT", "", "")
+	ann.Spells = [][]handlers.GearSpell{0: {{UniqueName: "MULTISHOT", Name: "Multishot"}, {UniqueName: "PASSIVE_BOW"}}, 9: nil}
 	got, err := json.MarshalIndent(toPartyDTO([]handlers.MemberGear{
 		member("Hero", true, "T8_MAIN_SWORD@1", "T4_OFF_SHIELD", "T4_HEAD_CLOTH_SET1", "T4_ARMOR_CLOTH_SET1", "T4_SHOES_CLOTH_SET1",
 			"T4_BAG", "T4_CAPE", "T3_MOUNT_HORSE", "T4_POTION_HEAL", "T7_MEAL_OMELETTE@3"),
-		member("Ann", false, "T6_2H_BOW@2", "", "#77", "", "", "", "", "UNIQUE_MOUNT", "", ""),
+		ann,
 		member("", false),
 	}, func(unique string) string {
 		return map[string]string{"T8_MAIN_SWORD@1": "Elder's Broadsword", "T6_2H_BOW@2": "Master's Bow", "#77": "wrong"}[unique]
@@ -60,7 +62,7 @@ func TestGetParty(t *testing.T) {
 		t.Error("the page does not know that there is a party")
 	}
 	sess.gear = []handlers.MemberGear{{PartyMember: handlers.PartyMember{Name: "Hero"}, Items: []string{"T4_BAG"}}}
-	if got := must(svc.GetParty()); len(got.Members) != 1 || got.Members[0].Gear[0] != (GearItemDTO{"T4_BAG", "item T4_BAG"}) {
+	if got := must(svc.GetParty()); len(got.Members) != 1 || got.Members[0].Gear[0].Name != "item T4_BAG" {
 		t.Errorf("party = %+v", got)
 	}
 }

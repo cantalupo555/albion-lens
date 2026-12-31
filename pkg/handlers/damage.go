@@ -220,12 +220,13 @@ func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params
 		}
 		if key, _, ok := h.fighterOf(object); ok {
 			h.damage.setWeapon(key, numbers(params, 40))
-			h.setGear(key, numbers(params, 40))
+			h.setLook(key, numbers(params, 40), numbers(params, 43))
 		}
 	case events.EventCharacterEquipmentChanged:
+		h.findLocalBySpell(object, numbers(params, 7), now)
 		if key, _, ok := h.fighterOf(object); ok {
 			h.damage.setWeapon(key, numbers(params, 2))
-			h.setGear(key, numbers(params, 2))
+			h.setLook(key, numbers(params, 2), numbers(params, 7))
 		}
 	case events.EventLeave:
 		h.damage.forget(object, now)
@@ -298,8 +299,8 @@ func (h *AlbionHandler) Meter() []Fighter {
 			continue
 		}
 		idle := Fighter{Name: e.Name, Self: e.Self}
-		if items, ok := h.gearOf(e); ok && items[0] != 0 {
-			idle.Weapon = h.uniqueName(items[0])
+		if worn, ok := h.gearOf(e); ok && worn.items[0] != 0 {
+			idle.Weapon = h.uniqueName(worn.items[0])
 		}
 		out = append(out, idle)
 	}

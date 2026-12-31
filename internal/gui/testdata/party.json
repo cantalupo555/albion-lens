@@ -6,43 +6,53 @@
       "gear": [
         {
           "item": "T8_MAIN_SWORD@1",
-          "name": "Elder's Broadsword"
+          "name": "Elder's Broadsword",
+          "spells": []
         },
         {
           "item": "T4_OFF_SHIELD",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T4_HEAD_CLOTH_SET1",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T4_ARMOR_CLOTH_SET1",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T4_SHOES_CLOTH_SET1",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T4_BAG",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T4_CAPE",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T3_MOUNT_HORSE",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T4_POTION_HEAL",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "T7_MEAL_OMELETTE@3",
-          "name": ""
+          "name": "",
+          "spells": []
         }
       ]
     },
@@ -52,43 +62,62 @@
       "gear": [
         {
           "item": "T6_2H_BOW@2",
-          "name": "Master's Bow"
+          "name": "Master's Bow",
+          "spells": [
+            {
+              "spell": "MULTISHOT",
+              "name": "Multishot"
+            },
+            {
+              "spell": "PASSIVE_BOW",
+              "name": "PASSIVE_BOW"
+            }
+          ]
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "#77",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "UNIQUE_MOUNT",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         },
         {
           "item": "",
-          "name": ""
+          "name": "",
+          "spells": []
         }
       ]
     },

@@ -855,6 +855,9 @@ func TestPartyOperationCodes(t *testing.T) {
 	if OperationGetCharacterEquipment != 143 || OperationGetPartyMemberCluster != 546 {
 		t.Errorf("codes = %d and %d, want 143 and 546", OperationGetCharacterEquipment, OperationGetPartyMemberCluster)
 	}
+	if OperationChangeEquipmentSpell != 270 {
+		t.Errorf("code = %d, want 270", OperationChangeEquipmentSpell)
+	}
 	for code, want := range map[EventCode]int{EventPartyFinderUpdate: 371, EventPartyFinderEquipmentSnapshot: 373} {
 		if int(code) != want {
 			t.Errorf("event = %d, want %d", code, want)

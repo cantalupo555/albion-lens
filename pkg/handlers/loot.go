@@ -130,7 +130,8 @@ func (f *lootHistory) split(now time.Time) {
 
 // itemStack is a stack of items that the game described.
 type itemStack struct {
-	item, amount, quality, value int64 // value is of one, in ten-thousandths of silver
+	item, amount, quality, value int64   // value is of one, in ten-thousandths of silver
+	active, passive              []int64 // the spells chosen in equipment
 }
 
 // wholeStack asks for all of a stack, whose size may not be known yet.
@@ -190,19 +191,24 @@ func (h *AlbionHandler) handleChestSource(params photon.Params) {
 }
 
 // handleItemStack keeps a stack of items: [0] is its object, [1] the item, [2] how
-// many and [4] the value of one. Equipment has its quality in [7], where other
-// kinds have something else.
+// many and [4] the value of one. Equipment has its quality in [7] and the spells that
+// are chosen in it in [9] and [10], where other kinds have something else.
 func (h *AlbionHandler) handleItemStack(params photon.Params, equipment bool) {
 	s := itemStack{item: number(params, 1), amount: number(params, 2), value: max(0, number(params, 4))}
 	if equipment {
 		s.quality = number(params, 7)
+		s.active, s.passive = numbers(params, 9), numbers(params, 10)
 	}
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	if h.looting.stacks == nil {
 		h.looting.stacks = make(map[int64]itemStack)
 	}
-	h.looting.stacks[number(params, 0)] = s
+	object := number(params, 0)
+	h.looting.stacks[object] = s
+	if object == h.askedSpell.object && h.nowFunc().Sub(h.askedSpell.at) < spellAnswerWait {
+		h.choseSpells(s)
+	}
 }
 
 // handleOpenContainer starts to follow a bag or chest. [0] is its object, [1] its id
