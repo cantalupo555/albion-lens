@@ -21,6 +21,9 @@ type partyRoster struct {
 	// listed has the user ids of the last full PartyJoined list. It lets setLocal
 	// keep a party list that arrived before OpJoin, unlike partial cluster lists.
 	listed map[string]bool
+	// named has the names of members that came without their user ids, from the party finder
+	// of the game or from what it asks when a map loads.
+	named []string
 	// names and before hold the names of the characters described on this map and
 	// the one before, by user id. The game describes players before the party list.
 	names, before map[string]string
@@ -41,6 +44,7 @@ func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 		if characterChanged {
 			p.localGUID = ""
 			p.members = nil
+			p.named = nil
 		}
 		p.listed = nil
 		return
@@ -48,6 +52,7 @@ func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	if characterChanged || (p.localGUID != "" && p.localGUID != guid) {
 		if !p.listed[guid] {
 			p.members = nil
+			p.named = nil
 		}
 	}
 	p.listed = nil
@@ -90,6 +95,42 @@ func (p *partyRoster) setMembers(guids, names []string) {
 	}
 	p.members = members
 	p.listed = listed
+	p.named = nil
+}
+
+// setFinder takes the names of the whole party. Members who are not there have left. The
+// user id comes from the characters seen on this or the previous map.
+func (p *partyRoster) setFinder(names []string, leader, leaderName string) {
+	p.named = names
+	for guid, name := range p.members {
+		if name != "" && !slices.Contains(names, name) {
+			delete(p.members, guid)
+			delete(p.listed, guid)
+		}
+	}
+	p.findNamed()
+	if slices.Contains(names, leaderName) {
+		p.addMember(leader, leaderName)
+	}
+}
+
+// addNamed adds one member by name.
+func (p *partyRoster) addNamed(name string) {
+	if !slices.Contains(p.named, name) {
+		p.named = append(p.named, name)
+		p.findNamed()
+	}
+}
+
+// findNamed looks for the user ids of the named members among the characters seen.
+func (p *partyRoster) findNamed() {
+	for _, seen := range []map[string]string{p.before, p.names} {
+		for guid, name := range seen {
+			if slices.Contains(p.named, name) {
+				p.addMember(guid, name)
+			}
+		}
+	}
 }
 
 // resolveName keeps the name the game sent, falling back to the known member
@@ -123,9 +164,13 @@ func (p *partyRoster) removeMember(guid string) {
 		return
 	}
 	if p.localGUID == "" || guid == p.localGUID {
-		p.members = nil
-		p.listed = nil
+		p.clearMembers()
 		return
+	}
+	if name := p.members[guid]; name != "" {
+		p.named = slices.DeleteFunc(p.named, func(n string) bool { return n == name })
+	} else {
+		p.named = nil // it can be any of them
 	}
 	delete(p.members, guid)
 	delete(p.listed, guid)
@@ -134,6 +179,7 @@ func (p *partyRoster) removeMember(guid string) {
 // clearMembers forgets the party while keeping the local user id.
 func (p *partyRoster) clearMembers() {
 	p.members = nil
+	p.named = nil
 	p.listed = nil
 }
 
@@ -147,8 +193,8 @@ func (p *partyRoster) learnName(guid, name string) {
 		p.names = make(map[string]string)
 	}
 	p.names[guid] = name
-	if _, ok := p.members[guid]; ok {
-		p.members[guid] = name
+	if _, ok := p.members[guid]; ok || slices.Contains(p.named, name) {
+		p.addMember(guid, name)
 	}
 }
 
@@ -181,7 +227,19 @@ type PartyMember struct {
 func (h *AlbionHandler) Party() []PartyMember {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	return h.partyLocked()
+	var out []PartyMember
+	for _, e := range h.partyLocked() {
+		out = append(out, e.PartyMember)
+	}
+	return out
+}
+
+// PartyUnknown tells that the player is in a party, but not who else is in it. A map that
+// loads brings only the leader, who can be the player.
+func (h *AlbionHandler) PartyUnknown() bool {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	return len(h.party.members) > 0 && len(h.partyLocked()) == 0
 }
 
 // partySize counts the players of the party with the local one, so it is 1 without a
@@ -190,19 +248,43 @@ func (h *AlbionHandler) partySize() int {
 	return max(1, len(h.partyLocked()))
 }
 
+type partyEntry struct {
+	PartyMember
+	key string // the user id, localFighter, or nameKey while the user id is not known
+}
+
+// nameKey is the key of a member whose user id is not known.
+func nameKey(name string) string {
+	return "name:" + name
+}
+
 // partyLocked is Party for a caller that holds fameMu.
-func (h *AlbionHandler) partyLocked() []PartyMember {
+func (h *AlbionHandler) partyLocked() []partyEntry {
 	player := h.GetLocalPlayer()
-	var members []PartyMember
+	var members []partyEntry
 	found := h.party.localGUID != "" || player == ""
 	for guid, name := range h.party.members {
 		if guid == h.party.localGUID || (player != "" && name == player) {
 			found = true
 			continue
 		}
-		members = append(members, PartyMember{Name: name})
+		members = append(members, partyEntry{PartyMember{Name: name}, guid})
 	}
-	slices.SortFunc(members, func(a, b PartyMember) int {
+	unnamed := 0 // members with a user id who can be the ones that only have a name
+	for _, name := range h.party.named {
+		if name != player && !slices.ContainsFunc(members, func(e partyEntry) bool { return e.Name == name }) {
+			members = append(members, partyEntry{PartyMember{Name: name}, nameKey(name)})
+			unnamed++
+		}
+	}
+	members = slices.DeleteFunc(members, func(e partyEntry) bool {
+		if e.Name != "" || unnamed == 0 {
+			return false
+		}
+		unnamed--
+		return true
+	})
+	slices.SortFunc(members, func(a, b partyEntry) int {
 		if (a.Name == "") != (b.Name == "") { // the unknown ones last
 			return cmp.Compare(b.Name, a.Name)
 		}
@@ -217,7 +299,7 @@ func (h *AlbionHandler) partyLocked() []PartyMember {
 	if h.party.localGUID == "" && player == "" {
 		return members // the player is one of them, but not known yet
 	}
-	return slices.Insert(members, 0, PartyMember{Name: player, Self: true})
+	return slices.Insert(members, 0, partyEntry{PartyMember{Name: player, Self: true}, localFighter})
 }
 
 // handlePartyJoined handles EventPartyJoined (230). The game lists the party
@@ -230,6 +312,7 @@ func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.setMembers(guids, names)
+	h.forgetGear()
 	h.party.joined, h.party.onMap = h.nowFunc(), false
 	h.partyChanged()
 }
@@ -257,6 +340,7 @@ func (h *AlbionHandler) handlePartyPlayerLeft(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.removeMember(guid)
+	h.forgetGear()
 }
 
 // handlePartyDisbanded handles EventPartyDisbanded (231).
@@ -264,6 +348,7 @@ func (h *AlbionHandler) handlePartyDisbanded() {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.clearMembers()
+	h.forgetGear()
 }
 
 // handlePartyOnClusterPartyJoined handles EventPartyOnClusterPartyJoined (242),
@@ -303,6 +388,40 @@ func (h *AlbionHandler) handlePartyRole(params photon.Params) {
 	if h.party.onMap {
 		h.identifyByParty(guid)
 	}
+	h.partyChanged()
+}
+
+// handleFinderUpdate handles EventPartyFinderUpdate (371), which the game sends while its
+// party finder is open. [1] tells the player's own party from the others, which are
+// ignored. [2] and [4] are the user id and name of the leader, and [5] the names of all
+// members, on any map. It completes a party that was formed before the app started.
+func (h *AlbionHandler) handleFinderUpdate(params photon.Params) {
+	names := slices.DeleteFunc(slices.Clone(getStrings(params, 5)), func(n string) bool { return n == "" })
+	if number(params, 1) != 1 || len(names) == 0 {
+		return
+	}
+	player := h.GetLocalPlayer()
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	if player != "" && !slices.Contains(names, player) {
+		return
+	}
+	h.party.setFinder(names, getGUID(params, 2), getString(params, 4))
+	h.forgetGear()
+	h.partyChanged()
+}
+
+// handleMemberCluster handles the request of the game about a member of the party who is
+// on another map (546), sent when a map loads. Only the name in [0] is used: the answer,
+// which tells the map of that member, is never read.
+func (h *AlbionHandler) handleMemberCluster(params photon.Params) {
+	name := getString(params, 0)
+	if name == "" {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.party.addNamed(name)
 	h.partyChanged()
 }
 

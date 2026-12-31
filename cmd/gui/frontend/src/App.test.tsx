@@ -101,6 +101,8 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
+vi.mock("./views/Party", () => ({ default: () => <div>MockParty</div> }));
+
 vi.mock("./views/Damage", () => ({
   default: () => {
     if (h.throwDamage) throw new Error("damage boom");
@@ -320,6 +322,7 @@ describe("App wiring", () => {
       ["gathering", "MockGathering", "Gathering"],
       ["loot", "MockLoot", "Loot"],
       ["damage", "MockDamage", "Damage meter"],
+      ["party", "MockParty", "Party"],
     ] as const) {
       h.store.setActiveView(view);
       const seeded = renderToString(() => createComponent(App, {}));

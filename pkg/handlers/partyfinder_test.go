@@ -1,0 +1,150 @@
+package handlers
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/cantalupo555/albion-lens/pkg/events"
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
+
+func TestPartyFromFinder(t *testing.T) {
+	hero, ann, bob, cid := testGUID(1), testGUID(2), testGUID(3), testGUID(4)
+	var h *AlbionHandler
+	finder := func(own byte, leader []byte, names ...string) {
+		sendEvent(h, events.EventPartyFinderUpdate, photon.MapParams{1: own, 2: leader, 4: names[0], 5: names})
+	}
+	wears := func(first int32) []int32 { return []int32{first, 0, 0, 0, 0, 0, 0, 0, 0, 0} }
+	opens := func(name string, first int32) {
+		sendEvent(h, events.EventPartyFinderEquipmentSnapshot, photon.MapParams{0: name, 1: wears(first)})
+	}
+	sees := func(guid []byte, name string) {
+		sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(10), 1: name, 7: guid})
+	}
+	leaves := func(guid []byte) { sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: guid}) }
+	check := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, m := range h.PartyGear() {
+			text := m.Name
+			if m.Self {
+				text += "*"
+			}
+			if m.Items != nil {
+				text += m.Items[0]
+			}
+			got = append(got, text)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: party = %q, want %q", when, got, want)
+		}
+	}
+	// start is a map that loads for a player who was already in a party led by leader.
+	start := func(leader []byte) {
+		h = NewAlbionHandler()
+		joinLocal(h, "Hero", hero)
+		sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: leader})
+	}
+
+	start(hero)
+	check("only the leader is told, and it is the player")
+	unknown := func(want bool) {
+		t.Helper()
+		if got := h.PartyUnknown(); got != want {
+			t.Errorf("party unknown = %v, want %v", got, want)
+		}
+	}
+	unknown(true)
+	finder(0, ann, "Ann", "Bob")
+	finder(1, ann, "Ann", "Bob")
+	check("the party of others")
+	finder(1, hero, "Hero", "Bob", "Ann")
+	check("own party", "Hero*", "Ann", "Bob")
+	unknown(false)
+	opens("Ann", 5)
+	opens("Hero", 6)
+	opens("Stranger", 7)
+	finder(1, hero, "Hero", "Bob", "Ann") // the game sends it many times
+	check("equipment opened", "Hero*#6", "Ann#5", "Bob")
+	sees(ann, "Ann")
+	sees(cid, "Stranger")
+	check("the user id is known later", "Hero*#6", "Ann#5", "Bob")
+	if !h.party.isMember(string(ann)) || h.party.isMember(string(cid)) {
+		t.Error("want Ann as a member by user id, and not the stranger")
+	}
+	leaves(ann)
+	check("Ann left", "Hero*#6", "Bob")
+	finder(1, hero, "Hero", "Bob", "Ann")
+	check("Ann is back", "Hero*#6", "Ann", "Bob")
+	opens("Bob", 8)
+	leaves(bob) // nobody told who has this user id
+	check("someone unknown left", "Hero*#6", "Ann")
+	if len(h.gear) != 1 {
+		t.Errorf("gear of %d players, want only the player's own", len(h.gear))
+	}
+	finder(1, hero, "Hero", "Bob")
+	check("the list has no Ann", "Hero*#6", "Bob")
+	sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
+	check("disbanded")
+	unknown(false)
+
+	start(ann)
+	check("another player leads", "Hero*", "")
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: bob})
+	finder(1, ann, "Ann", "Hero", "Bob")
+	check("nobody shows twice", "Hero*", "Ann", "Bob")
+	if h.party.name(string(ann)) != "Ann" {
+		t.Error("the leader's user id has no name")
+	}
+	if !h.party.isMember(string(bob)) {
+		t.Error("the finder dropped a member whose name was not known")
+	}
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: cid})
+	check("one more without a name", "Hero*", "Ann", "Bob", "")
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: cid, 2: "Cid"})
+	check("one joins", "Hero*", "Ann", "Bob", "Cid")
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, cid), 9: []string{"Hero", "Cid"}})
+	check("another party", "Hero*", "Cid")
+
+	asks := func(name string) {
+		h.OnRequest(byte(events.OperationGetPartyMemberCluster&0xff), photon.MapParams{0: name, events.ParamOperationCode: int16(events.OperationGetPartyMemberCluster)})
+	}
+	start(hero)
+	asks("Ann")
+	asks("Ann")
+	asks("")
+	check("the game asks about a member", "Hero*", "Ann")
+	if len(h.party.named) != 1 {
+		t.Errorf("named = %q, want Ann once", h.party.named)
+	}
+	start(ann)
+	asks("Ann")
+	check("the game asks about the leader", "Hero*", "Ann")
+	start(hero)
+	sees(bob, "Bob")
+	asks("Bob")
+	if !h.party.isMember(string(bob)) {
+		t.Error("the game asked about Bob, who was seen before")
+	}
+
+	start(hero)
+	sees(bob, "Bob")
+	finder(1, hero, "Hero", "Bob")
+	if !h.party.isMember(string(bob)) {
+		t.Error("Bob was seen before, so the user id is known")
+	}
+	finder(1, hero, "Hero", "Ann")
+	joinLocal(h, "Hero", hero)
+	check("the same player on another map", "Hero*", "Ann")
+	joinLocal(h, "Other", cid)
+	check("another character")
+	finder(1, cid, "Other", "Ann")
+	joinLocal(h, "Third", nil)
+	check("another character without a user id")
+
+	h = NewAlbionHandler()
+	finder(0, bob, "Bob", "Cid")
+	check("others, and the player is not known yet")
+	finder(1, ann, "Ann", "Hero")
+	check("the player is not known yet", "Ann", "Hero")
+}

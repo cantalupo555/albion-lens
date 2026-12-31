@@ -560,6 +560,32 @@ export interface DamageDTO {
   error: string;
 }
 
+/** The item of one slot. */
+export interface GearItemDTO {
+  item: string; // unique name, empty for an empty slot, or "#" and a number when it has none
+  name: string;
+}
+
+export interface MemberGearDTO {
+  name: string; // empty until it is known
+  self: boolean;
+  // Main hand, off hand, head, chest, shoes, bag, cape, mount, potion and food, or empty
+  // until the game described the player.
+  gear: GearItemDTO[];
+}
+
+export interface PartyDTO {
+  members: MemberGearDTO[]; // the local player first; empty without a party
+  unknown: boolean; // there is a party, but not yet who is in it
+  error: string;
+}
+
+export const METHOD_GET_PARTY = "github.com/cantalupo555/albion-lens/internal/gui.Service.GetParty";
+
+export function getParty(): Promise<PartyDTO> {
+  return Call.ByName(METHOD_GET_PARTY) as Promise<PartyDTO>;
+}
+
 export const METHOD_GET_RUN_CHESTS =
   "github.com/cantalupo555/albion-lens/internal/gui.Service.GetRunChests";
 

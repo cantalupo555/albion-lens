@@ -312,6 +312,30 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 	}
 }
 
+func TestManagerHandlePartyUnknown(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	mgr := session.New(session.Options{
+		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
+	})
+	handle := NewManagerHandle(mgr)
+	if handle.PartyUnknown() {
+		t.Error("a party without a handler")
+	}
+	_ = handle.Start() // capture fails, but the handler is there
+	hero := bytes.Repeat([]byte{1}, 16)
+	h := mgr.Service().Handler()
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int64(7), 1: hero, 2: "Hero"})
+	if handle.PartyUnknown() {
+		t.Error("a party before the game told of one")
+	}
+	h.OnEvent(byte(events.EventPartyOnClusterPartyJoined), photon.MapParams{
+		0: hero, events.ParamEventCode: int16(events.EventPartyOnClusterPartyJoined),
+	})
+	if !handle.PartyUnknown() {
+		t.Error("the map told of a party, whose members are not known")
+	}
+}
+
 func TestManagerHandleFighters(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	mgr := session.New(session.Options{
@@ -325,6 +349,9 @@ func TestManagerHandleFighters(t *testing.T) {
 	}
 	if got := handle.Fighters(); len(got) != 0 {
 		t.Errorf("fighters without a handler = %+v", got)
+	}
+	if got := handle.PartyGear(); len(got) != 0 {
+		t.Errorf("party without a handler = %+v", got)
 	}
 	_ = handle.Start() // capture fails, but the handler is there
 	h := mgr.Service().Handler()
@@ -341,6 +368,9 @@ func TestManagerHandleFighters(t *testing.T) {
 		8: bytes.Repeat([]byte{2}, 16), 9: []string{"Ally"},
 		events.ParamEventCode: int16(events.EventPartyJoined),
 	})
+	if got := handle.PartyGear(); len(got) != 2 || got[1].Name != "Ally" {
+		t.Errorf("party = %+v, want Hero and Ally", got)
+	}
 	setup("party", handlers.DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Ally"}})
 	h.OnEvent(byte(events.EventHealthUpdate), photon.MapParams{
 		0: int64(9), 2: float32(-100), 3: float32(500), 6: int64(7),

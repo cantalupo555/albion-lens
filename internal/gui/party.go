@@ -1,0 +1,63 @@
+package gui
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/cantalupo555/albion-lens/pkg/handlers"
+)
+
+// PartyDTO carries the players of the party and what they wear.
+type PartyDTO struct {
+	Members []MemberGearDTO `json:"members"` // the local player first; empty without a party
+	// Unknown tells that there is a party, but the game did not tell yet who is in it.
+	Unknown bool   `json:"unknown"`
+	Error   string `json:"error"` // always empty, like the pages that read files have it
+}
+
+// MemberGearDTO is what one player wears.
+type MemberGearDTO struct {
+	Name string `json:"name"` // empty until it is known
+	Self bool   `json:"self"`
+	// Gear has the main hand, off hand, head, chest, shoes, bag, cape, mount, potion and
+	// food. It is empty until the game described the player.
+	Gear []GearItemDTO `json:"gear"`
+}
+
+// GearItemDTO is the item of one slot. Item is its unique name, empty for an empty slot,
+// or "#" and a number when the game's files do not have it. Name is the one that players
+// know.
+type GearItemDTO struct {
+	Item string `json:"item"`
+	Name string `json:"name"`
+}
+
+// GetParty returns the players of the party and what they wear. The page asks for it
+// while it is open, so it is not part of the snapshot.
+func (s *Service) GetParty() (PartyDTO, error) {
+	s.mu.Lock()
+	sess := s.session
+	s.mu.Unlock()
+	if sess == nil {
+		return PartyDTO{}, errors.New("gui: session not started")
+	}
+	out := toPartyDTO(sess.PartyGear(), sess.ItemName)
+	out.Unknown = sess.PartyUnknown()
+	return out, nil
+}
+
+func toPartyDTO(members []handlers.MemberGear, itemName func(string) string) PartyDTO {
+	out := PartyDTO{Members: make([]MemberGearDTO, 0, len(members))}
+	for _, m := range members {
+		dto := MemberGearDTO{Name: m.Name, Self: m.Self, Gear: make([]GearItemDTO, 0, len(m.Items))}
+		for _, item := range m.Items {
+			name := ""
+			if item != "" && !strings.HasPrefix(item, "#") {
+				name = itemName(item)
+			}
+			dto.Gear = append(dto.Gear, GearItemDTO{Item: item, Name: name})
+		}
+		out.Members = append(out.Members, dto)
+	}
+	return out
+}

@@ -750,6 +750,13 @@ const (
 	// player.
 	OperationJoin = 2
 
+	// OperationGetCharacterEquipment is the response when the player inspects someone.
+	OperationGetCharacterEquipment = 143
+
+	// OperationGetPartyMemberCluster is the client request about a party member on another
+	// map, with the name in parameters[0].
+	OperationGetPartyMemberCluster = 546
+
 	// OperationInventoryMoveItem is the client request to move one stack of items:
 	// parameters[0] is the slot and parameters[1] the container that it leaves,
 	// and parameters[3] and parameters[4] those that it goes to.

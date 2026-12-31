@@ -7,12 +7,12 @@ const [hidden, setHidden] = createSignal(false);
 
 /** The one thing to do next so that every hit counts, or nothing. */
 function hint(setup: DamageSetupDTO): string {
-  const rejoin = "If you are in a party, leave it and join again.";
+  const party = "If you are in a party, open the game's party finder.";
   if (!setup.self) {
-    return `Open your profile in the game.${setup.party ? "" : ` ${rejoin}`}`;
+    return `Open your profile in the game.${setup.party ? "" : ` ${party}`}`;
   }
   if (!setup.party) {
-    return rejoin;
+    return party;
   }
   return setup.waiting.length > 0 ? `Get close to ${setup.waiting.join(", ")}.` : "";
 }

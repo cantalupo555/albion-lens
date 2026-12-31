@@ -220,10 +220,12 @@ func (h *AlbionHandler) handleCombat(code events.EventCode, params photon.Params
 		}
 		if key, _, ok := h.fighterOf(object); ok {
 			h.damage.setWeapon(key, numbers(params, 40))
+			h.setGear(key, numbers(params, 40))
 		}
 	case events.EventCharacterEquipmentChanged:
 		if key, _, ok := h.fighterOf(object); ok {
 			h.damage.setWeapon(key, numbers(params, 2))
+			h.setGear(key, numbers(params, 2))
 		}
 	case events.EventLeave:
 		h.damage.forget(object, now)
@@ -307,19 +309,6 @@ func (h *AlbionHandler) SetDamageResetOnMap(on bool) {
 	h.damageResetOnMap.Store(on)
 }
 
-// ownWeapon returns the weapon of the local player from the Join response, which has
-// the objects of the equipment in [52]. The game describes them right before it, so it
-// is read before the map change forgets them.
-func (h *AlbionHandler) ownWeapon(params photon.Params) int64 {
-	h.fameMu.Lock()
-	defer h.fameMu.Unlock()
-	objects := numbers(params, 52)
-	if len(objects) == 0 {
-		return 0
-	}
-	return h.looting.stacks[objects[0]].item
-}
-
 // DamageSetup tells what the damage meter still misses after a start in the middle of a
 // map. A map change brings all of it.
 type DamageSetup struct {
@@ -338,7 +327,7 @@ func (h *AlbionHandler) DamageSetup() DamageSetup {
 	if h.party.localGUID != "" && !h.party.midMap { // it came when a map loaded
 		return DamageSetup{}
 	}
-	out := DamageSetup{MidMap: true, Self: h.localObject != 0, Party: len(h.party.members) > 0}
+	out := DamageSetup{MidMap: true, Self: h.localObject != 0, Party: len(h.party.members)+len(h.party.named) > 0}
 	local := h.GetLocalPlayer()
 	if local == "" {
 		return out // one of the members is the player, and there is no telling which
@@ -347,9 +336,9 @@ func (h *AlbionHandler) DamageSetup() DamageSetup {
 	for _, a := range h.damage.actors {
 		seen[a.guid] = true
 	}
-	for guid, name := range h.party.members {
-		if name != "" && name != local && !seen[guid] {
-			out.Waiting = append(out.Waiting, name)
+	for _, e := range h.partyLocked() {
+		if e.Name != "" && !e.Self && !seen[e.key] {
+			out.Waiting = append(out.Waiting, e.Name)
 		}
 	}
 	slices.Sort(out.Waiting)

@@ -294,7 +294,7 @@ it("hints at what is missing, by what is known so far", async () => {
     await settle(1000);
   };
   const profile = "Open your profile in the game.";
-  const party = "If you are in a party, leave it and join again.";
+  const party = "If you are in a party, open the game's party finder.";
 
   await open(read());
   await setup({});

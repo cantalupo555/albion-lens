@@ -39,6 +39,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 - Loot page in the desktop app: what you took from mobs, chests and players, with estimated value, source and map, and in a separate tab what people near you took, which you can export to a file
 - Random and Corrupted Dungeons, Abyssal Depths, Expeditions, Hellgates, the Mists with their Knightfall Abbey, and Ancient Lands, from the entrance to the exit: kind, enemies, tier and level, floors, party, size, rarity and closing time of the Mists, fame, ReSpec, silver, faction points, standings, the chests that you opened and the estimated value of the loot, also per hour
 - Damage meter in the desktop app: damage, healing, DPS and HPS of you and your party, with a summary to paste in the chat
+- Party page in the desktop app: the equipment of each member of your party
 - Item names in loot events
 - Notice of new versions in the desktop app, which can be turned off in Settings
 - Discovery mode, which finds event codes that are still unknown
