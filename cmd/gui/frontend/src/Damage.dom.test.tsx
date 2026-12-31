@@ -283,42 +283,37 @@ it("resets on each map only when it is chosen, and remembers it", async () => {
 
 it("hints at what is missing, by what is known so far", async () => {
   const box = () => document.querySelector("#damage-hints");
-  const hints = () =>
-    [...document.querySelectorAll("#damage-hints dl > div")].map((div) => div.textContent);
-  const game = (online: boolean, player = "") => {
-    applySnapshot({ ...emptySnapshot(), online, player });
+  const hint = () => document.querySelector("#damage-hints p")?.textContent;
+  const says = (what: string) => `To count everyone's damage: ${what} Or change maps together.`;
+  const game = (online: boolean) => {
+    applySnapshot({ ...emptySnapshot(), online });
     flush();
   };
   const setup = async (more: Partial<DamageDTO["setup"]>) => {
     api.getDamage.mockResolvedValue({ ...read(), setup: { ...ready, mid_map: true, ...more } });
     await settle(1000);
   };
-  const party = "Are you in a party? Leave it and join again, and Albion Lens learns who is in it.";
+  const profile = "Open your profile in the game.";
+  const party = "If you are in a party, leave it and join again.";
 
   await open(read());
   await setup({});
   expect(box()).toBeNull(); // the game is closed
   game(true);
   expect(box()?.parentElement?.getAttribute("role")).toBe("status");
-  expect(hints()).toEqual([
-    "You Open your profile in the game, where your attributes are. Your damage then counts from the first hit.",
-    party,
-  ]);
+  expect(hint()).toBe(says(`${profile} ${party}`));
+  await setup({ party: true, waiting: ["Ally"] });
+  expect(hint()).toBe(says(profile)); // one thing at a time
   await setup({ self: true });
-  expect(hints()).toEqual([
-    "You Your damage already counts. Gain some fame or pick up silver alone, and your name appears.",
-    party,
-  ]);
-  game(true, "Hero");
-  expect(hints()).toEqual([party]);
+  expect(hint()).toBe(says(party));
   await setup({ self: true, party: true, waiting: ["Ally", "Bob"] });
-  expect(hints()).toEqual(["Ally, Bob Damage counts once they come into your sight again."]);
+  expect(hint()).toBe(says("Get close to Ally, Bob."));
   await setup({ self: true, party: true });
   expect(box()).toBeNull(); // nothing is missing
   await setup({ mid_map: false });
   expect(box()).toBeNull(); // a map loaded
   await setup({});
-  expect(hints()).toHaveLength(2);
+  expect(hint()).toBe(says(`${profile} ${party}`));
   press("Hide");
   expect(box()).toBeNull();
   await open(read()); // after a look at another page
