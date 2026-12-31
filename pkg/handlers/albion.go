@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -457,6 +458,9 @@ type AlbionHandler struct {
 	// gear has the items that the local player and the party wear, by the same keys as
 	// damage.weapons. fameMu protects it.
 	gear map[string]outfit
+	// itemPower has the average item power of the players of the party, by name. fameMu
+	// protects it.
+	itemPower map[string]ItemPower
 	// damageResetOnMap is outside of the meter, since a server switch replaces that.
 	damageResetOnMap atomic.Bool
 	// localObject is the number of the local player on the current map, 0 until
@@ -2264,6 +2268,34 @@ func toFloat(v interface{}) (float64, bool) {
 		return float64(n), true
 	}
 	return 0, false
+}
+
+// floats reads one number with fractions, or a list of them.
+func floats(params photon.Params, key byte) []float64 {
+	if params == nil {
+		return nil
+	}
+	v, _ := params.GetAny(key)
+	var out []float64
+	add := func(v interface{}) {
+		n, _ := toFloat(v) // 0 keeps the place of what is not a number
+		out = append(out, n)
+	}
+	switch v := v.(type) {
+	case []float32:
+		for _, n := range v {
+			add(n)
+		}
+	case []float64:
+		return slices.Clone(v)
+	case []interface{}:
+		for _, n := range v {
+			add(n)
+		}
+	case float32, float64:
+		add(v)
+	}
+	return out
 }
 
 // dumpParams renders a parameter table as a compact, key-sorted string for debug
