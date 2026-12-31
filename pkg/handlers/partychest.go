@@ -70,6 +70,9 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 		}
 		h.looting.chests[object] = c
 	}
+	if number(params, 1) >= chestEmpty {
+		h.emptyFreeLocked(c, object)
+	}
 	var waiting []string
 	for _, guid := range unfinished {
 		if guid == "" || guid == h.party.localGUID {

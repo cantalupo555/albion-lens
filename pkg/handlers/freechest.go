@@ -34,6 +34,14 @@ func (h *AlbionHandler) openFreeLocked(bag *openBag) {
 	h.bookFreeLocked(bag, gone)
 }
 
+// emptyFreeLocked books what the chest still had when the player closed it, now that the
+// game tells that it is empty. Only the party could take it. The caller holds fameMu.
+func (h *AlbionHandler) emptyFreeLocked(c *partyChest, object int64) {
+	gone := c.left
+	c.left = nil
+	h.bookFreeLocked(&openBag{from: h.looting.sources[object], free: c}, gone)
+}
+
 // stacksLocked returns the known stacks that are in the bag. The caller holds fameMu.
 func (h *AlbionHandler) stacksLocked(bag *openBag) []itemStack {
 	var stacks []itemStack

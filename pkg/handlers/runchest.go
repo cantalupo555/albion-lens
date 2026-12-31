@@ -48,9 +48,12 @@ func (r *DungeonRun) findChest(key string) int {
 	return slices.IndexFunc(r.Chests, func(c RunChest) bool { return c.key == key })
 }
 
-// chestOpen is the state of a chest that someone opened, and a later one means that it
-// closed again.
-const chestOpen = 7
+// The states of a chest. It is empty when the last item left it, also while it still
+// belongs to the party. In the recordings, the end of that time did not change the state.
+const (
+	chestOpen  = 7
+	chestEmpty = 8
+)
 
 // updateRarity keeps the rarity of the chest [0] once it is open, from [13]. The game
 // leaves out the lowest one.
