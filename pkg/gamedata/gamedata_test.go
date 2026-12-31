@@ -78,6 +78,10 @@ func TestLoadReadsTheGame(t *testing.T) {
 			{"5100", "Brecilien Weald", "6", "MIS", "OPENPVP_RED"},
 			{"NEW-EXP", "New Expedition", "", "", "EXPEDITION"},
 		},
+		Spells: []Spell{
+			{"DUNGEON_01", ""}, {"DUNGEON_02", ""}, {"MISTS_01", ""}, {"ZONE_Q2", ""},
+			{"WHIRLWIND", "Whirlwind"}, {"WHIRLWIND", "Whirlwind"}, {"PASSIVE_SWORD", "Strong"}, {"NAMELESS", ""},
+		},
 		Challenges: []Challenge{{1, 1200, 600000}, {12, 1000, 500000}},
 		Ranks: []Rank{
 			{0, map[string]string{"Mountain": "Footman / Footwoman", "Caerleon": "Thug"}},
@@ -308,7 +312,11 @@ func TestLoadWithoutMobHealth(t *testing.T) {
 		{"gamedata": "<gamedata />"},
 		{"spells": strings.TrimSuffix(gametest.Spells, "</spells>")},
 	} {
-		if data := load(changes); len(data.MobHealth.Levels) != 0 || len(data.MobHealth.Zones) != 0 {
+		data := load(changes)
+		if broken := changes["spells"] != ""; (len(data.Spells) == 0) != broken {
+			t.Errorf("%v: %d spells", changes, len(data.Spells))
+		}
+		if len(data.MobHealth.Levels) != 0 || len(data.MobHealth.Zones) != 0 {
 			t.Errorf("%v: %+v", changes, data.MobHealth)
 		}
 	}

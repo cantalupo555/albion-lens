@@ -302,6 +302,34 @@ func readMobs(folder string) ([]Mob, map[string]string, error) {
 	return mobs, sources, err
 }
 
+// readSpells lists the spells in the order that gives each one its number, and the key of
+// the name of each. A spell that is channeled takes two numbers. The lists are empty when
+// the file cannot be read, since a missing spell would give the wrong number to the next.
+func readSpells(folder string) (spells []Spell, keys []string) {
+	err := parseFile(folder, spellsFile, func(decoder *xml.Decoder) error {
+		spell := false
+		return eachElement(decoder, func(depth int, element xml.StartElement) {
+			switch {
+			case depth == 2:
+				if spell = element.Name.Local != "colortag"; !spell {
+					return
+				}
+				unique, key := attribute(element, "uniquename"), attribute(element, "namelocatag")
+				if key == "" {
+					key = "@SPELLS_" + unique
+				}
+				spells, keys = append(spells, Spell{UniqueName: unique}), append(keys, key)
+			case depth == 3 && spell && element.Name.Local == "channelingspell":
+				spells, keys = append(spells, spells[len(spells)-1]), append(keys, keys[len(keys)-1])
+			}
+		})
+	})
+	if err != nil {
+		return nil, nil
+	}
+	return spells, keys
+}
+
 // readMobHealth finds the spells that the game casts on the mobs of each level and
 // map, and how much health they give.
 func readMobHealth(folder string) MobHealth {
