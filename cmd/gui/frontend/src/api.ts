@@ -59,6 +59,8 @@ export interface DungeonRunDTO {
   loot: number;
   loot_value: number; // in silver, of the items with a value
   loot_unvalued: number; // items without one
+  // Of the whole party with the player, near them. Null in the runs of older versions.
+  party_loot: RunLootDTO | null;
   greater: boolean; // the larger Mists
   rarity: string; // of the Mists, empty when unknown
   map: string; // with the entrance, empty when unknown
@@ -66,6 +68,12 @@ export interface DungeonRunDTO {
   party: number; // most players at once; 0 in the runs of older versions
   points: RunPointsDTO[]; // only the kinds that were gained
   chests: ChestCountDTO[]; // only the ones that the player opened
+}
+
+export interface RunLootDTO {
+  items: number;
+  value: number; // in silver, of the items with a value
+  unvalued: number; // items without one
 }
 
 export interface ChestKindDTO {

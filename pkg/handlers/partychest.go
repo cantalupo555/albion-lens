@@ -204,6 +204,11 @@ func (h *AlbionHandler) shareLootLocked(chest int64, s chestShare, amount int64)
 // leaveLocked keeps what left a chest until it is decided who took it. The caller holds
 // fameMu.
 func (h *AlbionHandler) leaveLocked(c *partyChest, gone []Loot) {
+	if h.GetLocalPlayer() != "" {
+		for _, l := range gone { // now, since the run may be over when it is decided
+			h.countOthersLoot(l.Amount, l.Value)
+		}
+	}
 	c.undecided, c.undecidedAt, c.character = gone, h.nowFunc(), h.GetLocalPlayer()
 }
 

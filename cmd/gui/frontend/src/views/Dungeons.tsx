@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { type ChestKindDTO, type DungeonRunDTO, getRunChests } from "../api";
+import { type ChestKindDTO, type DungeonRunDTO, getRunChests, type RunLootDTO } from "../api";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
@@ -38,13 +38,27 @@ function perHour(value: number, ms: number): string {
   return ms < 60_000 ? "" : `${formatInt((value * 3_600_000) / ms)} per hour`;
 }
 
-const noLootValue = (run: DungeonRunDTO) => run.loot > 0 && run.loot_unvalued === run.loot;
+const ownLoot = (run: DungeonRunDTO): RunLootDTO => ({
+  items: run.loot,
+  value: run.loot_value,
+  unvalued: run.loot_unvalued,
+});
 
-function lootNote(run: DungeonRunDTO): string {
-  const items = plural(run.loot, "item", "items");
-  return run.loot_unvalued > 0 && !noLootValue(run)
-    ? `${items}, ${formatInt(run.loot_unvalued)} without a value`
-    : items;
+const noValue = (loot: RunLootDTO) => loot.items > 0 && loot.unvalued === loot.items;
+
+function LootStat(props: { label: string; loot: RunLootDTO }) {
+  const items = () => plural(props.loot.items, "item", "items");
+  return (
+    <Stat
+      label={props.label}
+      value={noValue(props.loot) ? "Unknown" : formatInt(props.loot.value)}
+      note={
+        props.loot.unvalued > 0 && !noValue(props.loot)
+          ? `${items()}, ${formatInt(props.loot.unvalued)} without a value`
+          : items()
+      }
+    />
+  );
 }
 
 // Only these have an entrance that is known to close, or to stay open.
@@ -234,17 +248,16 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
           label="Total value"
           value={formatInt(props.run.silver + props.run.loot_value)}
           note={
-            noLootValue(props.run)
+            noValue(ownLoot(props.run))
               ? "without the loot"
               : rate(props.run.silver + props.run.loot_value)
           }
         />
         <Stat label="Silver" value={formatInt(props.run.silver)} />
-        <Stat
-          label="Loot value"
-          value={noLootValue(props.run) ? "Unknown" : formatInt(props.run.loot_value)}
-          note={lootNote(props.run)}
-        />
+        <LootStat label="Loot value" loot={ownLoot(props.run)} />
+        <Show when={props.run.party > 1 && props.run.party_loot}>
+          {(loot) => <LootStat label="Party loot" loot={loot()} />}
+        </Show>
         <For each={props.run.points}>
           {(points) => <Stat label={points.name} value={formatAmount(points.gained)} />}
         </For>

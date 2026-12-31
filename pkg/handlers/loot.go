@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -364,12 +365,16 @@ func (h *AlbionHandler) addOthersLoot(item, amount int64, from, by string) {
 	if name == "" || by == "" || by == name || by == from || amount <= 0 {
 		return
 	}
+	unique, value := h.uniqueName(item), h.itemValues[item]
+	if slices.ContainsFunc(h.partyLocked(), func(e partyEntry) bool { return e.Name == by }) {
+		h.countOthersLoot(amount, amount*cmp.Or(value, h.savedValues[unique]))
+	}
 	taker, owner := h.players.get(by), h.players.get(from)
 	h.othersLoot.add(name, Loot{
-		By: by, ByGuild: taker.guild, ByAlliance: taker.alliance, Item: h.uniqueName(item),
+		By: by, ByGuild: taker.guild, ByAlliance: taker.alliance, Item: unique,
 		From: from, FromGuild: owner.guild, FromAlliance: owner.alliance,
 		Map: h.GetCurrentZone().ClusterIndex, First: h.nowFunc(),
-		Amount: amount, Value: amount * h.itemValues[item],
+		Amount: amount, Value: amount * value,
 	})
 }
 
@@ -433,7 +438,27 @@ func (h *AlbionHandler) LoadLoot(path string) error {
 	now := h.nowFunc()
 	h.loot.replace(own, now)
 	h.othersLoot.replace(others, now)
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.savedValues = lastValues(own, others)
 	return nil
+}
+
+// lastValues returns the last value of one of each item. Those with a quality are left out,
+// since it changes the value, and those without a name, whose number changes with updates.
+func lastValues(histories ...map[string][]Loot) map[string]int64 {
+	values, at := make(map[string]int64), make(map[string]time.Time)
+	for _, characters := range histories {
+		for _, records := range characters {
+			for _, l := range records {
+				if l.Quality != 0 || l.Value <= 0 || l.Amount <= 0 || strings.HasPrefix(l.Item, "#") || !l.Last.After(at[l.Item]) {
+					continue
+				}
+				values[l.Item], at[l.Item] = l.Value/l.Amount, l.Last
+			}
+		}
+	}
+	return values
 }
 
 // getID reads the id of a container, which the game sends as bytes.

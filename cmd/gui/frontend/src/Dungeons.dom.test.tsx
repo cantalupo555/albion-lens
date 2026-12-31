@@ -34,6 +34,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot: 0,
     loot_value: 0,
     loot_unvalued: 0,
+    party_loot: null,
     greater: false,
     rarity: "",
     map: "",
@@ -134,6 +135,23 @@ describe("Dungeons view", () => {
     expect(stats()["Total value"]).toBe("1,000 | without the loot");
     show({ recent_runs: [run({ silver: 1000, loot: 5, loot_unvalued: 4, loot_value: 10 })] });
     expect(stats()["Total value"]).toBe("1,010 | 2,020 per hour");
+  });
+
+  it("shows what the whole party took, apart from the own loot", () => {
+    const party = (partial: Partial<DungeonRunDTO>) => {
+      show({ recent_runs: [run({ silver: 100, loot: 2, loot_value: 50, party: 3, ...partial })] });
+      expect(stats()).toMatchObject({ "Loot value": "50 | 2 items" });
+      expect(stats()["Total value"]).toContain("150 | "); // the player's own
+      return stats()["Party loot"];
+    };
+    expect(party({ party_loot: { items: 9, value: 1500, unvalued: 0 } })).toBe("1,500 | 9 items");
+    expect(party({ party_loot: { items: 9, value: 1500, unvalued: 4 } })).toBe(
+      "1,500 | 9 items, 4 without a value",
+    );
+    expect(party({ party_loot: null })).toBeUndefined(); // from an older version
+    expect(
+      party({ party: 1, party_loot: { items: 2, value: 50, unvalued: 0 } }), // the same as the own
+    ).toBeUndefined();
   });
 
   it("shows a single kill and a single death", () => {

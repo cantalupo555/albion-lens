@@ -94,6 +94,7 @@ func (h *AlbionHandler) bookFreeLocked(bag *openBag, stacks []itemStack) {
 		if s.amount <= 0 {
 			continue
 		}
+		h.countOthersLoot(s.amount, s.amount*s.value)
 		h.othersLoot.add(character, Loot{
 			By: by, ByGuild: guild.guild, ByAlliance: guild.alliance, Party: by == "",
 			Item: h.uniqueName(s.item), Quality: s.quality, From: bag.from,
