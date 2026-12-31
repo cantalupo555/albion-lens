@@ -25,6 +25,8 @@ func checkMists(t *testing.T, h *AlbionHandler, closes int64, greater bool, rari
 	sendEvent(h, events.EventMistsPlayerJoinedInfo, photon.MapParams{1: closes, 5: closes + 1})
 	if r := h.GetActiveDungeon(); r == nil || r.Greater != greater || r.Rarity != rarity {
 		t.Errorf("run = %+v, want greater %v and %q", r, greater, rarity)
+	} else if want := ticksTime(closes + 1); !r.CloseAt.Equal(want) {
+		t.Errorf("closes at %v, want %v", r.CloseAt, want)
 	}
 }
 
@@ -104,10 +106,13 @@ func TestMistsForgetsClosedPortals(t *testing.T) {
 	}
 }
 
-func TestOtherMobsAreNotWisps(t *testing.T) {
+func TestOtherMobsAndEntrancesAreNotOfTheMists(t *testing.T) {
 	h, _ := mistsHandler()
 	sendEvent(h, events.EventNewMob, photon.MapParams{0: int32(5), 1: int16(300)})
-	if len(h.mists.wisps) != 0 {
-		t.Errorf("wisps = %+v", h.mists.wisps)
+	wisp(h, 6, "KEEPER_DUO", 2)
+	openPortal(h, 6, "HELLDUNGEON_DUO", portalCloses)
+	openPortal(h, 6, "MISTS_DUO_BLACK", 0)
+	if len(h.mists.wisps) != 0 || len(h.mists.open) != 0 {
+		t.Errorf("wisps = %+v, portals = %+v", h.mists.wisps, h.mists.open)
 	}
 }

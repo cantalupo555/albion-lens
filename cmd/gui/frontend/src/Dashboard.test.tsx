@@ -110,6 +110,20 @@ describe("Dashboard rendering", () => {
     expect(html.indexOf("1,234 fame")).toBeLessThan(html.indexOf("500 silver"));
   });
 
+  it("tells which Mists they were", () => {
+    const mists = (partial: Partial<DungeonRunDTO>) => run({ mode: "Mists", ...partial });
+    store.applySnapshot(
+      snap({
+        player: "Tester",
+        active_dungeon: mists({ status: "Active", greater: true, rarity: "Rare" }),
+        recent_runs: [mists({ rarity: "Epic" })],
+      }),
+    );
+    const html = renderToString(() => createComponent(Dashboard, {}));
+    expect(html).toContain("Greater Mists · Rare");
+    expect(html).toContain("Mists · Epic");
+  });
+
   it("caps recent events at the newest eight", () => {
     store.applySnapshot(snap({ player: "Tester" }));
     const nine: EventDTO[] = Array.from({ length: 9 }, (_, i) => ({
