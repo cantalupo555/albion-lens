@@ -526,6 +526,14 @@ func TestMeterListsTheParty(t *testing.T) {
 	sendEvent(f.AlbionHandler, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "Ally"}})
 	check("who came back is there once", Fighter{Name: "Ally", Damage: 40}, hero)
 
+	f = &fight{AlbionHandler: NewAlbionHandler(), now: fameDay1}
+	f.nowFunc = func() time.Time { return f.now }
+	f.enter(heroObject, "3205")
+	sendEvent(f.AlbionHandler, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "Ally"}})
+	sendEvent(f.AlbionHandler, events.EventPartyFinderEquipmentSnapshot, photon.MapParams{0: "Ally", 1: []int32{5, 0, 0, 0, 0, 0, 0, 0, 0, 0}})
+	f.see(allyObject, 2, "Ally")
+	check("the user id came after the equipment", hero, ally)
+
 	f = &fight{AlbionHandler: NewAlbionHandler(), now: fameDay1} // in the middle of a map
 	f.nowFunc = func() time.Time { return f.now }
 	sendEvent(f.AlbionHandler, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "Ally"}})
