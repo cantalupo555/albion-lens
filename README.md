@@ -128,6 +128,8 @@ Albion Lens only reads, on your computer, the network traffic of the game and th
 
 Sandbox Interactive also has [rules about third-party software](https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/), and changes that break them are [never accepted here](CONTRIBUTING.md#fair-play).
 
+Albion Lens is an independent project, not affiliated with Sandbox Interactive.
+
 
 ## License
 
