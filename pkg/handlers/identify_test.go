@@ -307,6 +307,15 @@ func TestIdentifyByParty(t *testing.T) {
 func TestDamageSetupAfterIdentifyByParty(t *testing.T) {
 	h := NewAlbionHandler()
 	hero, ann := testGUID(1), testGUID(2)
+	for _, guid := range [][]byte{hero, nil} { // the map may not tell the user id
+		h := NewAlbionHandler()
+		sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+		sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero)})
+		joinLocal(h, "Hero", guid)
+		if got := h.DamageSetup(); got.MidMap {
+			t.Errorf("setup = %+v after a map with user id %x, want nothing missing", got, guid)
+		}
+	}
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
 	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero)})
 	if got := h.DamageSetup(); !got.MidMap || got.Self || !got.Party || len(got.Waiting) != 1 || got.Waiting[0] != "Ann" {

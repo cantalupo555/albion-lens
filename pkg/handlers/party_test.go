@@ -226,6 +226,9 @@ func TestPartyCompletesWhenMembersArrive(t *testing.T) {
 		sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{0: byte(5), 1: guid})
 	}
 	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, first)})
+	if got := h.GetActiveDungeon().Party; got != 2 {
+		t.Errorf("party of %d after the list of the map, want 2", got)
+	}
 	role(local)
 	if got := h.GetActiveDungeon().Party; got != 2 {
 		t.Errorf("party of %d before the last one came, want 2", got)
@@ -253,7 +256,7 @@ func TestPartyRoleKeepsAndLearnsNames(t *testing.T) {
 	local, known, unnamed := testGUID(1), testGUID(2), testGUID(3)
 	joinLocal(h, "Hero", local)
 	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: known, 2: "Known"})
-	for _, guid := range [][]byte{known, unnamed, nil} {
+	for _, guid := range [][]byte{known, unnamed, nil, []byte("short"), append(testGUID(4), 0)} {
 		sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{0: int16(-1), 1: guid})
 	}
 	sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(100), 1: "Unnamed", 7: unnamed})
@@ -262,6 +265,25 @@ func TestPartyRoleKeepsAndLearnsNames(t *testing.T) {
 	}
 	if got := h.party.size(); got != 3 {
 		t.Errorf("party of %d, want 3", got)
+	}
+}
+
+// Without our user id, ours is one of those in the list and does not count twice.
+func TestPartySizeBeforeThePlayerIsKnown(t *testing.T) {
+	h := NewAlbionHandler()
+	h.EnterDungeon(h.nowFunc())
+	if got := h.GetActiveDungeon().Party; got != 1 {
+		t.Errorf("party of %d alone, want 1", got)
+	}
+	local, other := testGUID(1), testGUID(2)
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, other)})
+	if got := h.GetActiveDungeon().Party; got != 2 {
+		t.Errorf("party of %d before the player is known, want 2", got)
+	}
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: local})
+	if got := h.party.size(); got != 2 {
+		t.Errorf("party of %d after the player is known, want 2", got)
 	}
 }
 

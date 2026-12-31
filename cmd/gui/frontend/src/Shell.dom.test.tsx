@@ -212,6 +212,19 @@ it("shows who is in the party after a click", () => {
   flush();
   expect(names()).toEqual([]);
   expect(document.activeElement).toBe(button());
+
+  // Closed, it leaves the keyboard alone.
+  button()?.blur();
+  const pressed = () => new KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+  document.body.dispatchEvent(pressed());
+  expect(document.activeElement).not.toBe(button());
+
+  // Without a party, nothing keeps listening.
+  const removed = vi.spyOn(document, "removeEventListener");
+  applySnapshot(emptySnapshot());
+  flush();
+  expect(removed.mock.calls.map(([type]) => type).sort()).toEqual(["keydown", "pointerdown"]);
+  removed.mockRestore();
 });
 
 it("tells how to be recognized until the character is known", () => {
@@ -230,7 +243,7 @@ it("tells how to be recognized until the character is known", () => {
   ]);
   const ways = [...document.querySelectorAll("#character-notice li")].map((li) => li.textContent);
   expect(ways).toHaveLength(5);
-  for (const way of ["silver", "fame", "profile", "Change maps"]) {
+  for (const way of ["silver", "fame", "profile", "party", "Change maps"]) {
     expect(ways.filter((text) => text?.includes(way))).toHaveLength(1);
   }
   expect(facts()[2]).toEqual(["Zone", "Change maps to see it"]);

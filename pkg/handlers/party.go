@@ -36,6 +36,7 @@ type partyRoster struct {
 // previous character's party is dropped unless a full PartyJoined list arrived
 // first and includes this user id. The name cache is kept across maps.
 func (p *partyRoster) setLocal(guid string, characterChanged bool) {
+	p.midMap = false
 	if guid == "" {
 		if characterChanged {
 			p.localGUID = ""
@@ -51,7 +52,6 @@ func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	}
 	p.listed = nil
 	p.localGUID = guid
-	p.midMap = false
 }
 
 // changeMap keeps the names of this map as the previous map's names.
@@ -172,6 +172,9 @@ func (p *partyRoster) isMember(guid string) bool {
 
 // size counts the players of the party with the local one, so it is 1 without a party.
 func (p *partyRoster) size() int {
+	if p.localGUID == "" {
+		return max(1, len(p.members)) // the lists include the player
+	}
 	n := 1
 	for guid := range p.members {
 		if p.isMember(guid) {
