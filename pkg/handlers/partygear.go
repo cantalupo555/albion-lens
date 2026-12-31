@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
@@ -21,6 +22,15 @@ type MemberGear struct {
 	// Spells has the spells that the player chose in the weapon and in the armor pieces, by
 	// the same slots. A slot has none until the game told them.
 	Spells [][]GearSpell
+	// Power is 0 until the game told it.
+	Power ItemPower
+}
+
+// ItemPower is the average item power of a player, as the game worked it out when the
+// player opened the party finder or inspected them. It does not follow later changes.
+type ItemPower struct {
+	Value  float64
+	ReadAt time.Time
 }
 
 // GearSpell is a spell of an item.
@@ -62,7 +72,7 @@ func (h *AlbionHandler) PartyGear() []MemberGear {
 	defer h.fameMu.Unlock()
 	var out []MemberGear
 	for _, e := range h.partyLocked() {
-		m := MemberGear{PartyMember: e.PartyMember}
+		m := MemberGear{PartyMember: e.PartyMember, Power: h.itemPower[e.Name]}
 		if worn, ok := h.gearOf(e); ok {
 			m.Items, m.Spells = make([]string, gearSlots), make([][]GearSpell, gearSlots)
 			for i, item := range worn.items {
@@ -154,6 +164,18 @@ func (h *AlbionHandler) setLook(key string, items, spells []int64) {
 	}
 }
 
+// setItemPower keeps the item power of a member of the party. The finder has 0 for those
+// that it does not know, which says nothing. The caller holds fameMu.
+func (h *AlbionHandler) setItemPower(name string, value float64) {
+	if name == "" || !(value > 0) {
+		return
+	}
+	if h.itemPower == nil {
+		h.itemPower = make(map[string]ItemPower)
+	}
+	h.itemPower[name] = ItemPower{Value: value, ReadAt: h.nowFunc()}
+}
+
 // forgetGear drops what those who are no longer in the party wear. What was kept by name
 // goes to the user id once it is known. The caller holds fameMu.
 func (h *AlbionHandler) forgetGear() {
@@ -170,18 +192,28 @@ func (h *AlbionHandler) forgetGear() {
 		}
 		return key != localFighter && !h.party.isMember(key)
 	})
+	party := h.partyLocked()
+	maps.DeleteFunc(h.itemPower, func(name string, _ ItemPower) bool {
+		return !slices.ContainsFunc(party, func(e partyEntry) bool { return e.Name == name })
+	})
 }
 
 // handleInspect keeps what a member of the party wears when the player inspects them in
-// the game: [0] has the user id and [1] the objects of the equipment. The app never asks
-// for it by itself, and ignores those outside the party.
+// the game: [0] has the user id, [1] the objects of the equipment and [3] the average item
+// power. The app never asks for it by itself, and ignores those outside the party.
 func (h *AlbionHandler) handleInspect(params photon.Params) {
 	guid := getGUID(params, 0)
 	worn, known := h.equipment(numbers(params, 1))
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if known && h.party.isMember(guid) {
+	if !h.party.isMember(guid) {
+		return
+	}
+	if known {
 		h.setGear(guid, worn)
+	}
+	if power := floats(params, 3); len(power) == 1 {
+		h.setItemPower(h.party.members[guid], power[0])
 	}
 }
 

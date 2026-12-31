@@ -131,3 +131,36 @@ export function saveDamageResetPreference(on: boolean): void {
     unsavedDamageReset = value; // for this run only
   }
 }
+
+const ITEM_POWER_KEY = "albion-lens.item-power.v1";
+
+/** The item power that the user wants in the party, 0 for no limit. */
+export interface ItemPowerLimits {
+  min: number;
+  max: number;
+}
+
+// Set only while storage fails, so an older stored choice cannot replace it.
+let unsavedItemPower: string | undefined;
+
+export function loadItemPowerLimits(): ItemPowerLimits {
+  const valid = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0);
+  try {
+    const saved = JSON.parse(
+      unsavedItemPower ?? globalThis.localStorage.getItem(ITEM_POWER_KEY) ?? "null",
+    );
+    return { min: valid(saved?.min), max: valid(saved?.max) };
+  } catch {
+    return { min: 0, max: 0 };
+  }
+}
+
+export function saveItemPowerLimits(limits: ItemPowerLimits): void {
+  const value = JSON.stringify(limits);
+  try {
+    globalThis.localStorage.setItem(ITEM_POWER_KEY, value);
+    unsavedItemPower = undefined;
+  } catch {
+    unsavedItemPower = value; // for this run only
+  }
+}

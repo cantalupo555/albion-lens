@@ -37,7 +37,7 @@ func TestPartyGear(t *testing.T) {
 		if items == nil {
 			return MemberGear{PartyMember: member}
 		}
-		return MemberGear{member, items, make([][]GearSpell, gearSlots)}
+		return MemberGear{PartyMember: member, Items: items, Spells: make([][]GearSpell, gearSlots)}
 	}
 	me := func(items []string) MemberGear { return wearing(PartyMember{"Hero", true}, items) }
 	other := func(name string, items []string) MemberGear { return wearing(PartyMember{Name: name}, items) }
@@ -324,4 +324,88 @@ func TestOwnGearFromASpellChange(t *testing.T) {
 	item(70, 100, 7) // before the app knows what the player wears
 	item(70, 0, 7)
 	check("only the item", "")
+}
+
+func TestPartyItemPower(t *testing.T) {
+	h := NewAlbionHandler()
+	now := fameDay1
+	h.nowFunc = func() time.Time { return now }
+	hero, ann, stranger := testGUID(1), testGUID(2), testGUID(3)
+	check := func(when string, want ...ItemPower) {
+		t.Helper()
+		var got []ItemPower
+		for _, m := range h.PartyGear() {
+			got = append(got, m.Power)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: power = %v, want %v", when, got, want)
+		}
+	}
+	finder := func(own byte, names []string, power any) {
+		now = now.Add(time.Minute)
+		sendEvent(h, events.EventPartyFinderUpdate, photon.MapParams{1: own, 2: hero, 4: "Hero", 5: names, 10: power})
+	}
+	inspect := func(guid []byte, objects []int32, power any) {
+		now = now.Add(time.Minute)
+		h.OnResponse(events.OperationGetCharacterEquipment, 0, "", photon.MapParams{0: guid, 1: objects, 3: power})
+	}
+	unknown := ItemPower{}
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(50), 1: hero, 2: "Hero"})
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+	check("nothing told it", unknown, unknown)
+	unnamed := testGUID(4)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	inspect(unnamed, make([]int32, 10), float32(900)) // it would show for all without a name
+	check("a member without a name", unknown, unknown, unknown)
+	sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: unnamed})
+
+	finder(1, []string{"Ann", "", "Hero", "Bob"}, []float32{1000.5, 7, 1200, 0})
+	first := now
+	check("the finder", ItemPower{1200, first}, ItemPower{1000.5, first}, unknown)
+	finder(1, []string{"Ann", "Hero", "Bob"}, []float32{0, 0, 1300})
+	bob := ItemPower{1300, now}
+	check("the finder knows one", ItemPower{1200, first}, ItemPower{1000.5, first}, bob)
+	finder(0, []string{"Ann", "Hero", "Bob"}, []float32{5, 5, 5})
+	finder(1, []string{"Ann", "Hero", "Bob"}, []float32{5, 5})
+	finder(1, []string{"Ann", "Hero", "Bob"}, nil)
+	inspect(stranger, make([]int32, 10), float32(9))
+	inspect(ann, make([]int32, 10), nil)
+	check("nothing about the party", ItemPower{1200, first}, ItemPower{1000.5, first}, bob)
+	inspect(ann, []int32{99}, float32(1100)) // the items are not known, but the power is
+	inspected := ItemPower{1100, now}
+	check("Ann was inspected", ItemPower{1200, first}, inspected, bob)
+
+	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(51), 1: hero, 2: "Hero"})
+	check("a new map", ItemPower{1200, first}, inspected, bob)
+	finder(1, []string{"Ann", "Hero"}, []float32{0, 0})
+	check("Bob left", ItemPower{1200, first}, inspected)
+	if len(h.itemPower) != 2 {
+		t.Errorf("power of %d players, want 2", len(h.itemPower))
+	}
+	sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
+	if len(h.itemPower) != 0 {
+		t.Errorf("power of %d players without a party", len(h.itemPower))
+	}
+}
+
+func TestFloats(t *testing.T) {
+	for _, tt := range []struct {
+		value any
+		want  []float64
+	}{
+		{float32(1.5), []float64{1.5}},
+		{2.5, []float64{2.5}},
+		{[]float32{1.5, 0}, []float64{1.5, 0}},
+		{[]float64{2.5}, []float64{2.5}},
+		{[]interface{}{float32(1.5), "x", 3.5}, []float64{1.5, 0, 3.5}},
+		{"x", nil},
+		{nil, nil},
+	} {
+		if got := floats(photon.MapParams{3: tt.value}, 3); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%v = %v, want %v", tt.value, got, tt.want)
+		}
+	}
+	if got := floats(nil, 3); got != nil {
+		t.Errorf("without parameters = %v", got)
+	}
 }

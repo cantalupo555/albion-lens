@@ -3,7 +3,9 @@ import { type GearItemDTO, getParty, type MemberGearDTO, type SpellDTO } from ".
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
+import { formatClock, formatInt } from "../format";
 import { createHistory } from "../history";
+import { type ItemPowerLimits, loadItemPowerLimits, saveItemPowerLimits } from "../settingsStorage";
 
 /** Players change what they wear at any moment, and it is in memory. */
 export const PARTY_REFRESH_MS = 1000;
@@ -82,7 +84,46 @@ function Item(props: { item: GearItemDTO | undefined }) {
   );
 }
 
-function Member(props: { member: MemberGearDTO }) {
+/** What is wrong with an item power, or nothing. One that is not known is not wrong. */
+export function powerWarning(power: number, limits: ItemPowerLimits): string {
+  if (power <= 0) {
+    return "";
+  }
+  if (limits.min > 0 && power < limits.min) {
+    return "Below the minimum";
+  }
+  return limits.max > 0 && power > limits.max ? "Above the maximum" : "";
+}
+
+/** The average item power of the members where it is known, 0 without any. */
+export function averagePower(members: MemberGearDTO[]): number {
+  const known = members.map((m) => m.item_power).filter((power) => power > 0);
+  return known.length ? Math.floor(known.reduce((a, b) => a + b, 0) / known.length) : 0;
+}
+
+function Limit(props: { id: string; label: string; value: number; onChange: (n: number) => void }) {
+  return (
+    <label class="flex items-center gap-2 text-sm" for={props.id}>
+      {props.label}
+      <input
+        id={props.id}
+        type="number"
+        min="0"
+        step="50"
+        placeholder="None"
+        value={props.value || ""}
+        onInput={(event) => {
+          const n = Math.floor(Number(event.currentTarget.value));
+          props.onChange(Number.isSafeInteger(n) && n > 0 ? n : 0); // 0 for no limit
+        }}
+        class="w-24 rounded-lg border border-white/15 bg-panel-2 px-2 py-1 tabular-nums focus-visible:outline-2 focus-visible:outline-gold-bright"
+      />
+    </label>
+  );
+}
+
+function Member(props: { member: MemberGearDTO; limits: ItemPowerLimits }) {
+  const warning = () => powerWarning(props.member.item_power, props.limits);
   return (
     <tr>
       <td>
@@ -91,6 +132,17 @@ function Member(props: { member: MemberGearDTO }) {
         </span>
         <Show when={props.member.self}>
           <span class="text-xs text-mist"> (you)</span>
+        </Show>
+      </td>
+      <td class="num">
+        <Show when={props.member.item_power > 0} fallback="–">
+          <span class={warning() ? "font-medium text-red-200" : ""}>
+            {formatInt(props.member.item_power)}
+          </span>
+          <Show when={warning()}>
+            <span class="block text-xs text-red-200">⚠ {warning()}</span>
+          </Show>
+          <span class="block text-xs text-mist">at {formatClock(props.member.item_power_at)}</span>
         </Show>
       </td>
       <Show
@@ -118,6 +170,13 @@ function Member(props: { member: MemberGearDTO }) {
 export default function Party() {
   const { data, error } = createHistory(getParty, PARTY_REFRESH_MS);
   const members = () => data()?.members ?? [];
+  const [limits, setLimits] = createSignal(loadItemPowerLimits());
+  const limit = (change: Partial<ItemPowerLimits>) => {
+    const next = { ...limits(), ...change };
+    saveItemPowerLimits(next);
+    setLimits(next);
+  };
+  const known = () => members().filter((m) => m.item_power > 0).length;
   return (
     <div class="mx-auto w-full max-w-6xl p-6">
       <PageHeader
@@ -147,11 +206,45 @@ export default function Party() {
           </Show>
         }
       >
+        <div class="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <p id="party-power" class="text-sm">
+            Average item power:{" "}
+            <span class="text-xl font-semibold tabular-nums">
+              {known() ? formatInt(averagePower(members())) : "–"}
+            </span>
+            <Show when={known() > 0 && known() < members().length}>
+              <span class="text-xs text-mist">
+                {" "}
+                {known()} of {members().length} members
+              </span>
+            </Show>
+          </p>
+          <Limit
+            id="party-min"
+            label="Minimum"
+            value={limits().min}
+            onChange={(min) => limit({ min })}
+          />
+          <Limit
+            id="party-max"
+            label="Maximum"
+            value={limits().max}
+            onChange={(max) => limit({ max })}
+          />
+          <Show when={limits().max > 0 && limits().min > limits().max}>
+            <p role="alert" class="text-xs text-red-200">
+              The minimum is above the maximum.
+            </p>
+          </Show>
+        </div>
         <div class="overflow-x-auto rounded-xl border border-white/10 bg-panel">
           <table id="party-gear" class="data-table">
             <thead>
               <tr>
                 <th scope="col">Player</th>
+                <th scope="col" class="num">
+                  Item power
+                </th>
                 <For each={SLOTS}>
                   {(slot) => (
                     <th scope="col" style={{ "text-align": "center" }}>
@@ -163,11 +256,15 @@ export default function Party() {
             </thead>
             <tbody>
               <For each={members()} keyed={false}>
-                {(member) => <Member member={member()} />}
+                {(member) => <Member member={member()} limits={limits()} />}
               </For>
             </tbody>
           </table>
         </div>
+        <p class="mt-3 text-xs text-mist">
+          The game tells the item power when you open the party finder or inspect someone. Open it
+          again after a change of equipment.
+        </p>
       </Show>
     </div>
   );

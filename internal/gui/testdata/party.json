@@ -3,6 +3,8 @@
     {
       "name": "Hero",
       "self": true,
+      "item_power": 0,
+      "item_power_at": "0001-01-01T00:00:00Z",
       "gear": [
         {
           "item": "T8_MAIN_SWORD@1",
@@ -59,6 +61,8 @@
     {
       "name": "Ann",
       "self": false,
+      "item_power": 1248,
+      "item_power_at": "2026-12-31T20:24:00Z",
       "gear": [
         {
           "item": "T6_2H_BOW@2",
@@ -124,6 +128,8 @@
     {
       "name": "",
       "self": false,
+      "item_power": 0,
+      "item_power_at": "0001-01-01T00:00:00Z",
       "gear": []
     }
   ],

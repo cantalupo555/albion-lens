@@ -576,6 +576,8 @@ export interface GearItemDTO {
 export interface MemberGearDTO {
   name: string; // empty until it is known
   self: boolean;
+  item_power: number; // the average when the game told it, 0 until then
+  item_power_at: string; // not a time while item_power is 0
   // Main hand, off hand, head, chest, shoes, bag, cape, mount, potion and food, or empty
   // until the game described the player.
   gear: GearItemDTO[];

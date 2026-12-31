@@ -414,9 +414,11 @@ func (h *AlbionHandler) handlePartyRole(params photon.Params) {
 // handleFinderUpdate handles EventPartyFinderUpdate (371), which the game sends while its
 // party finder is open. [1] tells the player's own party from the others, which are
 // ignored. [2] and [4] are the user id and name of the leader, and [5] the names of all
-// members, on any map. It completes a party that was formed before the app started.
+// members, on any map, with their average item power in [10]. It completes a party that was
+// formed before the app started.
 func (h *AlbionHandler) handleFinderUpdate(params photon.Params) {
-	names := slices.DeleteFunc(slices.Clone(getStrings(params, 5)), func(n string) bool { return n == "" })
+	all, power := getStrings(params, 5), floats(params, 10)
+	names := slices.DeleteFunc(slices.Clone(all), func(n string) bool { return n == "" })
 	if number(params, 1) != 1 || len(names) == 0 {
 		return
 	}
@@ -427,6 +429,11 @@ func (h *AlbionHandler) handleFinderUpdate(params photon.Params) {
 		return
 	}
 	h.party.setFinder(names, getGUID(params, 2), getString(params, 4))
+	if len(power) == len(all) {
+		for i, name := range all {
+			h.setItemPower(name, power[i])
+		}
+	}
 	h.forgetGear()
 	h.partyChanged()
 }
