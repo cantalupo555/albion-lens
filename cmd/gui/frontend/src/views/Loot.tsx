@@ -427,7 +427,7 @@ export default function Loot() {
     <div class="mx-auto w-full max-w-6xl p-6">
       <PageHeader
         title="Loot"
-        description="What you and the people near you took from bags and chests with Albion Lens open. The value is the game's estimate at the time, not what a sale gives."
+        description="What you and the people near you took from bags and chests with Albion Lens open. The value is the game's estimate at the time, or the closest one known for the same item, not what a sale gives."
       >
         <CharacterSelect characters={characters()} selected={character()} onPick={setPicked} />
       </PageHeader>

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
@@ -149,8 +150,8 @@ func (p *persistPaths) lootOf(h *handlers.AlbionHandler) ([]CharacterLoot, error
 	return all, err
 }
 
-// joinLoot puts both kinds of loot of each character together. A character may have
-// only one of them.
+// joinLoot puts both kinds of loot of each character of one server together, and changes
+// the values that own and others do not have. A character may have only one of them.
 func joinLoot(own, others map[string][]handlers.Loot) map[string]CharacterLoot {
 	all := make(map[string]CharacterLoot, len(own))
 	for name, records := range own {
@@ -159,7 +160,56 @@ func joinLoot(own, others map[string][]handlers.Loot) map[string]CharacterLoot {
 	for name, records := range others {
 		all[name] = CharacterLoot{Records: all[name].Records, Others: records}
 	}
+	estimateLoot(all)
 	return all
+}
+
+// estimateLoot gives the loot without a value the one that the same item had closest in
+// time, for any character. The game does not tell the value of what others take, and the
+// last one seen is forgotten when the app closes. The files keep only what was known then.
+// Items with a quality are left out: it changes the value, and is not known for others.
+func estimateLoot(all map[string]CharacterLoot) {
+	type price struct {
+		at   time.Time
+		each int64
+	}
+	known := make(map[string][]price)
+	var missing []*handlers.Loot
+	for _, c := range all {
+		for _, records := range [][]handlers.Loot{c.Records, c.Others} {
+			for i := range records {
+				l := &records[i]
+				// The number of an item without a name changes with the game's updates.
+				if l.Quality != 0 || l.Amount <= 0 || strings.HasPrefix(l.Item, "#") {
+					continue
+				}
+				if l.Value > 0 {
+					known[l.Item] = append(known[l.Item], price{l.First, l.Value / l.Amount})
+				} else {
+					missing = append(missing, l)
+				}
+			}
+		}
+	}
+	for _, prices := range known {
+		// By value too, since the order of characters is random.
+		slices.SortFunc(prices, func(a, b price) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.each, b.each)) })
+	}
+	for _, l := range missing {
+		prices := known[l.Item]
+		if len(prices) == 0 {
+			continue
+		}
+		i, _ := slices.BinarySearchFunc(prices, l.First, func(p price, at time.Time) int { return p.at.Compare(at) })
+		closest := prices[min(i, len(prices)-1)]
+		if i > 0 {
+			before := prices[i-1]
+			if cmp.Or(cmp.Compare(l.First.Sub(before.at), closest.at.Sub(l.First)), cmp.Compare(before.each, closest.each)) < 0 {
+				closest = before
+			}
+		}
+		l.Value = l.Amount * closest.each
+	}
 }
 
 func currentFirst(a, b bool) int {
