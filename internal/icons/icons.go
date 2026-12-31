@@ -1,4 +1,4 @@
-// Package icons gives the interface the pictures of the game's items. Each one is
+// Package icons gives the interface the pictures of the game's items and spells. Each one is
 // downloaded from the game's official image service the first time it is needed,
 // and read from the disk afterwards. The ones that the service does not have are read
 // from the installed game each time.
@@ -25,8 +25,12 @@ import (
 // Path is where the interface asks for icons: Path + "T4_BAG@1.png".
 const Path = "/icons/"
 
+// SpellPath is where the interface asks for the icons of spells: SpellPath + "BLOCK.png".
+const SpellPath = "/spell-icons/"
+
 const (
 	service      = "https://render.albiononline.com/v1/item/"
+	spellService = "https://render.albiononline.com/v1/spell/"
 	size         = "64"
 	maxDownloads = 4       // and icons read from the game
 	maxBytes     = 1 << 20 // an icon has about 8 KB
@@ -37,7 +41,7 @@ const (
 // ErrUnknown means that there is no icon with this name.
 var ErrUnknown = errors.New("unknown item")
 
-// itemName matches every item of the game, and nothing that could leave the
+// itemName matches every item and spell of the game, and nothing that could leave the
 // folder or change the address.
 var itemName = regexp.MustCompile(`^[A-Z0-9_]{1,100}(@[0-9])?$`)
 
@@ -50,8 +54,9 @@ type failure struct {
 	until time.Time
 }
 
-// Store gives icons by the unique name of the item. It is safe for concurrent use.
+// Store gives icons by the unique name of the item or spell. It is safe for concurrent use.
 type Store struct {
+	path    string // where the interface asks for them
 	folder  string // empty when icons cannot be stored
 	service string
 	client  *http.Client
@@ -68,17 +73,29 @@ type Store struct {
 // one, the icons are downloaded again at each start. Game returns the picture of an
 // item as a PNG from the installed game.
 func New(game func(name string) ([]byte, error)) *Store {
-	folder := ""
-	if cache, err := os.UserCacheDir(); err == nil {
-		folder = filepath.Join(cache, "albion-lens", "icons")
-	}
-	store := newStore(folder, service)
+	store := newStore(cacheFolder("icons"), service)
 	store.game = game
 	return store
 }
 
+// NewSpells returns a Store for the icons of spells.
+func NewSpells() *Store {
+	store := newStore(cacheFolder("spell-icons"), spellService)
+	store.path = SpellPath
+	return store
+}
+
+func cacheFolder(name string) string {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(cache, "albion-lens", name)
+}
+
 func newStore(folder, service string) *Store {
 	return &Store{
+		path:    Path,
 		folder:  folder,
 		service: service,
 		client: &http.Client{
@@ -231,10 +248,10 @@ func (s *Store) save(name string, icon []byte) error {
 	return nil
 }
 
-// Middleware answers the requests below Path and leaves the others to next.
+// Middleware answers the requests below the path of the store and leaves the others to next.
 func (s *Store) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		file, ok := strings.CutPrefix(r.URL.Path, Path)
+		file, ok := strings.CutPrefix(r.URL.Path, s.path)
 		if !ok {
 			next.ServeHTTP(w, r)
 			return

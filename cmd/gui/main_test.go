@@ -234,10 +234,12 @@ func TestAppOptionsServeTheFrontend(t *testing.T) {
 	if opts.Assets.Handler == nil {
 		t.Fatal("no handler serves the frontend files")
 	}
-	icon := httptest.NewRecorder() // a wrong name, which is answered without a download
-	opts.Assets.Middleware(opts.Assets.Handler).ServeHTTP(icon, httptest.NewRequest("GET", icons.Path+"wrong.png", nil))
-	if icon.Code != 404 || !strings.Contains(icon.Body.String(), icons.ErrUnknown.Error()) {
-		t.Errorf("icon: status %d, body %q", icon.Code, icon.Body)
+	for _, path := range []string{icons.Path, icons.SpellPath} {
+		icon := httptest.NewRecorder() // a wrong name, which is answered without a download
+		opts.Assets.Middleware(opts.Assets.Handler).ServeHTTP(icon, httptest.NewRequest("GET", path+"wrong.png", nil))
+		if icon.Code != 404 || !strings.Contains(icon.Body.String(), icons.ErrUnknown.Error()) {
+			t.Errorf("%s: status %d, body %q", path, icon.Code, icon.Body)
+		}
 	}
 	// A fresh clone has no built frontend to embed. CI always builds it first,
 	// so there a missing one is a failure.

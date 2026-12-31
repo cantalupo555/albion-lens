@@ -467,3 +467,28 @@ func TestMiddlewareKeepsOnlyTheIconsOfTheService(t *testing.T) {
 		}
 	}
 }
+
+func TestSpellsHaveTheirOwnFolderAndAddress(t *testing.T) {
+	cache := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, cache)
+	}
+	items, spells := New(nil), NewSpells()
+	if items.folder == spells.folder || !strings.HasPrefix(spells.folder, cache) {
+		t.Errorf("folders %q and %q", items.folder, spells.folder)
+	}
+	if spells.service != "https://render.albiononline.com/v1/spell/" || items.service != "https://render.albiononline.com/v1/item/" {
+		t.Errorf("addresses %q and %q", items.service, spells.service)
+	}
+	if err := spells.save("BLOCK", []byte(png)); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(path string) int {
+		recorder := httptest.NewRecorder()
+		spells.Middleware(http.NotFoundHandler()).ServeHTTP(recorder, httptest.NewRequest("GET", path, nil))
+		return recorder.Code
+	}
+	if found, other := ask("/spell-icons/BLOCK.png"), ask("/icons/BLOCK.png"); found != 200 || other != 404 {
+		t.Errorf("status %d, and %d for an item", found, other)
+	}
+}
