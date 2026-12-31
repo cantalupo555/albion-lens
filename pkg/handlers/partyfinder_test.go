@@ -179,6 +179,44 @@ func TestPartyFromFinder(t *testing.T) {
 		t.Error("Bob was seen on the previous map")
 	}
 
+	// A party list with user ids comes after equipment that was kept by name.
+	start(hero)
+	finder(1, hero, "Hero", "Ann", "Bob")
+	opens("Ann", 5)
+	opens("Bob", 8)
+	opens("", 9)
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
+	check("the list has Ann, with what she wears", "Hero*", "Ann#5")
+	if len(h.gear) != 1 {
+		t.Errorf("gear of %d players, want only that of Ann", len(h.gear))
+	}
+
+	start(hero)
+	finder(1, hero, "Hero", "Ann")
+	opens("Ann", 5)
+	sees(ann, "Ann")
+	opens("Ann", 6)
+	finder(1, hero, "Hero", "Ann")
+	check("the newest equipment stays", "Hero*", "Ann#6")
+
+	start(hero)
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: bob})
+	opens("", 9)
+	asks("Ann")
+	check("equipment without a name", "Hero*", "Ann", "")
+	h.party.changeMap()
+	check("another map, so the one without a name can be Ann", "Hero*", "Ann")
+
+	start(hero)
+	sees(bob, "Bob")
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: bob})
+	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, cid), 9: []string{"Hero", "Cid"}})
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: cid})
+	finder(1, hero, "Hero", "Ann")
+	if h.party.near[string(cid)] || h.party.listed[string(cid)] {
+		t.Error("the finder has no Cid, who is still kept")
+	}
+
 	start(hero)
 	sees(bob, "Bob")
 	asks("Bob")

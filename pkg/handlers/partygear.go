@@ -56,8 +56,15 @@ func (h *AlbionHandler) setGear(key string, items []int64) {
 	h.gear[key] = [gearSlots]int64(items)
 }
 
-// forgetGear drops what those who are no longer in the party wear. The caller holds fameMu.
+// forgetGear drops what those who are no longer in the party wear. What was kept by name
+// goes to the user id once it is known. The caller holds fameMu.
 func (h *AlbionHandler) forgetGear() {
+	for guid, name := range h.party.members {
+		items, ok := h.gear[nameKey(name)]
+		if _, newer := h.gear[guid]; ok && !newer && name != "" {
+			h.gear[guid] = items
+		}
+	}
 	maps.DeleteFunc(h.gear, func(key string, _ [gearSlots]int64) bool {
 		name, byName := strings.CutPrefix(key, nameKey(""))
 		if byName {

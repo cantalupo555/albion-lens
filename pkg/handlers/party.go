@@ -62,8 +62,10 @@ func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	p.localGUID = guid
 }
 
-// changeMap keeps the names of this map as the previous map's names.
+// changeMap keeps the names of this map as the previous map's names, and forgets who was
+// on it.
 func (p *partyRoster) changeMap() {
+	p.near = nil
 	if p.names != nil {
 		p.names, p.before = nil, p.names
 	}
@@ -109,6 +111,7 @@ func (p *partyRoster) setFinder(names []string, leader, leaderName string) {
 		if name != "" && !slices.Contains(names, name) {
 			delete(p.members, guid)
 			delete(p.listed, guid)
+			delete(p.near, guid)
 		}
 	}
 	p.findNamed()
