@@ -93,6 +93,8 @@ type fakeSession struct {
 	lootErr       error
 	damagePerMap  bool
 	setup         handlers.DamageSetup
+	gear          []handlers.MemberGear
+	partyUnknown  bool
 	chests        []handlers.RunChest
 	chestsOf      time.Time
 	fighters      []handlers.Fighter
@@ -143,6 +145,8 @@ func (f *fakeSession) Gathering() ([]session.CharacterGathering, error) {
 }
 func (f *fakeSession) Loot() ([]session.CharacterLoot, error) { return f.loot, f.lootErr }
 func (f *fakeSession) Fighters() []handlers.Fighter           { return f.fighters }
+func (f *fakeSession) PartyGear() []handlers.MemberGear       { return f.gear }
+func (f *fakeSession) PartyUnknown() bool                     { return f.partyUnknown }
 func (f *fakeSession) DamageSetup() handlers.DamageSetup      { return f.setup }
 func (f *fakeSession) ResetFighters()                         { f.fighters = nil }
 func (f *fakeSession) SetDamageResetOnMap(on bool)            { f.damagePerMap = on }
@@ -1186,6 +1190,8 @@ func (nilSourceSession) GameFolder() string                               { retu
 func (nilSourceSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (nilSourceSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
 func (nilSourceSession) Fighters() []handlers.Fighter                     { return nil }
+func (nilSourceSession) PartyGear() []handlers.MemberGear                 { return nil }
+func (nilSourceSession) PartyUnknown() bool                               { return false }
 func (nilSourceSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (nilSourceSession) ResetFighters()                                   {}
 func (nilSourceSession) SetDamageResetOnMap(bool)                         {}
@@ -1695,6 +1701,8 @@ func (s *closingSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 func (*closingSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (*closingSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
 func (*closingSession) Fighters() []handlers.Fighter                     { return nil }
+func (*closingSession) PartyGear() []handlers.MemberGear                 { return nil }
+func (*closingSession) PartyUnknown() bool                               { return false }
 func (*closingSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*closingSession) ResetFighters()                                   {}
 func (*closingSession) SetDamageResetOnMap(bool)                         {}
@@ -1783,6 +1791,8 @@ func (s *stopEnqueueSession) Challenge(time.Time) (gamedata.Challenge, bool) {
 func (*stopEnqueueSession) Gathering() ([]session.CharacterGathering, error) { return nil, nil }
 func (*stopEnqueueSession) Loot() ([]session.CharacterLoot, error)           { return nil, nil }
 func (*stopEnqueueSession) Fighters() []handlers.Fighter                     { return nil }
+func (*stopEnqueueSession) PartyGear() []handlers.MemberGear                 { return nil }
+func (*stopEnqueueSession) PartyUnknown() bool                               { return false }
 func (*stopEnqueueSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*stopEnqueueSession) ResetFighters()                                   {}
 func (*stopEnqueueSession) SetDamageResetOnMap(bool)                         {}

@@ -58,6 +58,10 @@ type SessionHandle interface {
 	Loot() ([]session.CharacterLoot, error)
 	// Fighters returns the damage meter, the most damage first.
 	Fighters() []handlers.Fighter
+	// PartyGear returns what the players of the party wear.
+	PartyGear() []handlers.MemberGear
+	// PartyUnknown tells that there is a party, but not yet who is in it.
+	PartyUnknown() bool
 	// DamageSetup returns what the damage meter still misses.
 	DamageSetup() handlers.DamageSetup
 	// ResetFighters starts the damage meter from zero.
@@ -130,6 +134,21 @@ func (h managerHandle) Fighters() []handlers.Fighter {
 		return nil
 	}
 	return handler.Fighters()
+}
+func (h managerHandle) PartyGear() []handlers.MemberGear {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return nil
+	}
+	return handler.PartyGear()
+}
+
+func (h managerHandle) PartyUnknown() bool {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return false
+	}
+	return handler.PartyUnknown()
 }
 func (h managerHandle) DamageSetup() handlers.DamageSetup {
 	handler := h.mgr.Service().Handler()

@@ -1,0 +1,103 @@
+{
+  "members": [
+    {
+      "name": "Hero",
+      "self": true,
+      "gear": [
+        {
+          "item": "T8_MAIN_SWORD@1",
+          "name": "Elder's Broadsword"
+        },
+        {
+          "item": "T4_OFF_SHIELD",
+          "name": ""
+        },
+        {
+          "item": "T4_HEAD_CLOTH_SET1",
+          "name": ""
+        },
+        {
+          "item": "T4_ARMOR_CLOTH_SET1",
+          "name": ""
+        },
+        {
+          "item": "T4_SHOES_CLOTH_SET1",
+          "name": ""
+        },
+        {
+          "item": "T4_BAG",
+          "name": ""
+        },
+        {
+          "item": "T4_CAPE",
+          "name": ""
+        },
+        {
+          "item": "T3_MOUNT_HORSE",
+          "name": ""
+        },
+        {
+          "item": "T4_POTION_HEAL",
+          "name": ""
+        },
+        {
+          "item": "T7_MEAL_OMELETTE@3",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "name": "Ann",
+      "self": false,
+      "gear": [
+        {
+          "item": "T6_2H_BOW@2",
+          "name": "Master's Bow"
+        },
+        {
+          "item": "",
+          "name": ""
+        },
+        {
+          "item": "#77",
+          "name": ""
+        },
+        {
+          "item": "",
+          "name": ""
+        },
+        {
+          "item": "",
+          "name": ""
+        },
+        {
+          "item": "",
+          "name": ""
+        },
+        {
+          "item": "",
+          "name": ""
+        },
+        {
+          "item": "UNIQUE_MOUNT",
+          "name": ""
+        },
+        {
+          "item": "",
+          "name": ""
+        },
+        {
+          "item": "",
+          "name": ""
+        }
+      ]
+    },
+    {
+      "name": "",
+      "self": false,
+      "gear": []
+    }
+  ],
+  "unknown": false,
+  "error": ""
+}

@@ -475,4 +475,18 @@ func TestDamageSetup(t *testing.T) {
 	want("one more in sight", DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Bob"}})
 	h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: int32(9), 1: testGUID(1), 2: "Hero", 8: "3205"})
 	want("map change", DamageSetup{})
+
+	h = NewAlbionHandler()
+	h.nowFunc = func() time.Time { return fameDay1 }
+	newBalance(h, heroObject)
+	pickUpSilver(h, heroObject, "Hero")
+	newBalance(h, heroObject)
+	h.OnRequest(byte(events.OperationGetPartyMemberCluster&0xff), photon.MapParams{0: "Bob", events.ParamOperationCode: int16(events.OperationGetPartyMemberCluster)})
+	want("a member by name", DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Bob"}})
+	see(allyObject, 2, "Ally")
+	sendEvent(h, events.EventPartyFinderUpdate, photon.MapParams{1: byte(1), 2: testGUID(1), 4: "Hero", 5: []string{"Hero", "Ally", "Bob"}})
+	want("party finder", DamageSetup{MidMap: true, Self: true, Party: true, Waiting: []string{"Bob"}})
+	if _, name, ok := h.fighterOf(allyObject); !ok || name != "Ally" {
+		t.Error("the hits of a member of the party finder do not count")
+	}
 }

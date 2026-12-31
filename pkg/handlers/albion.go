@@ -454,6 +454,9 @@ type AlbionHandler struct {
 	party partyRoster
 	// damage adds up the fights of the local player and the party, under fameMu.
 	damage damageMeter
+	// gear has the items that the local player and the party wear, by the same keys as
+	// damage.weapons. fameMu protects it.
+	gear map[string][gearSlots]int64
 	// damageResetOnMap is outside of the meter, since a server switch replaces that.
 	damageResetOnMap atomic.Bool
 	// localObject is the number of the local player on the current map, 0 until
@@ -638,6 +641,10 @@ func (h *AlbionHandler) setLocalIdentity(name, guid string) {
 		}
 	}
 	h.party.setLocal(guid, characterChanged)
+	if characterChanged {
+		delete(h.gear, localFighter)
+	}
+	h.forgetGear()
 }
 
 // GetLocalPlayer returns the local player's name, or "" while it is not known: the
@@ -944,6 +951,8 @@ func resolveOperationCode(headerCode byte, parameters photon.Params) int {
 func (h *AlbionHandler) OnRequest(operationCode byte, parameters photon.Params) {
 	// Requests are not logged to avoid polluting TUI output
 	switch resolveOperationCode(operationCode, parameters) {
+	case events.OperationGetPartyMemberCluster:
+		h.handleMemberCluster(parameters)
 	case events.OperationInventoryMoveItem:
 		h.handleMoveItem(parameters)
 	case events.OperationInventoryMoveItems:
@@ -956,7 +965,8 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 	// Albion embeds the real operation code in param[253], not the Photon header byte.
 	switch resolveOperationCode(operationCode, parameters) {
 	case events.OperationJoin:
-		weapon := h.ownWeapon(parameters)
+		// Read before the map change forgets the objects.
+		gear, gearKnown := h.equipment(numbers(parameters, 52))
 		h.forgetLocalObject()
 
 		// The Join response carries the local player's identity:
@@ -987,7 +997,10 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()
 			h.setLocalObject(parameters)
-			h.damage.setWeapon(localFighter, []int64{weapon})
+			h.damage.setWeapon(localFighter, gear)
+			if gearKnown {
+				h.setGear(localFighter, gear)
+			}
 			h.fameMu.Unlock()
 		}
 
@@ -1006,6 +1019,9 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 
 	case events.OperationGetPersonalSeasonTrackerData:
 		h.handleChallengeTotals(returnCode, parameters)
+
+	case events.OperationGetCharacterEquipment:
+		h.handleInspect(parameters)
 
 	case events.OperationFactionCampaign:
 		h.handleFactionCampaign(returnCode, parameters)
@@ -1107,6 +1123,14 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventPartySetRoleFlag:
 		h.handlePartyRole(parameters)
+		handled = true
+
+	case events.EventPartyFinderUpdate:
+		h.handleFinderUpdate(parameters)
+		handled = true
+
+	case events.EventPartyFinderEquipmentSnapshot:
+		h.handleFinderEquipment(parameters)
 		handled = true
 
 	case events.EventPartyOnClusterPartyJoined:
