@@ -313,6 +313,35 @@ func TestPartyMembers(t *testing.T) {
 	sendEvent(h, events.EventPartyDisbanded, photon.MapParams{})
 	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(local, unnamed)})
 	check("after a map change", hero, PartyMember{})
+
+	// Silver told the name, and nothing the user id.
+	h = NewAlbionHandler()
+	h.SetLocalPlayer("Hero")
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: local})
+	check("only the player's own role")
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: zoe, 2: "Zoe"})
+	check("one of the unnamed is the player", hero, PartyMember{Name: "Zoe"})
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: ann})
+	check("another without a name", hero, PartyMember{Name: "Zoe"}, PartyMember{})
+	sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(100), 1: "ann", 7: ann})
+	h.party.learnName(string(local), "Hero")
+	check("all names are known", hero, PartyMember{Name: "ann"}, PartyMember{Name: "Zoe"})
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("the player has a name, and another does not", hero, PartyMember{Name: "ann"}, PartyMember{Name: "Zoe"}, PartyMember{})
+
+	h = NewAlbionHandler()
+	h.SetLocalPlayer("Hero")
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: zoe, 2: "Zoe"})
+	check("only someone with a name", hero, PartyMember{Name: "Zoe"})
+
+	h = NewAlbionHandler()
+	joinLocal(h, "Hero", local)
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("the user id is known and not in the list", hero, PartyMember{})
+
+	h = NewAlbionHandler()
+	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: unnamed})
+	check("nothing is known", PartyMember{})
 }
 
 func TestNewCharacterNamesPartyMember(t *testing.T) {

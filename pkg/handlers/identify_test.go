@@ -305,10 +305,14 @@ func TestIdentifyByParty(t *testing.T) {
 }
 
 func TestDamageSetupAfterIdentifyByParty(t *testing.T) {
+	now := time.Now()
+	fixed := func() time.Time { return now } // a slow machine must not run out of time
 	h := NewAlbionHandler()
+	h.nowFunc = fixed
 	hero, ann := testGUID(1), testGUID(2)
 	for _, guid := range [][]byte{hero, nil} { // the map may not tell the user id
 		h := NewAlbionHandler()
+		h.nowFunc = fixed
 		sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, ann), 9: []string{"Hero", "Ann"}})
 		sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero)})
 		joinLocal(h, "Hero", guid)

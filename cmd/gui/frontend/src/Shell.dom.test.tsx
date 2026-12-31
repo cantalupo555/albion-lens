@@ -172,6 +172,7 @@ it("shows who is in the party after a click", () => {
   const button = () => document.querySelector<HTMLButtonElement>("header dd button");
   const names = () => [...document.querySelectorAll("header li")].map((li) => li.textContent);
   const hero = { name: "Hero", self: true };
+  const added = vi.spyOn(document, "addEventListener");
   open();
   for (const party of [[], [hero]]) {
     applySnapshot({ ...emptySnapshot(), party });
@@ -193,6 +194,10 @@ it("shows who is in the party after a click", () => {
   press();
   expect(button()?.getAttribute("aria-expanded")).toBe("true");
   expect(names()).toEqual(["Hero (you)", "Ann", "Name not known yet"]);
+  const has = (name: string) =>
+    [...document.querySelectorAll("header li")].map((li) => li.classList.contains(name));
+  expect(has("text-gold-bright")).toEqual([true, false, false]);
+  expect(has("text-mist")).toEqual([false, false, true]);
   applySnapshot({ ...emptySnapshot(), party: [hero, { name: "Bob", self: false }] });
   flush();
   expect(names()).toEqual(["Hero (you)", "Bob"]); // still open after an update
@@ -223,8 +228,11 @@ it("shows who is in the party after a click", () => {
   const removed = vi.spyOn(document, "removeEventListener");
   applySnapshot(emptySnapshot());
   flush();
-  expect(removed.mock.calls.map(([type]) => type).sort()).toEqual(["keydown", "pointerdown"]);
+  const own = ([type]: unknown[]) => type === "keydown" || type === "pointerdown";
+  expect(removed.mock.calls.filter(own)).toHaveLength(2);
+  expect(removed.mock.calls.filter(own)).toEqual(added.mock.calls.filter(own));
   removed.mockRestore();
+  added.mockRestore();
 });
 
 it("tells how to be recognized until the character is known", () => {

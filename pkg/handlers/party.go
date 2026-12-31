@@ -197,13 +197,13 @@ func (h *AlbionHandler) Party() []PartyMember {
 	defer h.fameMu.Unlock()
 	player := h.GetLocalPlayer()
 	var members []PartyMember
+	found := h.party.localGUID != "" || player == ""
 	for guid, name := range h.party.members {
-		if guid != h.party.localGUID && (player == "" || name != player) {
-			members = append(members, PartyMember{Name: name})
+		if guid == h.party.localGUID || (player != "" && name == player) {
+			found = true
+			continue
 		}
-	}
-	if len(members) == 0 {
-		return nil
+		members = append(members, PartyMember{Name: name})
 	}
 	slices.SortFunc(members, func(a, b PartyMember) int {
 		if (a.Name == "") != (b.Name == "") { // the unknown ones last
@@ -211,6 +211,12 @@ func (h *AlbionHandler) Party() []PartyMember {
 		}
 		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
+	if last := len(members) - 1; !found && last >= 0 && members[last].Name == "" {
+		members = members[:last] // it can be the player, who must not show twice
+	}
+	if len(members) == 0 {
+		return nil
+	}
 	if h.party.localGUID == "" && player == "" {
 		return members // the player is one of them, but not known yet
 	}
