@@ -306,6 +306,8 @@ it("hints at what is missing, by what is known so far", async () => {
   expect(hint()).toBe(says(profile)); // one thing at a time
   await setup({ self: true });
   expect(hint()).toBe(says(party));
+  await setup({ self: true, party: true, waiting: ["Ally"] });
+  expect(hint()).toBe(says("Get close to Ally."));
   await setup({ self: true, party: true, waiting: ["Ally", "Bob"] });
   expect(hint()).toBe(says("Get close to Ally, Bob."));
   await setup({ self: true, party: true });
