@@ -96,21 +96,20 @@ it("opens by the shortcuts from any page and moves the focus there", () => {
   }
 });
 
-it("shows the counters and whether discovery is on", () => {
+it("shows the counters", () => {
   const facts = () =>
     [...document.querySelectorAll("main dl > div")].map((fact) =>
       [...fact.children].map((part) => part.textContent),
     );
   press("2");
-  expect(facts()).toContainEqual(["Discovery", "Disabled"]);
   applySnapshot({
     ...emptySnapshot(),
-    discovery: true,
     parser: {
       packets_received: 12345,
       packets_processed: 11111,
       packets_malformed: 222,
       events_decoded: 3333,
+      events_used: 1222,
       events_dropped: 9,
       packets_per_second: 12.6,
       uptime_seconds: 3661,
@@ -121,7 +120,7 @@ it("shows the counters and whether discovery is on", () => {
     ["Uptime", "1h 01m"],
     ["Packets/sec", "13"],
     ["Received", "12,345"],
+    ["Used", "1,222"],
     ["Dropped", "9"],
-    ["Discovery", "Enabled"],
   ]);
 });

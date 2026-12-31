@@ -43,7 +43,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 - Party page in the desktop app: the equipment and average item power of each member of your party, and the spells they chose, with a warning for item power outside your limits
 - Item names in loot events
 - Notice of new versions in the desktop app, which can be turned off in Settings
-- Discovery mode, which finds event codes that are still unknown
+- Debugging in the desktop app and in the terminal: the names of the game events that Albion Lens uses, never what they carry
 
 
 ## Installation
@@ -101,7 +101,7 @@ After installing, run `albion-lens` in a terminal. The most useful options:
 | `-list` | Lists the network devices |
 | `-device <name>` | Captures on one device instead of all |
 | `-items <folder>` | Folder of the game, when it is not found by itself. Item names, dungeon tiers and levels, and maps come from it |
-| `-discover` | Logs every event and saves a list to the `output` folder, to find unknown codes |
+| `-debug` | Shows the names of the game events that Albion Lens uses, to find out why something is not working |
 
 Run `albion-lens -help` to see all of them.
 

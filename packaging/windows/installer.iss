@@ -59,7 +59,7 @@ Type: files; Name: "{autodesktop}\Albion Lens.lnk"; Tasks: not desktopicon
 
 [Icons]
 ; Windows expands %USERPROFILE% for whoever opens the shortcut. Program Files is
-; no place for the files that -discover writes to the current folder.
+; no place to start in, since only an administrator can write there.
 Name: "{autoprograms}\Albion Lens"; Filename: "{app}\Albion Lens.exe"; WorkingDir: "%USERPROFILE%"
 Name: "{autoprograms}\{cm:TerminalShortcut}"; Filename: "{app}\albion-lens.exe"; WorkingDir: "%USERPROFILE%"
 Name: "{autodesktop}\Albion Lens"; Filename: "{app}\Albion Lens.exe"; WorkingDir: "%USERPROFILE%"; Tasks: desktopicon

@@ -27,8 +27,8 @@ type Source interface {
 	// OnlineStatus returns the online/offline transition channel.
 	OnlineStatus() <-chan bool
 	// Snapshot returns the current dashboard snapshot; handler/parser-derived
-	// fields are zero before Start, while Debug/Discovery reflect the
-	// configured backend options.
+	// fields are zero before Start, while Debug reflects the
+	// configured backend option.
 	Snapshot() Snapshot
 }
 
@@ -89,8 +89,6 @@ type SessionHandle interface {
 	// FactionDaily returns the faction points of one day that give a reward each,
 	// or nothing when they are not known.
 	FactionDaily() []int64
-	// ExportDiscoveredEvents writes discovered events under dir.
-	ExportDiscoveredEvents(dir string) (string, error)
 }
 
 // maxSnapshotSessions bounds the play sessions in one snapshot, which is sent
@@ -218,9 +216,6 @@ func (h managerHandle) FactionDaily() []int64 {
 		return nil
 	}
 	return handler.FactionDaily()
-}
-func (h managerHandle) ExportDiscoveredEvents(dir string) (string, error) {
-	return h.mgr.ExportDiscoveredEvents(dir)
 }
 
 // NewManagerHandle wraps a session Manager as the SessionHandle the gui

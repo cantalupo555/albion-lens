@@ -37,7 +37,6 @@ describe("Settings view", () => {
     store.applySnapshot(snap({ debug: true }));
     const html = renderToString(() => createComponent(Settings, {}));
     expect(html).toContain("Debug");
-    expect(html).not.toContain("Discovery"); // on the diagnostics page
     const start = html.indexOf('id="settings-debug-toggle"');
     expect(html.slice(start, html.indexOf(">", start))).toContain("checked");
     expect(html).not.toContain('role="alert"');
@@ -61,7 +60,6 @@ describe("Settings view", () => {
     store.applySnapshot(snap({ debug: false }));
     const html = renderToString(() => createComponent(Settings, {}));
     expect(html).toContain("Debug");
-    expect(html).not.toContain("Discovery"); // on the diagnostics page
     const start = html.indexOf('id="settings-debug-toggle"');
     expect(html.slice(start, html.indexOf(">", start))).not.toContain("checked");
     expect(html).not.toContain('role="alert"');

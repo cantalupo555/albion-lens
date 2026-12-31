@@ -31,6 +31,7 @@ export interface ParserDTO {
   packets_processed: number;
   packets_malformed: number;
   events_decoded: number;
+  events_used: number;
   events_dropped: number;
   packets_per_second: number;
   uptime_seconds: number;
@@ -131,7 +132,6 @@ export interface Snapshot {
   player: string;
   online: boolean;
   debug: boolean;
-  discovery: boolean;
   server: ServerDTO;
   zone: ZoneDTO;
   game_data: GameDataDTO;

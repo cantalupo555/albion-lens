@@ -177,6 +177,7 @@ describe("Dashboard rendering", () => {
           packets_processed: 11111,
           packets_malformed: 222,
           events_decoded: 3333,
+          events_used: 1222,
           events_dropped: 9,
           packets_per_second: 12.6,
           uptime_seconds: 3661,

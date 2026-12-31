@@ -30,7 +30,6 @@ type Service struct {
 	device          string
 	debug           bool
 	damagePerMap    bool // whether the damage meter starts again on each map
-	discovery       bool
 	gameFolder      string
 	installedGame   bool
 	gameData        GameDataStatus
@@ -141,17 +140,14 @@ func (s *Service) Start() error {
 	s.mu.Unlock()
 
 	// Read the mutable configuration under the lock. SetDebug may run before
-	// capture starts; discovery is fixed at construction but stays under the
-	// same lock for consistency.
+	// capture starts.
 	s.mu.RLock()
 	debug := s.debug
-	discovery := s.discovery
 	s.mu.RUnlock()
 
 	// Create handler
 	handler := handlers.NewAlbionHandler()
 	handler.SetDebug(debug)
-	handler.SetDiscoveryMode(discovery)
 
 	// The parser is created below but the handler callback may only run once
 	// capture starts, after the local is assigned and the components are
@@ -692,7 +688,6 @@ func (s *Service) ParserStats() *photon.Stats {
 }
 
 // Handler returns the underlying AlbionHandler for advanced usage.
-// This is useful for discovery mode operations.
 func (s *Service) Handler() *handlers.AlbionHandler {
 	return s.currentHandler()
 }
@@ -726,11 +721,4 @@ func (s *Service) IsDebug() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.debug
-}
-
-// IsDiscovery returns whether discovery mode is enabled.
-func (s *Service) IsDiscovery() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.discovery
 }

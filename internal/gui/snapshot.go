@@ -21,7 +21,6 @@ type snapshotSource interface {
 	ParserStats() *photon.Stats
 	IsOnline() bool
 	IsDebug() bool
-	IsDiscovery() bool
 	CurrentServer() serverdetect.ServerLocation
 	CurrentZone() handlers.ZoneInfo
 	LocalPlayerName() string
@@ -79,6 +78,7 @@ type ParserDTO struct {
 	PacketsProcessed uint64  `json:"packets_processed"`
 	PacketsMalformed uint64  `json:"packets_malformed"`
 	EventsDecoded    uint64  `json:"events_decoded"`
+	EventsUsed       uint64  `json:"events_used"` // the decoded ones that the app uses
 	EventsDropped    uint64  `json:"events_dropped"`
 	PacketsPerSecond float64 `json:"packets_per_second"`
 	UptimeSeconds    int64   `json:"uptime_seconds"`
@@ -163,7 +163,6 @@ type Snapshot struct {
 	Player        string           `json:"player"`
 	Online        bool             `json:"online"`
 	Debug         bool             `json:"debug"`
-	Discovery     bool             `json:"discovery"`
 	Server        ServerDTO        `json:"server"`
 	Zone          ZoneDTO          `json:"zone"`
 	GameData      GameDataDTO      `json:"game_data"`
@@ -288,7 +287,6 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 	snap.Player = svc.LocalPlayerName()
 	snap.Online = svc.IsOnline()
 	snap.Debug = svc.IsDebug()
-	snap.Discovery = svc.IsDiscovery()
 
 	loc := svc.CurrentServer()
 	snap.Server = ServerDTO{Name: loc.String(), Known: loc.IsKnown()}
@@ -321,6 +319,7 @@ func BuildSnapshot(svc snapshotSource) Snapshot {
 	if h == nil {
 		return snap
 	}
+	snap.Parser.EventsUsed = h.UsedEvents()
 
 	stats := h.CurrentStats(time.Now())
 	snap.Session = StatValuesDTO(stats.Session)

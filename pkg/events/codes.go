@@ -5,7 +5,11 @@
 // across all client implementations that interact with the game servers.
 package events
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 // EventCode represents the event type for Albion Online network packets
 type EventCode int16
@@ -16,6 +20,22 @@ func (e EventCode) String() string {
 		return name
 	}
 	return fmt.Sprintf("Unknown(%d)", e)
+}
+
+// surroundings are parts of the names of events that point at something on the map.
+var surroundings = []string{
+	"Minimap", "MiniMap", "Spawn", "Position", "Marker", "Treasure", "Entrance", "Portal", "Track", "LootChest",
+}
+
+// Surroundings tells whether the event announces something around the player that the
+// player may not have seen, such as a chest, a mob, another player or a track.
+func (e EventCode) Surroundings() bool {
+	if e == EventLeave || e == EventCharacterEquipmentChanged { // of anyone in sight
+		return true
+	}
+	name := e.String()
+	return strings.HasPrefix(name, "New") ||
+		slices.ContainsFunc(surroundings, func(part string) bool { return strings.Contains(name, part) })
 }
 
 // Event codes from Albion Online

@@ -32,12 +32,9 @@ const maxBufferedEvents = 200
 // the frontend cap. Each Service copies it at construction and counts
 // every debug code (hidden ones included) for the Debug Filter view.
 var hiddenDebugCodes = map[events.EventCode]bool{
-	events.EventLeave:                    true,
-	events.EventMove:                     true,
-	events.EventActiveSpellEffectsUpdate: true,
-	events.EventTimeSync:                 true,
-	events.EventPlayerCounts:             true,
-	events.EventBattlEyeServerMessage:    true,
+	events.EventHealthUpdate:              true,
+	events.EventHealthUpdates:             true,
+	events.EventRegenerationHealthChanged: true,
 }
 
 // Emitter delivers one event to the frontend. The cmd/gui host adapts the
@@ -379,19 +376,6 @@ func (s *Service) ChooseGameFolder() error {
 	err = sess.ChooseGameFolder(folder)
 	s.emitSnapshot(src) // also on error: the folder may be in use but not saved
 	return err
-}
-
-// ExportDiscoveredEvents delegates to the session's discovery export,
-// always writing under "output" (the directory is not frontend-controlled:
-// the method is reachable from webview JS via the bound service).
-func (s *Service) ExportDiscoveredEvents() (string, error) {
-	s.mu.Lock()
-	sess := s.session
-	s.mu.Unlock()
-	if sess == nil {
-		return "", errors.New("gui: session not started")
-	}
-	return sess.ExportDiscoveredEvents("output")
 }
 
 // notify is the diagnostic callback handed to the session factory. A set

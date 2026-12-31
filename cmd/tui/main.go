@@ -40,8 +40,7 @@ func main() {
 	// Parse command line flags
 	listDevices := flag.Bool("list", false, "List available network devices")
 	deviceName := flag.String("device", "", "Specific device to capture on (captures all if not specified)")
-	debug := flag.Bool("debug", false, "Enable debug output")
-	discover := flag.Bool("discover", false, "Enable discovery mode to log all events (dumps JSON to output/ on exit)")
+	debug := flag.Bool("debug", false, "Show the names of the game events that Albion Lens uses")
 	itemsPath := flag.String("items", "", "Folder of the game, for item names, dungeon tiers and maps (default: found by itself)")
 	gui := flag.Bool(guiFlagName, false, "Open the desktop GUI instead of the terminal UI")
 	flag.Parse()
@@ -86,7 +85,6 @@ func main() {
 	// backend buffer.
 	mgr := session.New(session.Options{
 		BackendOptions: opts,
-		Discovery:      *discover,
 		Notify:         notify,
 	})
 	svc := mgr.Service()
@@ -133,16 +131,6 @@ func main() {
 	// on stdout instead of being queued to a channel with no consumer.
 	uiDone.Store(true)
 	mgr.Stop()
-
-	// In discovery mode, persist the captured event map so unmapped events
-	// (e.g. the dungeon-closure notification) can be identified offline.
-	if *discover {
-		if path, err := mgr.ExportDiscoveredEvents("output"); err != nil {
-			fmt.Printf("Error saving discovered events: %v\n", err)
-		} else {
-			fmt.Printf("Discovered events saved to %s\n", path)
-		}
-	}
 }
 
 // enqueueInitialStatus sends the startup info batch without blocking. The

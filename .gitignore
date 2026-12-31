@@ -35,8 +35,7 @@ ehthumbs.db
 Thumbs.db
 
 # Project specific
-output/*
-!output/.gitkeep
+output/
 *.log
 
 # Debug files
