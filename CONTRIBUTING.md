@@ -4,7 +4,7 @@
 
 Nobody should risk a ban for using Albion Lens. This rule comes before any feature: a change that breaks it is refused, whatever its quality, and even as an option that is off by default.
 
-Albion Lens only reads the network traffic that the game already receives and sends on the player's own computer, and the files of the installed game. It shows the result in its own window.
+Albion Lens only reads the network traffic that the game already receives and sends on the player's own computer, and the files of the installed game. It shows the result in its own window. Its own requests to the internet are only for item pictures, from the official Albion Online server, and for new versions, from GitHub.
 
 ### Never accepted
 
