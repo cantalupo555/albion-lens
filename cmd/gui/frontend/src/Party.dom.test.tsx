@@ -148,10 +148,26 @@ it("follows what changes", async () => {
 it("tells when there is no party and when it could not be read", async () => {
   await open({ members: [], unknown: false, error: "" });
   expect(text()).toContain("No party yet.");
+  expect(text()).toContain("Create or join a party with Albion Lens open.");
   expect(document.querySelector("#party-gear")).toBeNull();
   api.getParty.mockRejectedValue(new Error("not started"));
   await settle(1000);
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("not started");
+});
+
+it("does not tell that there is no party before it is read", async () => {
+  api.getParty.mockRejectedValueOnce(new Error("not started"));
+  api.getParty.mockResolvedValue({ members: [], unknown: false, error: "" });
+  const root = document.createElement("div");
+  document.body.append(root);
+  dispose = render(() => <Party />, root);
+  flush();
+  expect(text()).not.toContain("No party yet.");
+  await settle();
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("not started");
+  expect(text()).not.toContain("No party yet.");
+  await settle(1000);
+  expect(text()).toContain("No party yet.");
 });
 
 it("writes the tier as players do", () => {

@@ -160,6 +160,14 @@ func (p *partyRoster) addMember(guid, name string) {
 	p.members[guid] = p.resolveName(guid, name)
 }
 
+// cameNear tells that a member is on the player's map.
+func (p *partyRoster) cameNear(guid string) {
+	if p.near == nil {
+		p.near = make(map[string]bool)
+	}
+	p.near[guid] = true
+}
+
 // removeMember forgets one member. When the local player leaves, or the local
 // user id is unknown, the party ends.
 func (p *partyRoster) removeMember(guid string) {
@@ -367,6 +375,9 @@ func (h *AlbionHandler) handlePartyOnClusterPartyJoined(params photon.Params) {
 	defer h.fameMu.Unlock()
 	for _, guid := range guids {
 		h.party.addMember(guid, "")
+		if len(guids) > 1 { // a single one is the leader, who can be on another map
+			h.party.cameNear(guid)
+		}
 	}
 	if len(guids) == 1 {
 		h.identifyByParty(guids[0])
@@ -388,10 +399,7 @@ func (h *AlbionHandler) handlePartyRole(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.addMember(guid, "")
-	if h.party.near == nil {
-		h.party.near = make(map[string]bool)
-	}
-	h.party.near[guid] = true
+	h.party.cameNear(guid)
 	if h.party.onMap {
 		h.identifyByParty(guid)
 	}
@@ -407,10 +415,10 @@ func (h *AlbionHandler) handleFinderUpdate(params photon.Params) {
 	if number(params, 1) != 1 || len(names) == 0 {
 		return
 	}
-	player := h.GetLocalPlayer()
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if player != "" && !slices.Contains(names, player) {
+	// Under the lock, since a change of character sets the name and clears the party there.
+	if player := h.GetLocalPlayer(); player != "" && !slices.Contains(names, player) {
 		return
 	}
 	h.party.setFinder(names, getGUID(params, 2), getString(params, 4))

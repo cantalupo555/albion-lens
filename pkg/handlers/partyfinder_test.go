@@ -21,6 +21,9 @@ func TestPartyFromFinder(t *testing.T) {
 	sees := func(guid []byte, name string) {
 		sendEvent(h, events.EventNewCharacter, photon.MapParams{0: int32(10), 1: name, 7: guid})
 	}
+	asks := func(name string) {
+		h.OnRequest(byte(events.OperationGetPartyMemberCluster&0xff), photon.MapParams{0: name, events.ParamOperationCode: int16(events.OperationGetPartyMemberCluster)})
+	}
 	leaves := func(guid []byte) { sendEvent(h, events.EventPartyPlayerLeft, photon.MapParams{1: guid}) }
 	check := func(when string, want ...string) {
 		t.Helper()
@@ -61,6 +64,13 @@ func TestPartyFromFinder(t *testing.T) {
 	finder(1, hero, "Hero", "Bob", "Ann")
 	check("own party", "Hero*", "Ann", "Bob")
 	unknown(false)
+	finder(1, hero, "", "")
+	check("a list without names", "Hero*", "Ann", "Bob")
+	leaves(hero)
+	check("the player left")
+	asks("Bob")
+	finder(1, hero, "Hero", "", "Bob", "Ann")
+	check("one name is empty", "Hero*", "Ann", "Bob")
 	opens("Ann", 5)
 	opens("Hero", 6)
 	opens("Stranger", 7)
@@ -106,9 +116,6 @@ func TestPartyFromFinder(t *testing.T) {
 	sendEvent(h, events.EventPartyJoined, photon.MapParams{8: guidList(hero, cid), 9: []string{"Hero", "Cid"}})
 	check("another party", "Hero*", "Cid")
 
-	asks := func(name string) {
-		h.OnRequest(byte(events.OperationGetPartyMemberCluster&0xff), photon.MapParams{0: name, events.ParamOperationCode: int16(events.OperationGetPartyMemberCluster)})
-	}
 	start(hero)
 	asks("Ann")
 	asks("Ann")
@@ -132,6 +139,10 @@ func TestPartyFromFinder(t *testing.T) {
 	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: cid})
 	asks("Ann")
 	check("again one on the map and one on another", "Hero*", "Ann", "")
+	start(hero)
+	sendEvent(h, events.EventPartyOnClusterPartyJoined, photon.MapParams{0: guidList(hero, bob)})
+	asks("Ann")
+	check("the map lists one, and another is elsewhere", "Hero*", "Ann", "")
 	start(ann)
 	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: ann})
 	leaves(ann)
@@ -184,4 +195,6 @@ func TestPartyFromFinder(t *testing.T) {
 	check("others, and the player is not known yet")
 	finder(1, ann, "Ann", "Hero")
 	check("the player is not known yet", "Ann", "Hero")
+	finder(1, ann, "", "")
+	check("a list without names, and the player is not known", "Ann", "Hero")
 }

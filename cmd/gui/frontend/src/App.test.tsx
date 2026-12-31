@@ -346,6 +346,7 @@ describe("App wiring", () => {
         "MockGathering",
         "MockLoot",
         "MockDamage",
+        "MockParty",
       ]) {
         if (other !== marker) {
           expect(seeded).not.toContain(other);
