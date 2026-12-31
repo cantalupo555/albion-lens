@@ -164,3 +164,32 @@ export function saveItemPowerLimits(limits: ItemPowerLimits): void {
     unsavedItemPower = value; // for this run only
   }
 }
+
+// Has a choice only while storage fails, so an older stored one cannot replace it.
+const unsavedChoices = new Map<string, string>();
+
+const choiceKey = (name: string) => `albion-lens.${name}.v1`;
+
+/** The last of the options that was chosen, or the fallback without a known one. */
+export function loadChoice<T extends string>(
+  name: string,
+  options: readonly { id: T }[],
+  fallback: T,
+): T {
+  let saved: string | null | undefined = unsavedChoices.get(name);
+  try {
+    saved ??= globalThis.localStorage.getItem(choiceKey(name));
+  } catch {
+    // What was chosen in this run still counts, and without it the fallback.
+  }
+  return options.find((o) => o.id === saved)?.id ?? fallback;
+}
+
+export function saveChoice(name: string, id: string): void {
+  try {
+    globalThis.localStorage.setItem(choiceKey(name), id);
+    unsavedChoices.delete(name);
+  } catch {
+    unsavedChoices.set(name, id); // for this run only
+  }
+}

@@ -8,6 +8,7 @@ import {
   type LootTakerDTO,
   type LootTotalsDTO,
 } from "../api";
+import { createChoice } from "../choice";
 import CharacterSelect, { characterKey } from "../components/CharacterSelect";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
@@ -414,8 +415,8 @@ function LootPanel(props: {
 export default function Loot() {
   const { data, error } = createHistory(getLoot);
   const [picked, setPicked] = createSignal("");
-  const [period, setPeriod] = createSignal<keyof LootPeriods>("today");
-  const [whose, setWhose] = createSignal<Whose>("mine");
+  const [period, setPeriod] = createChoice("loot-period", PERIODS, "today");
+  const [whose, setWhose] = createChoice("loot-tab", TABS, "mine");
 
   const characters = () => data()?.characters ?? [];
   // Without a pick, the first one: who is playing, or who took something last.
