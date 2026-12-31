@@ -170,20 +170,6 @@ func (p *partyRoster) isMember(guid string) bool {
 	return ok
 }
 
-// size counts the players of the party with the local one, so it is 1 without a party.
-func (p *partyRoster) size() int {
-	if p.localGUID == "" {
-		return max(1, len(p.members)) // the lists include the player
-	}
-	n := 1
-	for guid := range p.members {
-		if p.isMember(guid) {
-			n++
-		}
-	}
-	return n
-}
-
 // PartyMember is one player of the party.
 type PartyMember struct {
 	Name string // empty until the game told it
@@ -195,6 +181,17 @@ type PartyMember struct {
 func (h *AlbionHandler) Party() []PartyMember {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
+	return h.partyLocked()
+}
+
+// partySize counts the players of the party with the local one, so it is 1 without a
+// party. The caller holds fameMu.
+func (h *AlbionHandler) partySize() int {
+	return max(1, len(h.partyLocked()))
+}
+
+// partyLocked is Party for a caller that holds fameMu.
+func (h *AlbionHandler) partyLocked() []PartyMember {
 	player := h.GetLocalPlayer()
 	var members []PartyMember
 	found := h.party.localGUID != "" || player == ""

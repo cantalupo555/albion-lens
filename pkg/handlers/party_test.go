@@ -263,7 +263,7 @@ func TestPartyRoleKeepsAndLearnsNames(t *testing.T) {
 	if a, b := h.party.name(string(known)), h.party.name(string(unnamed)); a != "Known" || b != "Unnamed" {
 		t.Errorf("names = %q and %q", a, b)
 	}
-	if got := h.party.size(); got != 3 {
+	if got := h.partySize(); got != 3 {
 		t.Errorf("party of %d, want 3", got)
 	}
 }
@@ -282,7 +282,7 @@ func TestPartySizeBeforeThePlayerIsKnown(t *testing.T) {
 	}
 	joinLocal(h, "Hero", local)
 	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: local})
-	if got := h.party.size(); got != 2 {
+	if got := h.partySize(); got != 2 {
 		t.Errorf("party of %d after the player is known, want 2", got)
 	}
 }
@@ -333,6 +333,9 @@ func TestPartyMembers(t *testing.T) {
 	h.SetLocalPlayer("Hero")
 	sendEvent(h, events.EventPartyPlayerJoined, photon.MapParams{1: zoe, 2: "Zoe"})
 	check("only someone with a name", hero, PartyMember{Name: "Zoe"})
+	if got := h.partySize(); got != 2 {
+		t.Errorf("party of %d with only the other in the list, want 2", got)
+	}
 
 	h = NewAlbionHandler()
 	joinLocal(h, "Hero", local)

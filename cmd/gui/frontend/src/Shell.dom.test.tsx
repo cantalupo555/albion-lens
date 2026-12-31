@@ -213,6 +213,11 @@ it("shows who is in the party after a click", () => {
   expect(names()).toEqual([]);
 
   press();
+  button()?.blur();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  flush();
+  expect(names()).toHaveLength(2);
+  expect(document.activeElement).not.toBe(button());
   button()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   flush();
   expect(names()).toEqual([]);
