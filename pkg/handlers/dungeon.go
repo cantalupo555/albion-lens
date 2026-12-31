@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
-	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
 // DungeonCloseTimeout is how long the entrance stays open for other players after we
@@ -148,6 +147,11 @@ type DungeonRun struct {
 	// Points are the gains of each kind, in ten-thousandths as in the points history.
 	// Only the kinds that were gained are there.
 	Points map[PointKind]int64 `json:"points,omitempty"`
+
+	// Greater and Rarity tell which Mists it was. Rarity is empty when it is not known,
+	// and in other content.
+	Greater bool   `json:"greater,omitempty"`
+	Rarity  string `json:"rarity,omitempty"`
 
 	Map string `json:"map,omitempty"` // index of the map with the entrance, if known
 	// Floors are the ones the player was on, 0 in the runs of older versions.
@@ -500,21 +504,6 @@ func (r *DungeonRun) setMode(mode DungeonMode) {
 	r.CloseAt = time.Time{}
 	if mode.HasEntrance() && mode != DungeonModeAvalon { // whose entrance does not close
 		r.CloseAt = r.EnteredAt.Add(DungeonCloseTimeout)
-	}
-}
-
-// handleMistsJoined reads when the map of the Mists closes, which depends on when it
-// was opened: [5] is the time in ticks of 100 ns since the year 1.
-func (h *AlbionHandler) handleMistsJoined(params photon.Params) {
-	const unixEpoch = 621355968000000000
-	ticks := number(params, 5) - unixEpoch
-	if ticks <= 0 {
-		return
-	}
-	h.dungeonMu.Lock()
-	defer h.dungeonMu.Unlock()
-	if r := h.activeRun; r != nil && r.Mode == DungeonModeMists { // a late one must not stay on the next map, which may send none
-		r.CloseAt = time.Unix(ticks/1e7, ticks%1e7*100)
 	}
 }
 

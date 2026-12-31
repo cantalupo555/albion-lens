@@ -616,6 +616,7 @@ func literalSnapshot() Snapshot {
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
 			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26,
+			Greater: true, Rarity: "Epic",
 			Map: "Skysand Ridge · T5 · Yellow", Floors: 29, Party: 27, Chests: []ChestCountDTO{{ChestKindDTO: ChestKindDTO{Name: "Rare Chest", Rarity: "Rare", Boss: true}, Count: 31}}, Points: []RunPointsDTO{{Name: "Might", Gained: 28.5}},
 		},
 		RecentRuns: []DungeonRunDTO{{
@@ -1091,6 +1092,12 @@ func TestDungeonLootValue(t *testing.T) {
 		if got.Loot != run.Loot || [2]int64{got.LootValue, got.LootUnvalued} != want {
 			t.Errorf("%d items = %d silver, %d without a value, want %v", got.Loot, got.LootValue, got.LootUnvalued, want)
 		}
+	}
+}
+
+func TestDungeonRunTellsWhichMists(t *testing.T) {
+	if got := toDungeonRunDTO(handlers.DungeonRun{Greater: true, Rarity: "Epic"}, nil); !got.Greater || got.Rarity != "Epic" {
+		t.Errorf("greater %v and rarity %q", got.Greater, got.Rarity)
 	}
 }
 

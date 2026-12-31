@@ -34,6 +34,8 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot: 0,
     loot_value: 0,
     loot_unvalued: 0,
+    greater: false,
+    rarity: "",
     map: "",
     floors: 0,
     party: 1,
@@ -304,6 +306,23 @@ describe("Dungeons view", () => {
       "Ancient Lands",
       "Later",
     ]);
+  });
+
+  it("tells which Mists they were", () => {
+    const mists = (partial: Partial<DungeonRunDTO>) => run({ mode: "Mists", ...partial });
+    show({
+      recent_runs: [
+        mists({ greater: true, rarity: "Rare" }),
+        mists({ rarity: "Epic" }),
+        mists({ greater: true }),
+        mists({}),
+      ],
+    });
+    expect(names()).toEqual(["Mists", "Greater Mists", "Mists · Epic", "Greater Mists · Rare"]);
+    const color = (i: number) => cards()[i].querySelector("h4")?.className;
+    expect(color(3)).toContain("text-zone");
+    expect(color(2)).toContain("text-respec");
+    expect(color(1)).not.toMatch(/text-(zone|respec|fg)/);
   });
 
   it("shows the tier and the level that are known", () => {

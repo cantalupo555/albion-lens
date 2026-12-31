@@ -1,3 +1,5 @@
+import type { DungeonRunDTO } from "./api";
+
 const INT_FORMATTER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 export function formatInt(n: number): string {
@@ -77,9 +79,16 @@ const DUNGEON_NAMES: Record<string, string> = {
   AncientLands: "Ancient Lands",
 };
 
-/** The name of a kind of dungeon, or fallback while it is not known. */
-export function dungeonName(mode: string, fallback: string): string {
-  return mode === "Unknown" ? fallback : (DUNGEON_NAMES[mode] ?? mode);
+/** The name of the kind of dungeon of a run, or fallback while it is not known. */
+export function dungeonName(
+  run: Pick<DungeonRunDTO, "mode" | "greater" | "rarity">,
+  fallback: string,
+): string {
+  if (run.mode === "Unknown") {
+    return fallback;
+  }
+  const name = DUNGEON_NAMES[run.mode] ?? run.mode;
+  return `${run.greater ? "Greater " : ""}${name}${run.rarity ? ` · ${run.rarity}` : ""}`;
 }
 
 /** The names that the game gives the qualities of items, from 1 on. */
