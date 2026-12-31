@@ -70,9 +70,6 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 		}
 		h.looting.chests[object] = c
 	}
-	if number(params, 1) >= chestEmpty {
-		h.emptyFreeLocked(c, object)
-	}
 	var waiting []string
 	for _, guid := range unfinished {
 		if guid == "" || guid == h.party.localGUID {
@@ -86,6 +83,11 @@ func (h *AlbionHandler) handleUpdateLootChest(params photon.Params) {
 	finished := slices.DeleteFunc(slices.Clone(c.waiting), func(guid string) bool {
 		return slices.Contains(waiting, guid)
 	})
+	if number(params, 1) >= chestEmpty {
+		// Who left the list since the last message may have taken something too.
+		c.waiting = append(c.waiting, waiting...)
+		h.emptyFreeLocked(c, object)
+	}
 	c.waiting = waiting
 	if len(c.undecided) == 0 {
 		return

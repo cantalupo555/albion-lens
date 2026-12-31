@@ -242,6 +242,28 @@ func TestFreeChestEmptiedWhileOpen(t *testing.T) {
 	checkOthersLoot(t, h, freeLoot("Ann", "#522", 8, 0, *now), freeLoot("Ann", "#2014", 8, 0, *now))
 }
 
+// The members may change while the player has the chest closed, and any of them may have
+// taken the rest. The party has only Ann here.
+func TestFreeChestEmptiedAfterTheMembersChanged(t *testing.T) {
+	for name, tt := range map[string]struct {
+		before, after []byte
+		by            string
+	}{
+		"nobody":     {ann, ann, "Ann"},
+		"Bob left":   {bob, ann, ""},
+		"Bob joined": {ann, bob, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, now := freeParty(t, ann)
+			freeWaits(h, hero, tt.before)
+			openFree(h, 211)
+			closeFree(h)
+			freeState(h, chestEmpty, hero, tt.after)
+			checkOthersLoot(t, h, freeLoot(tt.by, "#522", 8, 0, *now))
+		})
+	}
+}
+
 // When the time of the party is over, anyone may take what is left.
 func TestFreeChestEmptiedByAnyone(t *testing.T) {
 	for _, states := range [][]byte{{chestOpen, chestEmpty}, {chestEmpty}} {
