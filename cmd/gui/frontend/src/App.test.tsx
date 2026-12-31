@@ -204,11 +204,15 @@ describe("App wiring", () => {
     const lootSeg = html.slice(html.indexOf('data-view="loot"'), dungeonsIdx);
     expect(lootSeg).toContain('aria-keyshortcuts="0"');
     expect(lootSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?0(?:<!--\/>-->)?<\/kbd>/);
-    const damageSeg = html.slice(html.indexOf('data-view="damage"'), dungeonsIdx);
+    const partyIdx = html.indexOf('data-view="party"');
+    const damageSeg = html.slice(html.indexOf('data-view="damage"'), partyIdx);
     expect(damageSeg).toContain('aria-keyshortcuts="d"');
     expect(damageSeg).toMatch(
       /<kbd class="[^"]*uppercase[^"]*">(?:<!--\$-->)?d(?:<!--\/>-->)?<\/kbd>/,
     );
+    const partySeg = html.slice(partyIdx, dungeonsIdx);
+    expect(partySeg).toContain('aria-keyshortcuts="p"');
+    expect(partySeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?p(?:<!--\/>-->)?<\/kbd>/);
     expect(html).not.toContain("MockSessions");
     expect(html).not.toContain("MockZone");
     expect(html).not.toContain("MockDungeons");

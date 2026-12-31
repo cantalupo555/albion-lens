@@ -181,7 +181,9 @@ func (p *partyRoster) removeMember(guid string) {
 	if name := p.members[guid]; name != "" {
 		p.named = slices.DeleteFunc(p.named, func(n string) bool { return n == name })
 	} else {
-		p.named, p.whole = nil, false // it can be any of them
+		// It can be any of them, and keeping all would show someone who left, with what
+		// they wear. The party finder tells who stayed.
+		p.named, p.whole = nil, false
 	}
 	delete(p.members, guid)
 	delete(p.listed, guid)

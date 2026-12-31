@@ -124,6 +124,10 @@ func TestPartyFromFinder(t *testing.T) {
 	if len(h.party.named) != 1 {
 		t.Errorf("named = %q, want Ann once", h.party.named)
 	}
+	sees(ann, "Ann")
+	if !h.party.isMember(string(ann)) {
+		t.Error("the game asked about Ann before she was seen")
+	}
 	start(ann)
 	asks("Ann")
 	check("the game asks about the leader", "Hero*", "Ann")
@@ -136,6 +140,13 @@ func TestPartyFromFinder(t *testing.T) {
 	check("the finder has both", "Hero*", "Ann", "Bob")
 	leaves(bob)
 	check("one without a name left, who can be any of them")
+	unknown(true) // so the page points to the finder, which has who stayed
+	finder(1, hero, "Hero", "Ann")
+	check("the finder tells who stayed", "Hero*", "Ann")
+	start(hero)
+	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: bob})
+	finder(1, hero, "Hero", "Ann", "Bob")
+	leaves(bob)
 	sendEvent(h, events.EventPartySetRoleFlag, photon.MapParams{1: cid})
 	asks("Ann")
 	check("again one on the map and one on another", "Hero*", "Ann", "")
