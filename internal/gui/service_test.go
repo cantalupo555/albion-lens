@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -942,7 +944,7 @@ func TestServiceEmitsSnapshotPayload(t *testing.T) {
 	}
 }
 
-// TestServiceFiltersHiddenDebugEvents verifies the six TUI-default-hidden
+// TestServiceFiltersHiddenDebugEvents verifies that only the three TUI-default-hidden
 // debug codes are dropped before conversion, while non-hidden debug codes,
 // debug-string payloads, nil-data events, and data events pass through.
 func TestServiceFiltersHiddenDebugEvents(t *testing.T) {
@@ -957,6 +959,9 @@ func TestServiceFiltersHiddenDebugEvents(t *testing.T) {
 	ts := time.Unix(1_700_000_000, 0)
 	hidden := []events.EventCode{
 		events.EventHealthUpdate, events.EventHealthUpdates, events.EventRegenerationHealthChanged,
+	}
+	if got := slices.Sorted(maps.Keys(hiddenDebugCodes)); !slices.Equal(got, slices.Sorted(slices.Values(hidden))) {
+		t.Errorf("hidden by default = %v, want %v", got, hidden)
 	}
 	for _, code := range hidden {
 		sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "spam", Timestamp: ts, Data: code}
