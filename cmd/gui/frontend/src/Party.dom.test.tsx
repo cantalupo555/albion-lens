@@ -311,7 +311,15 @@ it("compares the item power with the limits, and remembers them", async () => {
   limit("#party-max", "1499.5"); // the game shows no fractions
   expect(warnings()).toEqual(["⚠ Above the maximum", "", ""]);
   limit("#party-max", "-5");
+  limit("#party-min", "9007199254740992"); // the first one that is not exact
   expect(warnings()).toEqual(["", "", ""]);
+
+  api.getParty.mockResolvedValue({
+    ...data,
+    members: data.members.map((m) => ({ ...m, item_power: 0 })),
+  });
+  await settle(1000);
+  expect(average()).toBe("Average item power: –");
 });
 
 it("knows what is inside the limits", () => {

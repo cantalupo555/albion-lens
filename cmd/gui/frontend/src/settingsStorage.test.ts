@@ -56,6 +56,16 @@ describe("settingsStorage item power", () => {
     fakeStore.set(key, '{"min":1300,"max":0}');
     expect(storage.loadItemPowerLimits()).toEqual({ min: 1300, max: 0 });
   });
+
+  it("has no limits when storage cannot be read, and keeps the new ones", () => {
+    const denied = () => {
+      throw new Error("denied");
+    };
+    vi.stubGlobal("localStorage", { getItem: denied, setItem: denied });
+    expect(storage.loadItemPowerLimits()).toEqual({ min: 0, max: 0 });
+    storage.saveItemPowerLimits({ min: 1100, max: 0 });
+    expect(storage.loadItemPowerLimits()).toEqual({ min: 1100, max: 0 });
+  });
 });
 
 describe("settingsStorage reset of the damage meter", () => {
