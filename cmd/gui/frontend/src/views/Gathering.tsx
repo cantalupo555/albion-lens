@@ -5,6 +5,7 @@ import {
   type GatheringTotalsDTO,
   getGathering,
 } from "../api";
+import { createChoice } from "../choice";
 import CharacterSelect, { characterKey } from "../components/CharacterSelect";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
@@ -108,7 +109,7 @@ function GroupTable(props: {
 export default function Gathering() {
   const { data, error } = createHistory(getGathering);
   const [picked, setPicked] = createSignal("");
-  const [period, setPeriod] = createSignal<keyof GatheringPeriods>("today");
+  const [period, setPeriod] = createChoice("gathering-period", PERIODS, "today");
 
   const characters = () => data()?.characters ?? [];
   // Without a pick, the first one: who is playing, or who gathered last.

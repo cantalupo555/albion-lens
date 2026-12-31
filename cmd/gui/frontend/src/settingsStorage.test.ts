@@ -215,3 +215,39 @@ describe("settingsStorage debug preference", () => {
     expect(storage.loadDebugPreference()).toBe(false);
   });
 });
+
+describe("settingsStorage choices", () => {
+  const options = [{ id: "today" }, { id: "week" }, { id: "all" }] as const;
+  const load = (name = "loot") => storage.loadChoice(name, options, "today");
+
+  it("remembers each choice under its own name, and only a known one", () => {
+    expect(load()).toBe("today");
+    storage.saveChoice("loot", "week");
+    expect(load()).toBe("week");
+    expect(load("gathering")).toBe("today");
+    expect(fakeStore.get("albion-lens.loot.v1")).toBe("week");
+    fakeStore.set("albion-lens.loot.v1", "gone in this version");
+    expect(load()).toBe("today");
+  });
+
+  it("keeps the choice for this run while storage fails", () => {
+    const denied = () => {
+      throw new Error("denied");
+    };
+    const getItem = (k: string) => fakeStore.get(k) ?? null;
+    storage.saveChoice("loot", "week");
+    vi.stubGlobal("localStorage", { getItem, setItem: denied });
+    storage.saveChoice("loot", "all");
+    expect(load()).toBe("all"); // not the older one, which is still stored
+    vi.stubGlobal("localStorage", { getItem: denied, setItem: denied });
+    expect(load()).toBe("all");
+    expect(load("gathering")).toBe("today");
+    vi.stubGlobal("localStorage", {
+      getItem,
+      setItem: (k: string, v: string) => fakeStore.set(k, v),
+    });
+    storage.saveChoice("loot", "week");
+    fakeStore.set("albion-lens.loot.v1", "today");
+    expect(load()).toBe("today");
+  });
+});

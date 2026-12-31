@@ -27,6 +27,7 @@ const read = (): GatheringDTO =>
 let dispose: (() => void) | undefined;
 
 beforeEach(() => {
+  localStorage.clear();
   vi.useFakeTimers();
 });
 
@@ -146,4 +147,17 @@ it("explains an empty history", async () => {
   await open({ characters: [], error: "" });
   expect(text()).toContain("Nothing gathered yet.");
   expect(document.querySelector("select")).toBeNull();
+});
+
+it("keeps the period for the next visit, apart from the one of the loot", async () => {
+  localStorage.setItem("albion-lens.loot-period.v1", "all");
+  const chosen = () =>
+    [...document.querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent);
+  await open(read());
+  expect(chosen()).toEqual(["Today"]);
+  click("Last session");
+  dispose?.(); // to another page
+  document.body.replaceChildren();
+  await open(read());
+  expect(chosen()).toEqual(["Last session"]);
 });

@@ -26,6 +26,7 @@ const read = (): LootDTO =>
 let dispose: (() => void) | undefined;
 
 beforeEach(() => {
+  localStorage.clear();
   vi.useFakeTimers();
 });
 
@@ -576,4 +577,17 @@ it("keeps an export and its result while the user looks elsewhere", async () => 
   close("");
   await settle();
   expect(result()).toBe("");
+});
+
+it("keeps the period and the tab for the next visit", async () => {
+  await open(read());
+  press("Last session");
+  click("Others' loot");
+  dispose?.(); // to another page
+  document.body.replaceChildren();
+  await open(read());
+  const chosen = (attribute: string) =>
+    [...document.querySelectorAll(`[${attribute}="true"]`)].map((b) => b.textContent);
+  expect(chosen("aria-pressed")).toEqual(["Last session"]);
+  expect(chosen("aria-selected")).toEqual(["Others' loot"]);
 });
