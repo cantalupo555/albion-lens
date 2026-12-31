@@ -8,8 +8,8 @@ import (
 )
 
 // The game says who the local player is only when a map loads. After a start in the
-// middle of a map, silver or the total fame tell. Fame only grows, so two characters
-// do not share a large total.
+// middle of a map, silver, the total fame or a new party tell. Fame only grows, so two
+// characters do not share a large total.
 
 // leastTellingFame is the least total that names a character. New characters go
 // through the same quests, so theirs can be equal.
@@ -104,6 +104,28 @@ func (h *AlbionHandler) identifyByProfile(name string, total int64) {
 		h.seenProfiles = make(map[string]int64)
 	}
 	h.seenProfiles[name] = total
+}
+
+// ownMemberWait is how long after the full list of a party the game tells which member
+// is the local player. It does so in the same moment.
+const ownMemberWait = time.Second
+
+// identifyByParty names the local player when they create or join a party. The game
+// lists all members, then those on the player's map, and then the role of the player.
+// So guid is theirs when it is alone on the map, or the first one with a role.
+// The caller holds fameMu.
+func (h *AlbionHandler) identifyByParty(guid string) {
+	p := &h.party
+	inTime := !p.joined.IsZero() && h.nowFunc().Sub(p.joined) < ownMemberWait
+	p.joined = time.Time{} // the next ones are of others
+	name, player := p.members[guid], h.GetLocalPlayer()
+	if !inTime || p.localGUID != "" || !p.listed[guid] || name == "" || (player != "" && player != name) {
+		return
+	}
+	p.localGUID, p.midMap = guid, true
+	if player == "" {
+		h.identified(name)
+	}
 }
 
 // identified keeps the total and the signals of the current gain, unlike

@@ -1,6 +1,13 @@
 package handlers
 
-import "github.com/cantalupo555/albion-lens/pkg/photon"
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/cantalupo555/albion-lens/pkg/photon"
+)
 
 // guidWidth is the size of a user id, which the game sends as bytes.
 const guidWidth = 16
@@ -17,6 +24,12 @@ type partyRoster struct {
 	// names and before hold the names of the characters described on this map and
 	// the one before, by user id. The game describes players before the party list.
 	names, before map[string]string
+	// joined is when the last full list came, until it told the local player's user id
+	// or was no longer able to. onMap tells that the list of who is on the map followed.
+	joined time.Time
+	onMap  bool
+	// midMap tells that the party told localGUID, and not a map that loaded.
+	midMap bool
 }
 
 // setLocal records the local player's user id. When the character changed, the
@@ -38,6 +51,7 @@ func (p *partyRoster) setLocal(guid string, characterChanged bool) {
 	}
 	p.listed = nil
 	p.localGUID = guid
+	p.midMap = false
 }
 
 // changeMap keeps the names of this map as the previous map's names.
@@ -167,6 +181,39 @@ func (p *partyRoster) size() int {
 	return n
 }
 
+// PartyMember is one player of the party.
+type PartyMember struct {
+	Name string // empty until the game told it
+	Self bool   // the local player
+}
+
+// Party returns the players of the party, the local one first and then by name, or
+// nothing without a party.
+func (h *AlbionHandler) Party() []PartyMember {
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	player := h.GetLocalPlayer()
+	var members []PartyMember
+	for guid, name := range h.party.members {
+		if guid != h.party.localGUID && (player == "" || name != player) {
+			members = append(members, PartyMember{Name: name})
+		}
+	}
+	if len(members) == 0 {
+		return nil
+	}
+	slices.SortFunc(members, func(a, b PartyMember) int {
+		if (a.Name == "") != (b.Name == "") { // the unknown ones last
+			return cmp.Compare(b.Name, a.Name)
+		}
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	if h.party.localGUID == "" && player == "" {
+		return members // the player is one of them, but not known yet
+	}
+	return slices.Insert(members, 0, PartyMember{Name: player, Self: true})
+}
+
 // handlePartyJoined handles EventPartyJoined (230). The game lists the party
 // members as user ids in [8] and names in [9].
 func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
@@ -177,6 +224,7 @@ func (h *AlbionHandler) handlePartyJoined(params photon.Params) {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
 	h.party.setMembers(guids, names)
+	h.party.joined, h.party.onMap = h.nowFunc(), false
 	h.partyChanged()
 }
 
@@ -225,6 +273,29 @@ func (h *AlbionHandler) handlePartyOnClusterPartyJoined(params photon.Params) {
 	defer h.fameMu.Unlock()
 	for _, guid := range guids {
 		h.party.addMember(guid, "")
+	}
+	if len(guids) == 1 {
+		h.identifyByParty(guids[0])
+	}
+	h.party.onMap = true
+	h.partyChanged()
+}
+
+// handlePartyRole handles EventPartySetRoleFlag (243), whose [1] is the user id of a
+// member. The game sends it when the role of a member changes, and also when one comes to
+// the player's map. The full list only comes when the player joins the party, so this is
+// how the others are known when the app starts later. It was never sent for someone who
+// was not in the party.
+func (h *AlbionHandler) handlePartyRole(params photon.Params) {
+	guid := getGUID(params, 1)
+	if guid == "" {
+		return
+	}
+	h.fameMu.Lock()
+	defer h.fameMu.Unlock()
+	h.party.addMember(guid, "")
+	if h.party.onMap {
+		h.identifyByParty(guid)
 	}
 	h.partyChanged()
 }

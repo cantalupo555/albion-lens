@@ -335,7 +335,7 @@ type DamageSetup struct {
 func (h *AlbionHandler) DamageSetup() DamageSetup {
 	h.fameMu.Lock()
 	defer h.fameMu.Unlock()
-	if h.party.localGUID != "" { // it comes when a map loads
+	if h.party.localGUID != "" && !h.party.midMap { // it came when a map loaded
 		return DamageSetup{}
 	}
 	out := DamageSetup{MidMap: true, Self: h.localObject != 0, Party: len(h.party.members) > 0}
