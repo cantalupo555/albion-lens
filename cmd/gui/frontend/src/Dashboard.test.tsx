@@ -39,6 +39,8 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot: 0,
     loot_value: 0,
     loot_unvalued: 0,
+    greater: false,
+    rarity: "",
     map: "",
     floors: 0,
     party: 0,
@@ -106,6 +108,20 @@ describe("Dashboard rendering", () => {
     expect(html).toContain("10 fame · 20 silver");
     expect(html.indexOf("10 fame")).toBeLessThan(html.indexOf("1,234 fame"));
     expect(html.indexOf("1,234 fame")).toBeLessThan(html.indexOf("500 silver"));
+  });
+
+  it("tells which Mists they were", () => {
+    const mists = (partial: Partial<DungeonRunDTO>) => run({ mode: "Mists", ...partial });
+    store.applySnapshot(
+      snap({
+        player: "Tester",
+        active_dungeon: mists({ status: "Active", greater: true, rarity: "Rare" }),
+        recent_runs: [mists({ rarity: "Epic" })],
+      }),
+    );
+    const html = renderToString(() => createComponent(Dashboard, {}));
+    expect(html).toContain("Greater Mists · Rare");
+    expect(html).toContain("Mists · Epic");
   });
 
   it("caps recent events at the newest eight", () => {

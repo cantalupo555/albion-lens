@@ -96,6 +96,7 @@ const RARITIES: Record<string, string> = {
   Common: "text-fg",
   Uncommon: "text-loot",
   Rare: "text-zone",
+  Epic: "text-respec",
   Legendary: "text-gold-bright",
 };
 
@@ -197,8 +198,8 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
             {tierLabel(props.run)}
           </span>
         </Show>
-        <h4 class="text-base font-semibold">
-          {dungeonName(props.run.mode, active() ? "Type not known yet" : "Not identified")}
+        <h4 class={`text-base font-semibold ${RARITIES[props.run.rarity] ?? ""}`}>
+          {dungeonName(props.run, active() ? "Type not known yet" : "Not identified")}
         </h4>
         <span
           class={`rounded-full border px-2 text-xs ${CHIPS[props.run.status] ?? "border-white/20 text-mist"}`}

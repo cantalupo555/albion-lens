@@ -54,6 +54,8 @@ export interface DungeonRunDTO {
   loot: number;
   loot_value: number; // in silver, of the items with a value
   loot_unvalued: number; // items without one
+  greater: boolean; // the larger Mists
+  rarity: string; // of the Mists, empty when unknown
   map: string; // with the entrance, empty when unknown
   floors: number; // the player was on; 0 in the runs of older versions
   party: number; // most players at once; 0 in the runs of older versions

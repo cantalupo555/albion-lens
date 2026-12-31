@@ -164,6 +164,7 @@ func (h *AlbionHandler) forgetLocalObject() {
 	h.localObject = 0
 	h.decideOldLocked(true)
 	h.looting = lootTracker{}
+	h.mists.changeMap()
 	h.players.changeMap()
 	h.party.changeMap()
 	h.damage.changeMap(h.nowFunc())

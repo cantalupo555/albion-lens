@@ -447,6 +447,7 @@ type AlbionHandler struct {
 	othersLoot lootHistory
 	// looting follows the open bag, under fameMu.
 	looting lootTracker
+	mists   mistsPortals // under fameMu
 	// players tells the guild of who takes loot, under fameMu.
 	players knownPlayers
 	// party has the local player's user id and the party members, under fameMu.
@@ -1143,6 +1144,10 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 		h.handleUpdateStanding(parameters)
 		handled = true
 
+	case events.EventNewRandomDungeonExit:
+		h.handleDungeonExit(parameters)
+		handled = true
+
 	case events.EventMistsPlayerJoinedInfo:
 		h.handleMistsJoined(parameters)
 		handled = true
@@ -1435,6 +1440,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	clear(h.itemValues) // each server has its own market
 	h.localObject = 0
 	h.looting = lootTracker{}
+	h.mists = mistsPortals{}
 	h.players = knownPlayers{}
 	h.party = partyRoster{}
 	h.damage = damageMeter{}
@@ -2045,6 +2051,7 @@ func (h *AlbionHandler) handleNewMob(params photon.Params) {
 	if mobIndex == 0 {
 		return
 	}
+	h.handleWisp(params)
 	mobs := h.mobDB.Load()
 	tier := mobs.GetRandomDungeonMobTier(mobIndex)
 	if h.debug.Load() {

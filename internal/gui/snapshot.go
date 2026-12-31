@@ -99,6 +99,8 @@ type DungeonRunDTO struct {
 	Loot         int       `json:"loot"`
 	LootValue    int64     `json:"loot_value"`    // in silver, of the items with a value
 	LootUnvalued int64     `json:"loot_unvalued"` // items without one
+	Greater      bool      `json:"greater"`       // the larger Mists
+	Rarity       string    `json:"rarity"`        // of the Mists, empty when unknown
 	Map          string    `json:"map"`           // with the entrance, empty when unknown
 	Floors       int       `json:"floors"`        // the player was on; 0 in the runs of older versions
 	Party        int       `json:"party"`         // 0 in the runs of older versions
@@ -358,6 +360,8 @@ func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) Dung
 		Loot:         r.Loot,
 		LootValue:    r.LootValue / 10000,
 		LootUnvalued: r.LootUnvalued,
+		Greater:      r.Greater,
+		Rarity:       r.Rarity,
 		Floors:       r.Floors,
 		Party:        r.Party,
 		Points:       []RunPointsDTO{},
