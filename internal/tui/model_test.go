@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -473,17 +474,17 @@ func TestUpdateKeyFullNumbers(t *testing.T) {
 
 func TestDebugFilterHidesNoisyByDefault(t *testing.T) {
 	m := readyModel()
-	if !m.debugHidden[events.EventHealthUpdate] {
-		t.Error("expected EventHealthUpdate hidden by default")
+	want := map[events.EventCode]bool{
+		events.EventHealthUpdate: true, events.EventHealthUpdates: true, events.EventRegenerationHealthChanged: true,
 	}
-	if !m.debugHidden[events.EventHealthUpdates] {
-		t.Error("expected EventHealthUpdates hidden by default")
+	if !maps.Equal(m.debugHidden, want) {
+		t.Errorf("hidden by default = %v, want %v", m.debugHidden, want)
 	}
 }
 
 func TestDebugFilterCountsAndSkipsHidden(t *testing.T) {
 	m := readyModel()
-	// Move is hidden by default; SimpleFeedback is not.
+	// HealthUpdate is hidden by default; SimpleFeedback is not.
 	m = updateModel(m, BulkEventMsg{
 		{Type: "debug", Timestamp: time.Now(), Data: events.EventHealthUpdate},
 		{Type: "debug", Timestamp: time.Now(), Data: events.EventHealthUpdate},
@@ -511,7 +512,7 @@ func TestDebugFilterToggleRevealsHidden(t *testing.T) {
 	m = updateModel(m, BulkEventMsg{
 		{Type: "debug", Timestamp: time.Now(), Data: events.EventHealthUpdate},
 	})
-	// Open filter, move cursor onto Move (first sorted code), toggle it visible.
+	// Open filter, move cursor onto HealthUpdate (first sorted code), toggle it visible.
 	m = updateModel(m, tea.KeyPressMsg{Code: '/'})
 	m = updateModel(m, tea.KeyPressMsg{Code: tea.KeySpace}) // toggle cursor row
 

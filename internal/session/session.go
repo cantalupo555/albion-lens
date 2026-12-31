@@ -1,7 +1,6 @@
 // Package session owns one Albion Lens capture session: backend lifecycle,
 // per-region persistence, periodic and cluster-change saves, and region
-// switching. The TUI uses it today; the desktop GUI will
-// reuse it.
+// switching. The TUI and the desktop GUI use it.
 package session
 
 import (

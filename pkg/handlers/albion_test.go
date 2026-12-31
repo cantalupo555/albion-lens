@@ -2299,7 +2299,7 @@ func TestAlbionHandlerSetDebugConcurrentWithOnEvent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < 200; i++ {
-				handler.OnEvent(50, photon.MapParams{1: int32(7)})
+				handler.OnEvent(byte(events.EventUpdateMoney), photon.MapParams{}) // debug tells it
 			}
 		}()
 	}
@@ -2368,9 +2368,23 @@ func TestDebugNotifyOncePerUsedEvent(t *testing.T) {
 		t.Fatalf("debug callbacks = %d, want 1", debugCount)
 	}
 	handler.SetDebug(false)
-	handler.OnEvent(byte(events.EventLeave), photon.MapParams{})
-	if used := handler.UsedEvents(); used != 2 {
-		t.Errorf("used events = %d, want 2, also those that debug does not tell", used)
+	handler.OnEvent(byte(events.EventUpdateMoney), photon.MapParams{})
+	if debugCount != 1 {
+		t.Errorf("debug callbacks = %d with debug off, want none more", debugCount-1)
+	}
+
+	// Those read before the switch count too, also when debug never tells them.
+	before := handler.UsedEvents()
+	early := []events.EventCode{
+		events.EventHealthUpdate, events.EventHealthUpdates, events.EventRegenerationHealthChanged,
+		events.EventInCombatStateUpdate, events.EventLeave, events.EventCharacterEquipmentChanged,
+		events.EventTakeSilver, events.EventCraftItemFinished, events.EventFishingStart,
+	}
+	for _, code := range early {
+		handler.OnEvent(0, withCode(photon.MapParams{}, code))
+	}
+	if used := handler.UsedEvents(); before != 2 || used != 2+uint64(len(early)) {
+		t.Errorf("used events = %d and then %d, want 2 and then %d", before, used, 2+len(early))
 	}
 }
 

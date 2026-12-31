@@ -871,8 +871,8 @@ func TestSurroundings(t *testing.T) {
 		EventMistsWispSpawnStateChange: true, EventLocalTreasuresUpdate: true, EventMistsEntranceDataChanged: true,
 		EventFactionPortalTargetUpdate: true, EventHuntTrackUsed: true, EventRemoveMapMarkerTimer: true,
 		EventRandomDungeonPositionInfo: true, EventLootChestOpened: true,
-		EventLeave: true, EventCharacterEquipmentChanged: true,
-		EventCastSpell: false, EventMounted: false, EventSimpleFeedback: false,
+		EventLeave: true, EventCharacterEquipmentChanged: true, EventMinimapZergs: true,
+		EventMatchNewCombatRound: false, EventCastSpell: false, EventMounted: false, EventSimpleFeedback: false,
 	} {
 		if got := code.Surroundings(); got != want {
 			t.Errorf("%v = %v, want %v", code, got, want)

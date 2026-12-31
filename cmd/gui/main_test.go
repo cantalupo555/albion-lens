@@ -511,7 +511,8 @@ func TestMainUsesTheTerminal(t *testing.T) {
 		want []string
 	}{
 		{"-wrong", 2, []string{"attach", "dialog: flag provided but not defined: -wrong"}},
-		{"-help", 0, []string{"attach", "dialog: Usage of "}},
+		{"-discover", 2, []string{"attach", "dialog: flag provided but not defined: -discover"}},
+		{"-help", 0, []string{"attach", "show the names of the game events that Albion Lens uses", "dialog: Usage of "}},
 		{"-list", 1, []string{"attach", "no driver", "dialog: Could not list the capture devices. " + captureHint}},
 		{"-device albion-lens-no-such-device", 1, []string{
 			"attach", "quit requests waiting: 1", gdkDebug, captureHint, "dialog: Could not start the capture. " + captureHint,

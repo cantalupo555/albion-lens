@@ -1875,13 +1875,13 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 	defer svc.Stop()
 
 	ts := time.Unix(1_700_000_000, 0)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-spam", Timestamp: ts, Data: events.EventHealthUpdate}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "health-spam", Timestamp: ts, Data: events.EventHealthUpdate}
 	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "party", Timestamp: ts, Data: events.EventCode(231)}
 	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "named", Timestamp: ts, Data: "Tester"}
 
 	// FIFO proof: eventsLoop processes sequentially and counts before
 	// the pre-ready buffer append, so once "named" (sent third) sits in
-	// pendingEvents, Move and 231 were already counted pre-ready. Only
+	// pendingEvents, HealthUpdate and 231 were already counted pre-ready. Only
 	// then flip ready and read counts on the very first GetSnapshot.
 	deadlineSync := time.Now().Add(2 * time.Second)
 	for {
@@ -1903,7 +1903,7 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 	}
 	entries := svc.GetSnapshot().DebugFilter
 	if len(entries) != 2 {
-		t.Fatalf("DebugFilter entries = %#v, want Move + 231 counted pre-ready (string debug uncounted)", entries)
+		t.Fatalf("DebugFilter entries = %#v, want HealthUpdate + 231 counted pre-ready (string debug uncounted)", entries)
 	}
 	if entries[0].Code != int(events.EventHealthUpdate) || entries[0].Count != 1 || !entries[0].Hidden || entries[0].Name != events.EventCodeNames[events.EventHealthUpdate] {
 		t.Errorf("entries[0] = %#v, want HealthUpdate counted+hidden with its catalog name", entries[0])
@@ -1933,13 +1933,13 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 	}
 
 	svc.SetDebugHidden(int(events.EventHealthUpdate), false)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-visible", Timestamp: ts, Data: events.EventHealthUpdate}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "health-visible", Timestamp: ts, Data: events.EventHealthUpdate}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		found := false
 		for _, e := range emitter.byName(EventNameEvents) {
 			for _, ev := range e.data.([]EventDTO) {
-				if ev.Message == "move-visible" {
+				if ev.Message == "health-visible" {
 					found = true
 				}
 			}
@@ -1948,13 +1948,13 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("unhidden Move event never reached the frontend")
+			t.Fatal("unhidden HealthUpdate event never reached the frontend")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	entries = svc.GetSnapshot().DebugFilter
 	if len(entries) != 2 || entries[0].Count != 2 || entries[0].Hidden || entries[1].Count != 1 || !entries[1].Hidden {
-		t.Fatalf("entries after unhide = %#v, want Move count=2 visible, 231 count=1 hidden", entries)
+		t.Fatalf("entries after unhide = %#v, want HealthUpdate count=2 visible, 231 count=1 hidden", entries)
 	}
 
 	// Live emit path carries the same merged entries.
@@ -1965,7 +1965,7 @@ func TestServiceDebugFilterCountingAndToggle(t *testing.T) {
 		t.Fatalf("snapshot emit payload = %T, want Snapshot", emits[len(emits)-1].data)
 	}
 	if len(lastSnap.DebugFilter) != 2 || lastSnap.DebugFilter[0].Hidden {
-		t.Errorf("live emit DebugFilter = %#v, want merged entries with Move visible", lastSnap.DebugFilter)
+		t.Errorf("live emit DebugFilter = %#v, want merged entries with HealthUpdate visible", lastSnap.DebugFilter)
 	}
 }
 
@@ -2033,7 +2033,7 @@ func TestServiceDebugFilterConcurrentToggleAndCount(t *testing.T) {
 	svc.SetDebugHidden(int(events.EventHealthUpdate), true)
 	entries := svc.GetSnapshot().DebugFilter
 	if len(entries) != 1 || !entries[0].Hidden {
-		t.Errorf("final entries = %#v, want Move hidden after the last toggle", entries)
+		t.Errorf("final entries = %#v, want HealthUpdate hidden after the last toggle", entries)
 	}
 }
 
@@ -2081,13 +2081,13 @@ func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 	svc.SetDebugHidden(int(events.EventHealthUpdate), false) // valid unhide first
 	svc.SetDebugHidden(65542, true)                          // int16 truncation would alias EventHealthUpdate=6 back to hidden
 	ts := time.Unix(1_700_000_000, 0)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-alias", Timestamp: ts, Data: events.EventHealthUpdate}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "health-after-alias", Timestamp: ts, Data: events.EventHealthUpdate}
 	deadline := time.Now().Add(2 * time.Second)
 	found := false
 	for time.Now().Before(deadline) && !found {
 		for _, e := range emitter.byName(EventNameEvents) {
 			for _, ev := range e.data.([]EventDTO) {
-				if ev.Message == "move-after-alias" {
+				if ev.Message == "health-after-alias" {
 					found = true
 				}
 			}
@@ -2105,13 +2105,13 @@ func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 	}
 
 	svc.SetDebugHidden(-65530, true) // int16 truncation would also alias EventHealthUpdate=6
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-after-neg-alias", Timestamp: ts, Data: events.EventHealthUpdate}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "health-after-neg-alias", Timestamp: ts, Data: events.EventHealthUpdate}
 	foundNeg := false
 	deadline2 := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline2) && !foundNeg {
 		for _, e := range emitter.byName(EventNameEvents) {
 			for _, ev := range e.data.([]EventDTO) {
-				if ev.Message == "move-after-neg-alias" {
+				if ev.Message == "health-after-neg-alias" {
 					foundNeg = true
 				}
 			}
@@ -2124,28 +2124,28 @@ func TestServiceSetDebugHiddenRejectsAliasedCode(t *testing.T) {
 		t.Fatal("aliased SetDebugHidden(-65530) hid EventHealthUpdate; negative out-of-range codes must be ignored")
 	}
 
-	// Valid wide codes stay toggleable: 407 (default-hidden) unhide delivers,
+	// Valid wide codes stay toggleable: 7 (default-hidden) unhide delivers,
 	// and the int16 max 32767 hides and counts.
 	svc.SetDebugHidden(int(events.EventHealthUpdates), false)
-	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "battlEye-visible", Timestamp: ts, Data: events.EventHealthUpdates}
+	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "health-updates-visible", Timestamp: ts, Data: events.EventHealthUpdates}
 	svc.SetDebugHidden(32767, true)
 	sess.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "max-code", Timestamp: ts, Data: events.EventCode(32767)}
-	found407 := false
+	foundUpdates := false
 	deadline3 := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline3) && !found407 {
+	for time.Now().Before(deadline3) && !foundUpdates {
 		for _, e := range emitter.byName(EventNameEvents) {
 			for _, ev := range e.data.([]EventDTO) {
-				if ev.Message == "battlEye-visible" {
-					found407 = true
+				if ev.Message == "health-updates-visible" {
+					foundUpdates = true
 				}
 			}
 		}
-		if !found407 {
+		if !foundUpdates {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	if !found407 {
-		t.Fatal("valid SetDebugHidden(407, false) did not unhide the BattlEye code")
+	if !foundUpdates {
+		t.Fatal("valid SetDebugHidden(7, false) did not unhide HealthUpdates")
 	}
 	time.Sleep(100 * time.Millisecond) // let any (incorrect) delivery land
 	for _, e := range emitter.byName(EventNameEvents) {
@@ -2287,7 +2287,7 @@ func TestServiceDebugFilterStateIsPerService(t *testing.T) {
 	defer svcB.Stop()
 
 	ts := time.Unix(1_700_000_000, 0)
-	sessB.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "move-b", Timestamp: ts, Data: events.EventHealthUpdate}
+	sessB.src.eventsCh <- backend.GameEvent{Type: "debug", Message: "health-b", Timestamp: ts, Data: events.EventHealthUpdate}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		entries := svcB.GetSnapshot().DebugFilter
