@@ -114,7 +114,7 @@ function Limit(props: { id: string; label: string; value: number; onChange: (n: 
         value={props.value || ""}
         onInput={(event) => {
           const n = Math.floor(Number(event.currentTarget.value));
-          props.onChange(Math.max(0, n || 0)); // 0 for what is not a number
+          props.onChange(Number.isSafeInteger(n) && n > 0 ? n : 0); // 0 for no limit
         }}
         class="w-24 rounded-lg border border-white/15 bg-panel-2 px-2 py-1 tabular-nums focus-visible:outline-2 focus-visible:outline-gold-bright"
       />

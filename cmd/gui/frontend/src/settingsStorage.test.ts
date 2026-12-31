@@ -47,6 +47,14 @@ describe("settingsStorage item power", () => {
     });
     storage.saveItemPowerLimits({ min: 1100, max: 0 });
     expect(storage.loadItemPowerLimits()).toEqual({ min: 1100, max: 0 });
+
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => fakeStore.get(k) ?? null,
+      setItem: (k: string, v: string) => fakeStore.set(k, v),
+    });
+    storage.saveItemPowerLimits({ min: 1200, max: 0 });
+    fakeStore.set(key, '{"min":1300,"max":0}');
+    expect(storage.loadItemPowerLimits()).toEqual({ min: 1300, max: 0 });
   });
 });
 

@@ -304,7 +304,12 @@ it("compares the item power with the limits, and remembers them", async () => {
   document.body.replaceChildren();
   await open(data);
   expect(document.querySelector<HTMLInputElement>("#party-min")?.value).toBe("1300");
+  limit("#party-max", "");
+  expect(warnings()).toEqual(["", "⚠ Below the minimum", ""]);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
   limit("#party-min", "");
+  limit("#party-max", "1499.5"); // the game shows no fractions
+  expect(warnings()).toEqual(["⚠ Above the maximum", "", ""]);
   limit("#party-max", "-5");
   expect(warnings()).toEqual(["", "", ""]);
 });
