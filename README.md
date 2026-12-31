@@ -116,9 +116,16 @@ See [BUILD.md](BUILD.md).
 - [AlbionOnline-StatisticsAnalysis](https://github.com/Triky313/AlbionOnline-StatisticsAnalysis) - Reference for some features
 
 
-## Disclaimer
+## Is it allowed?
 
-This project is for educational purposes only. Use at your own risk and in compliance with Albion Online's Terms of Service.
+Albion Lens only reads the network traffic of the game on your computer. The technical lead of Albion Online [wrote about that](https://forum.albiononline.com/index.php/Thread/51604-Is-it-allowed-to-scan-your-internet-trafic-and-pick-up-logs/?postID=512670#post512670): "As long as you just look and analyze we are ok with it."
+
+- It does not change the game, its files or its traffic
+- It does not play for you: no bots, macros or automatic actions
+- It has no radar: it never shows where players, mobs or resources are
+- It has no overlay: everything is in its own window
+
+Sandbox Interactive also has [rules about third-party software](https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/), and changes that break them are [never accepted here](CONTRIBUTING.md#fair-play). Albion Lens is an independent project. Sandbox Interactive has not reviewed or endorsed it, and its rules can change, so the responsibility for using it is yours.
 
 
 ## License
