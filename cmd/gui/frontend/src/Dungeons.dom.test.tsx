@@ -139,7 +139,7 @@ describe("Dungeons view", () => {
 
   it("shows what the whole party took, apart from the own loot", () => {
     const party = (partial: Partial<DungeonRunDTO>) => {
-      show({ recent_runs: [run({ silver: 100, loot: 2, loot_value: 50, party: 3, ...partial })] });
+      show({ recent_runs: [run({ silver: 100, loot: 2, loot_value: 50, party: 2, ...partial })] });
       expect(stats()).toMatchObject({ "Loot value": "50 | 2 items" });
       expect(stats()["Total value"]).toContain("150 | "); // the player's own
       return stats()["Party loot"];
