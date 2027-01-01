@@ -1087,6 +1087,104 @@ func TestAncientLandsClosingTime(t *testing.T) {
 	}
 }
 
+// A Corrupted Dungeon tells its map before the entry, and only the entry tells the last
+// map. The values are those of a recording, with the app opened next to the entrance.
+func TestRunEntranceWithoutItsMap(t *testing.T) {
+	h := NewAlbionHandler()
+	change := func(cluster string) {
+		h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: cluster, 2: ""})
+	}
+	join := func(cluster, last string) string {
+		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Hero", 8: cluster, 66: last})
+		if r := h.GetActiveDungeon(); r != nil {
+			return r.Map
+		}
+		return ""
+	}
+	const corrupted = "@CORRUPTEDDUNGEON@a"
+	change(corrupted)
+	if got := join(corrupted, corrupted); got != "" {
+		t.Errorf("the run has its entrance in itself: %q", got)
+	}
+	if got := join(corrupted, "4213"); got != "4213" {
+		t.Errorf("entrance in %q, want 4213", got)
+	}
+	if got := join(corrupted, "4000"); got != "4213" {
+		t.Errorf("a known entrance became %q", got)
+	}
+	if got := join("4213", "4213"); got != "" || len(h.GetDungeonRuns()) != 1 {
+		t.Errorf("outside: %q, %d runs", got, len(h.GetDungeonRuns()))
+	}
+}
+
+func TestOpenedInsideADungeon(t *testing.T) {
+	for code, want := range map[events.EventCode]struct {
+		mode DungeonMode
+		zone string
+	}{
+		events.EventCorruptedDungeonUpdate:      {DungeonModeCorrupted, "Corrupted Dungeon"},
+		events.EventCorruptedDungeonStatus:      {DungeonModeCorrupted, "Corrupted Dungeon"},
+		events.EventCorruptedDungeonInfamy:      {DungeonModeCorrupted, "Corrupted Dungeon"},
+		events.EventUpdateDragonEnergy:          {DungeonModeAncientLands, "Ancient Lands"},
+		events.EventNewDragonAreaExit:           {DungeonModeAncientLands, "Ancient Lands"},
+		events.EventExpeditionQuestProgressInfo: {DungeonModeExpedition, "Expedition"},
+		events.EventNewExpeditionCheckPoint:     {DungeonModeExpedition, "Expedition"},
+	} {
+		h := NewAlbionHandler()
+		for range 2 { // it comes again and again
+			sendEvent(h, code, photon.MapParams{1: byte(11)})
+		}
+		r := h.GetActiveDungeon()
+		if r == nil || r.Mode != want.mode || r.Map != "" || len(h.GetDungeonRuns()) != 1 {
+			t.Fatalf("%v: run %+v of %d", code, r, len(h.GetDungeonRuns()))
+		}
+		if got := h.GetCurrentZone().DisplayString(); got != want.zone {
+			t.Errorf("zone = %q, want %q", got, want.zone)
+		}
+		enterFrom(h, "4213", "")
+		if h.GetActiveDungeon() != nil || h.GetDungeonRuns()[0].Status != RunStatusDone {
+			t.Errorf("%v: still inside after the exit", code)
+		}
+		sendEvent(h, code, photon.MapParams{1: byte(11)}) // a late one
+		if h.GetActiveDungeon() != nil {
+			t.Errorf("%v: a run on a known map", code)
+		}
+	}
+}
+
+// The recording has a Hunter one, and the others are from the files of the game.
+func TestCorruptedDifficulty(t *testing.T) {
+	h := NewAlbionHandler()
+	change := func(cluster, kind string, tier any) *DungeonRun {
+		h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: cluster, 1: "CORRUPT-001", 2: "", 4: kind, 5: tier})
+		return h.GetActiveDungeon()
+	}
+	for i, tt := range []struct {
+		kind string
+		sent any
+		want string
+		tier int
+	}{
+		{"CORRUPTED_DUNGEON_BEGINNER", byte(5), "Hunter", 4},
+		{"CORRUPTED_DUNGEON_INTERMEDIATE", byte(6), "Stalker", 5},
+		{"CORRUPTED_DUNGEON_PRO", byte(8), "Slayer", 7},
+		{"CORRUPTED_DUNGEON_NEW", byte(9), "", -1},
+		{"", nil, "", -1},
+	} {
+		cluster := "@CORRUPTEDDUNGEON@" + string(rune('a'+i))
+		if r := change(cluster, tt.kind, tt.sent); r.Difficulty != tt.want || r.Tier != tt.tier {
+			t.Errorf("%s = %q of tier %d, want %q of %d", tt.kind, r.Difficulty, r.Tier, tt.want, tt.tier)
+		}
+		enterFrom(h, cluster, "")
+		if r := h.GetActiveDungeon(); r.Difficulty != tt.want || r.Tier != tt.tier {
+			t.Errorf("%s after the entry = %q of tier %d", tt.kind, r.Difficulty, r.Tier)
+		}
+	}
+	if r := change("@HELLDUNGEON@a", "CORRUPTED_DUNGEON_PRO", byte(8)); r.Difficulty != "" || r.Tier != -1 {
+		t.Errorf("another kind has the difficulty %q of tier %d", r.Difficulty, r.Tier)
+	}
+}
+
 // The values are those of a recording.
 func TestMistsClosingTime(t *testing.T) {
 	now := fameDay1

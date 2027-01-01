@@ -110,9 +110,11 @@ type DungeonRunDTO struct {
 	PartyLoot *RunLootDTO `json:"party_loot"`
 	Greater   bool        `json:"greater"` // the larger Mists
 	Rarity    string      `json:"rarity"`  // of the Mists, empty when unknown
-	Map       string      `json:"map"`     // with the entrance, empty when unknown
-	Floors    int         `json:"floors"`  // the player was on; 0 in the runs of older versions
-	Party     int         `json:"party"`   // 0 in the runs of older versions
+	// Difficulty is the one of a Corrupted Dungeon, empty when unknown.
+	Difficulty string `json:"difficulty"`
+	Map        string `json:"map"`    // with the entrance, empty when unknown
+	Floors     int    `json:"floors"` // the player was on; 0 in the runs of older versions
+	Party      int    `json:"party"`  // 0 in the runs of older versions
 	// Points are never null, and have only the kinds that were gained.
 	Points []RunPointsDTO `json:"points"`
 	// Chests are never null, and only have the ones that the player opened.
@@ -384,6 +386,7 @@ func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) Dung
 		LootUnvalued: r.LootUnvalued,
 		Greater:      r.Greater,
 		Rarity:       r.Rarity,
+		Difficulty:   r.Difficulty,
 		Floors:       r.Floors,
 		Party:        r.Party,
 		Points:       []RunPointsDTO{},

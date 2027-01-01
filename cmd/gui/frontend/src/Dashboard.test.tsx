@@ -42,6 +42,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     party_loot: null,
     greater: false,
     rarity: "",
+    difficulty: "",
     map: "",
     floors: 0,
     party: 0,

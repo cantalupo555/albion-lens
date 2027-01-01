@@ -667,6 +667,9 @@ func (h *AlbionHandler) handleChangeCluster(params photon.Params) {
 		h.forgetLocalObject()
 	}
 	h.processZoneTransition(zone)
+	if zone.MapType == MapTypeCorruptedDungeon {
+		h.setDifficulty(getString(params, 4), number(params, 5))
+	}
 }
 
 // processZoneTransition updates the current zone state, detects dungeon
@@ -992,6 +995,9 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 				MapType:      ParseMapType(mapIndex),
 				Source:       getString(parameters, 65),
 			})
+			// [66] is the last map that was not made for a visit, while [65] can be
+			// the floor before.
+			h.fillEntrance(getString(parameters, 66), mapIndex)
 		}
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()
@@ -1148,6 +1154,15 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventUpdateFactionStanding:
 		h.handleUpdateFactionStanding(parameters)
+
+	case events.EventCorruptedDungeonUpdate, events.EventCorruptedDungeonStatus, events.EventCorruptedDungeonInfamy:
+		h.noticeInside(MapTypeCorruptedDungeon)
+
+	case events.EventUpdateDragonEnergy, events.EventNewDragonAreaExit:
+		h.noticeInside(MapTypeAncientLands)
+
+	case events.EventExpeditionQuestProgressInfo, events.EventNewExpeditionCheckPoint:
+		h.noticeInside(MapTypeExpedition)
 
 	case events.EventUpdateStanding:
 		h.handleUpdateStanding(parameters)

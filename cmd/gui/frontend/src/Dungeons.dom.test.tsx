@@ -37,6 +37,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     party_loot: null,
     greater: false,
     rarity: "",
+    difficulty: "",
     map: "",
     floors: 0,
     party: 1,
@@ -371,6 +372,17 @@ describe("Dungeons view", () => {
       "Ancient Lands",
       "Later",
     ]);
+  });
+
+  it("tells the difficulty and the tier of a Corrupted Dungeon", () => {
+    const corrupted = (partial: Partial<DungeonRunDTO>) =>
+      run({ mode: "Corrupted", level: -1, ...partial });
+    show({
+      recent_runs: [corrupted({ tier: 4, difficulty: "Hunter" }), corrupted({ tier: -1 })],
+    });
+    expect(names()).toEqual(["Corrupted", "Corrupted · Hunter"]);
+    expect(text(cards()[0])).not.toContain("T5");
+    expect(text(cards()[1])).toContain("T5");
   });
 
   it("tells which Mists they were", () => {

@@ -64,6 +64,7 @@ export interface DungeonRunDTO {
   party_loot: RunLootDTO | null;
   greater: boolean; // the larger Mists
   rarity: string; // of the Mists, empty when unknown
+  difficulty: string; // of a Corrupted Dungeon, empty when unknown
   map: string; // with the entrance, empty when unknown
   floors: number; // the player was on; 0 in the runs of older versions
   party: number; // most players at once; 0 in the runs of older versions

@@ -81,14 +81,15 @@ const DUNGEON_NAMES: Record<string, string> = {
 
 /** The name of the kind of dungeon of a run, or fallback while it is not known. */
 export function dungeonName(
-  run: Pick<DungeonRunDTO, "mode" | "greater" | "rarity">,
+  run: Pick<DungeonRunDTO, "mode" | "greater" | "rarity" | "difficulty">,
   fallback: string,
 ): string {
   if (run.mode === "Unknown") {
     return fallback;
   }
   const name = DUNGEON_NAMES[run.mode] ?? run.mode;
-  return `${run.greater ? "Greater " : ""}${name}${run.rarity ? ` · ${run.rarity}` : ""}`;
+  const kind = run.rarity || run.difficulty;
+  return `${run.greater ? "Greater " : ""}${name}${kind ? ` · ${kind}` : ""}`;
 }
 
 /** The names that the game gives the qualities of items, from 1 on. */

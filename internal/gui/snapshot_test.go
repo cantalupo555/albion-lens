@@ -1108,9 +1108,9 @@ func TestDungeonLootValue(t *testing.T) {
 }
 
 func TestDungeonRunTellsWhichMists(t *testing.T) {
-	for _, run := range []handlers.DungeonRun{{}, {Greater: true}, {Rarity: "Epic"}, {Greater: true, Rarity: "Rare"}} {
-		if got := toDungeonRunDTO(run, nil); got.Greater != run.Greater || got.Rarity != run.Rarity {
-			t.Errorf("greater %v and rarity %q, want %v and %q", got.Greater, got.Rarity, run.Greater, run.Rarity)
+	for _, run := range []handlers.DungeonRun{{}, {Greater: true}, {Rarity: "Epic"}, {Greater: true, Rarity: "Rare"}, {Difficulty: "Hunter"}} {
+		if got := toDungeonRunDTO(run, nil); got.Greater != run.Greater || got.Rarity != run.Rarity || got.Difficulty != run.Difficulty {
+			t.Errorf("got %+v of %+v", got, run)
 		}
 	}
 }

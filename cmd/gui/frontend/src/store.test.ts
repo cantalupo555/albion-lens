@@ -110,6 +110,7 @@ describe("store", () => {
       party_loot: null,
       greater: false,
       rarity: "",
+      difficulty: "",
       map: "",
       floors: 0,
       party: 0,
