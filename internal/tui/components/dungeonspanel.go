@@ -237,7 +237,7 @@ func (d DungeonsPanel) View() string {
 			closing = "closes in " + formatElapsed(remaining)
 		} else if r.CloseAt.IsZero() {
 			closing = "stays open"
-			if r.Mode != handlers.DungeonModeAvalon {
+			if r.Mode != handlers.DungeonModeAvalon && r.Mode != handlers.DungeonModeStatic {
 				closing = "closing time not known"
 			}
 		}

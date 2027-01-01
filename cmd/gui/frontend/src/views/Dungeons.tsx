@@ -224,6 +224,7 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
     props.run.status === "Incomplete" ? "" : perHour(value, ms(), silver);
   const details = () =>
     [
+      props.run.dungeon && "Static Dungeon",
       props.run.faction && `${props.run.faction} enemies`,
       props.run.map && `Entrance in ${props.run.map}`,
       props.run.floors > 1 && `${props.run.floors} floors`,

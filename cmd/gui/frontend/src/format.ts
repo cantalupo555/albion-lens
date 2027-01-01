@@ -78,17 +78,18 @@ const DUNGEON_NAMES: Record<string, string> = {
   Mists: "Mists",
   MistsDungeon: "Knightfall Abbey",
   AncientLands: "Ancient Lands",
+  Static: "Static Dungeon",
 };
 
 /** The name of the kind of dungeon of a run, or fallback while it is not known. */
 export function dungeonName(
-  run: Pick<DungeonRunDTO, "mode" | "greater" | "rarity" | "difficulty">,
+  run: Pick<DungeonRunDTO, "mode" | "greater" | "rarity" | "difficulty" | "dungeon">,
   fallback: string,
 ): string {
   if (run.mode === "Unknown") {
     return fallback;
   }
-  const name = DUNGEON_NAMES[run.mode] ?? run.mode;
+  const name = run.dungeon || (DUNGEON_NAMES[run.mode] ?? run.mode);
   const kind = run.rarity || run.difficulty;
   return `${run.greater ? "Greater " : ""}${name}${kind ? ` · ${kind}` : ""}`;
 }

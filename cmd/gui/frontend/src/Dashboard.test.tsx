@@ -43,6 +43,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     greater: false,
     rarity: "",
     difficulty: "",
+    dungeon: "",
     map: "",
     floors: 0,
     party: 0,

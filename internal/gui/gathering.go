@@ -130,7 +130,7 @@ func toPeriodDTO(records []handlers.Gathering, itemName func(string) string) Gat
 // mapGroup puts all visits to one kind of map together, when the game makes a new
 // map for each visit, such as a dungeon. Other maps are a group of their own.
 func mapGroup(index string) string {
-	if kind := handlers.ParseMapType(index); kind != handlers.MapTypeUnknown {
+	if kind := handlers.ParseMapType(index); kind != handlers.MapTypeUnknown && kind != handlers.MapTypeStaticDungeon {
 		return kind.String()
 	}
 	return index

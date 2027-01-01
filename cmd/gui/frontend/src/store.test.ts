@@ -111,6 +111,7 @@ describe("store", () => {
       greater: false,
       rarity: "",
       difficulty: "",
+      dungeon: "",
       map: "",
       floors: 0,
       party: 0,
