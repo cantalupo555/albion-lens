@@ -797,6 +797,16 @@ const (
 	// the current zone the player is in.
 	OperationChangeCluster = 41
 
+	// OperationGoldToSilver is the server response with what an amount of gold
+	// costs, sent when the player opens the gold market or the Premium window:
+	// parameters[1] is the price of one gold in silver, in FixPoint.
+	OperationGoldToSilver = 240
+
+	// OperationGoldMarket is the server response sent when the player opens the
+	// gold market. parameters[0] is the price to buy one gold in silver and
+	// parameters[2] the one to sell it, in FixPoint.
+	OperationGoldMarket = 248
+
 	// OperationGetPersonalSeasonTrackerData is the server response with the
 	// challenge points of the local player, sent on every zone transition:
 	// parameters[2] has the names of the totals and parameters[3] the totals.

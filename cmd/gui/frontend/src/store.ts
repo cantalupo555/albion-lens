@@ -29,6 +29,7 @@ export function emptySnapshot(): Snapshot {
     totals_since: "",
     today: zeroStats(),
     balance: null,
+    dollars: null,
     party: [],
     parser: {
       packets_received: 0,

@@ -126,7 +126,7 @@ Albion Lens only reads, on your computer, the network traffic of the game and th
 - It does not play for you: no bots, macros or automatic actions
 - It has no radar: it never shows where players, mobs or resources are
 - It has no overlay: everything is in its own window
-- It uses the internet only to get item pictures from the official Albion Online server and to look for new versions on GitHub
+- It uses the internet only to get item pictures from the official Albion Online server, to look for new versions on GitHub and to get the gold price from the [Albion Online Data Project](https://www.albion-online-data.com/), which can be turned off
 
 Sandbox Interactive also has [rules about third-party software](https://forum.albiononline.com/index.php/Thread/124819-Regarding-3rd-Party-Software-and-Network-Traffic-aka-do-not-cheat-Update-16-45-U/), and changes that break them are [never accepted here](CONTRIBUTING.md#fair-play).
 

@@ -1,9 +1,11 @@
 import { createMemo, For, Show } from "solid-js";
 import type { StatValues } from "../api";
+import DollarsCard from "../components/DollarsCard";
 import EmptyState from "../components/EmptyState";
 import EventLine from "../components/EventLine";
 import PageHeader from "../components/PageHeader";
 import StatCard from "../components/StatCard";
+import { dollarsShown } from "../dollars";
 import { dungeonName, formatClock, formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { perHour, sessionMs } from "../playSession";
 import { events, snapshot } from "../store";
@@ -31,6 +33,11 @@ export default function Dashboard() {
   const session = createMemo(
     () => snapshot().play_sessions.find((s) => s.active) ?? snapshot().play_sessions[0],
   );
+
+  const dollars = createMemo(() => {
+    const { balance, dollars: prices } = snapshot();
+    return dollarsShown() && balance && prices ? { silver: balance.silver, prices } : null;
+  });
 
   const card = (stat: Stat, rate?: () => string) => (
     <StatCard
@@ -80,6 +87,10 @@ export default function Dashboard() {
             <For each={OTHERS}>{(stat) => card(stat)}</For>
           </div>
         </section>
+
+        <Show when={dollars()}>
+          {(d) => <DollarsCard silver={d().silver} prices={d().prices} />}
+        </Show>
 
         <div class="mt-6 grid gap-6 lg:grid-cols-2">
           <section aria-labelledby="recent-runs-heading">

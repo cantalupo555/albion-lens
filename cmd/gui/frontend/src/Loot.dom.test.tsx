@@ -7,11 +7,17 @@ import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { LootDTO, LootTotalsDTO } from "./api";
 
-const api = vi.hoisted(() => ({ exportOthersLoot: vi.fn(), getLoot: vi.fn() }));
+const api = vi.hoisted(() => ({
+  exportOthersLoot: vi.fn(),
+  getLoot: vi.fn(),
+  setDollars: vi.fn(async () => {}),
+}));
 vi.mock("./api", () => api);
 
+import { setDollarsShown } from "./dollars";
 import { formatDateTime } from "./format";
 import { REFRESH_MS } from "./history";
+import { applySnapshot, emptySnapshot } from "./store";
 import Loot from "./views/Loot";
 
 // Written by the backend's test, so that both sides agree on the format.
@@ -37,6 +43,7 @@ afterEach(() => {
   vi.useRealTimers();
   api.getLoot.mockReset();
   api.exportOthersLoot.mockReset();
+  applySnapshot(emptySnapshot());
 });
 
 async function settle(ms = 0) {
@@ -93,6 +100,51 @@ it("shows today first, with totals and what was taken last on top", async () => 
   expect(rows[1]?.[6]).toBe(formatDateTime("2026-12-28T09:02:00Z")); // the last one, not the first
   const icons = [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
   expect(icons[0]).toBe("/icons/T4_SOUL.png");
+});
+
+it("tells the value in dollars, only with the prices of the same server", async () => {
+  const on = (server: string, known = true) => {
+    const dollars = {
+      premium_usd: 14.95,
+      premium_silver: 37_076_250,
+      gold_price: 9887,
+      seen_at: "2027-01-01T03:37:08Z",
+    };
+    applySnapshot({ ...emptySnapshot(), server: { name: server, known }, dollars });
+    flush();
+  };
+  const data = read();
+  const today = data.characters[0]?.periods.today as LootTotalsDTO;
+  Object.assign(today, { value: 7_144_669, active_ms: 5_473_000 });
+  Object.assign(today.best as object, { value: 1_224_951 });
+  await open(data);
+  on("Europe");
+  expect(cards().slice(0, 3)).toEqual([
+    ["Estimated value", "7,144,669", "≈ US$2.88", "Without 12 of unknown value"],
+    ["Value per hour", "4,699,581", "≈ US$1.89", "Silver, in 1h 31m 13s without long pauses"],
+    ["Most valuable item", "name of T5_SPEAR", "1,224,951 silver each (≈ US$0.49)"],
+  ]);
+  expect(cards()[3]).toHaveLength(3);
+  on("Asia");
+  expect(text()).not.toContain("US$");
+  const worthless = structuredClone(data);
+  const totals = worthless.characters[0]?.periods.today as LootTotalsDTO;
+  Object.assign(totals, { value: 0, best: null });
+  api.getLoot.mockResolvedValue(worthless);
+  await settle(REFRESH_MS);
+  on("Europe");
+  expect(cards()[0]).toEqual(["Estimated value", "0", "Without 12 of unknown value"]);
+  api.getLoot.mockResolvedValue(data);
+  await settle(REFRESH_MS);
+  on("Europe", false);
+  expect(text()).not.toContain("US$");
+  on("Europe");
+  setDollarsShown(false);
+  flush();
+  expect(text()).not.toContain("US$");
+  setDollarsShown(true);
+  flush();
+  expect(text()).toContain("≈ US$2.88");
 });
 
 it("changes the period", async () => {

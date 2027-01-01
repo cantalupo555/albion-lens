@@ -623,6 +623,7 @@ type gameSession struct {
 }
 
 func (gameSession) SetDamageResetOnMap(bool) {}
+func (gameSession) SetAskGoldPrice(bool)     {}
 
 func (s gameSession) Start() error       { return nil }
 func (s gameSession) Stop()              {}

@@ -137,7 +137,8 @@ const (
 <gamedata><ClusterDangerBonusTypes>
   <ClusterDangerBonus type="black1" /><ClusterDangerBonus type="black2" mobbuff="ZONE_Q2" />
   <ClusterDangerBonus type="dragon" mobbuff="MISTS_01" /><Other type="black3" mobbuff="MISTS_01" />
-</ClusterDangerBonusTypes></gamedata>`
+</ClusterDangerBonusTypes>
+<PremiumPackages><PremiumPackage days="30" goldcost="3750" /><PremiumPackage days="90" goldcost="10500" /></PremiumPackages></gamedata>`
 	Spells = `<?xml version="1.0"?>
 <spells>
   <activespell uniquename="DUNGEON_01"><buffovertime type="hitpointsmaxbonus" value="0.25" /><buffovertime type="bonusdamagevsplayers" value="0.9" /></activespell>

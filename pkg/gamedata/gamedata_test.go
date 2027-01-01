@@ -96,6 +96,7 @@ func TestLoadReadsTheGame(t *testing.T) {
 		Sources: map[string]string{
 			"@MOB_T5_MOB_KEEPER": "Keeper", "@MOB_UNDEAD": "Undead Archer", "KEEPER_SOLO_CHEST_STANDARD": "Common Chest",
 		},
+		PremiumGold: 3750,
 	}
 	if !reflect.DeepEqual(data, want) {
 		t.Errorf("got  %+v\nwant %+v", data, want)
@@ -287,6 +288,29 @@ func TestLoadWithoutRanks(t *testing.T) {
 	write(gametest.Factions) // as after an update of the game
 	if data, err := Load(folder); err != nil || len(data.Ranks) != 3 || len(data.FactionDaily) != 3 {
 		t.Errorf("the new file was not read: %+v, %v", data, err)
+	}
+}
+
+func TestLoadWithoutPremiumPrice(t *testing.T) {
+	gametest.Isolate(t)
+	for name, settings := range map[string]string{
+		"cut":          `<gamedata><PremiumPackage days="30" goldcost="3750" />`,
+		"none":         `<gamedata><PremiumPackage days="90" goldcost="10500" /></gamedata>`,
+		"text":         `<gamedata><PremiumPackage days="30" goldcost="much" /></gamedata>`,
+		"negative":     `<gamedata><PremiumPackage days="30" goldcost="-1" /></gamedata>`,
+		"over 32 bits": `<gamedata><PremiumPackage days="30" goldcost="3000000000" /></gamedata>`,
+		"too much":     `<gamedata><PremiumPackage days="30" goldcost="99999999999999999999" /></gamedata>`,
+	} {
+		folder := t.TempDir()
+		gametest.Write(t, folder, map[string]string{"gamedata": settings})
+		if data, err := Load(folder); err != nil || len(data.Items) == 0 || data.PremiumGold != 0 {
+			t.Errorf("%s: %d gold, %v", name, data.PremiumGold, err)
+		}
+	}
+	folder := t.TempDir()
+	gametest.Write(t, folder, map[string]string{"gamedata": `<gamedata><PremiumPackage days="30" goldcost="3750" /><PremiumPackage days="30" goldcost="" /></gamedata>`})
+	if data, err := Load(folder); err != nil || data.PremiumGold != 3750 {
+		t.Errorf("a broken package hides the good one: %+v, %v", data, err)
 	}
 }
 
@@ -736,12 +760,12 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 	}
 	// Version 2 had no goals of the challenge, 3 no ranks,
 	// 4 no daily rewards of the factions, 5 no other standings, 6 no sources of
-	// loot, and 8 no spells.
-	for _, version := range []int{2, 3, 4, 5, 6, 8, cacheVersion - 1, cacheVersion + 1} {
+	// loot, 8 no spells, and 9 no price of Premium.
+	for _, version := range []int{2, 3, 4, 5, 6, 8, 9, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}
-		if data, err := Load(folder); err != nil || len(data.Items) != 11 || len(data.Spells) == 0 {
+		if data, err := Load(folder); err != nil || len(data.Items) != 11 || len(data.Spells) == 0 || data.PremiumGold != 3750 {
 			t.Errorf("version %d: got %+v, %v", version, data, err)
 		}
 	}

@@ -16,6 +16,7 @@ import PageHeader from "../components/PageHeader";
 import SummaryCard from "../components/SummaryCard";
 import Tabs from "../components/Tabs";
 import Toggle from "../components/Toggle";
+import { dollarsOn } from "../dollars";
 import { formatDateTime, formatElapsedMs, formatInt, QUALITIES } from "../format";
 import { createHistory } from "../history";
 
@@ -30,11 +31,11 @@ const PERIODS: { id: keyof LootPeriods; label: string }[] = [
 const noValue = (t: LootTotalsDTO | LootTakerDTO) => t.unvalued === t.amount;
 
 /** A rate of less than a minute would only tell how good the first chest was. */
-function valuePerHour(t: LootTotalsDTO) {
+function valuePerHour(t: LootTotalsDTO): number | null {
   if (t.active_ms < 60_000 || noValue(t)) {
-    return "–";
+    return null;
   }
-  return formatInt((t.value * 3_600_000) / t.active_ms);
+  return (t.value * 3_600_000) / t.active_ms;
 }
 
 const recordKey = (r: LootRecordDTO) =>
@@ -318,12 +319,25 @@ function ExportButton(props: { name: string; server: string; period: keyof LootP
   );
 }
 
-function OwnCards(props: { totals: LootTotalsDTO }) {
+function OwnCards(props: { totals: LootTotalsDTO; server: string }) {
+  const value = () => (noValue(props.totals) ? null : props.totals.value);
+  const rate = () => valuePerHour(props.totals);
+  const silver = (n: number | null) => (n === null ? "–" : formatInt(n));
+  const dollars = (n: number | null) => (n === null ? undefined : dollarsOn(props.server, n));
+  const best = () => {
+    const item = props.totals.best;
+    if (!item) {
+      return "No known value";
+    }
+    const inDollars = dollars(item.value);
+    return `${formatInt(item.value)} silver each${inDollars ? ` (${inDollars})` : ""}`;
+  };
   return (
     <div class="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
       <SummaryCard
         label="Estimated value"
-        value={noValue(props.totals) ? "–" : formatInt(props.totals.value)}
+        value={silver(value())}
+        dollars={dollars(value())}
         note={
           props.totals.unvalued
             ? `Without ${formatInt(props.totals.unvalued)} of unknown value`
@@ -332,15 +346,14 @@ function OwnCards(props: { totals: LootTotalsDTO }) {
       />
       <SummaryCard
         label="Value per hour"
-        value={valuePerHour(props.totals)}
+        value={silver(rate())}
+        dollars={dollars(rate())}
         note={`Silver, in ${formatElapsedMs(props.totals.active_ms)} without long pauses`}
       />
       <SummaryCard
         label="Most valuable item"
         value={props.totals.best?.name ?? "–"}
-        note={
-          props.totals.best ? `${formatInt(props.totals.best.value)} silver each` : "No known value"
-        }
+        note={best()}
       />
       <SummaryCard
         label="Items"
@@ -392,7 +405,7 @@ function LootPanel(props: {
         </Show>
       }
     >
-      <Show when={props.others} fallback={<OwnCards totals={now()} />}>
+      <Show when={props.others} fallback={<OwnCards totals={now()} server={props.server} />}>
         <p class="mt-4 text-xs text-mist">
           The game tells only what people near you take, so this may not be all of it. From a chest
           shared by your party, it shows what is taken after you open it. “Party” means that it was

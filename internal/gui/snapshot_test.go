@@ -608,6 +608,7 @@ func literalSnapshot() Snapshot {
 		TotalsSince: "2026-12-27",
 		Today:       StatValuesDTO{Fame: 555, Silver: 500, Respec: 66, RespecSilver: 77, Kills: 1, Deaths: 0, Loot: 1},
 		Balance:     &BalanceDTO{Silver: 3973621, Gold: 150},
+		Dollars:     &DollarsDTO{PremiumUSD: 14.95, PremiumSilver: 37076250, GoldPrice: 9887, SeenAt: "2027-01-01T04:37:08Z"},
 		Party:       []PartyMemberDTO{{Name: "Hero", Self: true}, {Name: "Ann"}},
 		Parser: ParserDTO{
 			PacketsReceived: 100, PacketsProcessed: 90, PacketsMalformed: 2,

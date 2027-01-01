@@ -492,6 +492,9 @@ type AlbionHandler struct {
 	// balance is nil until the game told what the local player has.
 	balance atomic.Pointer[Balance]
 
+	goldPrice   atomic.Pointer[func(silver int64)]
+	premiumGold atomic.Int64
+
 	// silver waits for the event that tells where it came from.
 	silver   *waitingSilver
 	silverMu sync.Mutex
@@ -909,6 +912,7 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	h.factionDaily.Store(&data.FactionDaily)
 	h.standings.Store(&data.Standings)
 	h.sources.Store(&data.Sources)
+	h.premiumGold.Store(data.PremiumGold)
 }
 
 // Challenge returns the goals of the challenge that is on at now. It reports
@@ -1016,6 +1020,12 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 
 	case events.OperationFactionCampaign:
 		h.handleFactionCampaign(returnCode, parameters)
+
+	case events.OperationGoldMarket:
+		h.handleGoldPrice(returnCode, parameters, 0)
+
+	case events.OperationGoldToSilver:
+		h.handleGoldPrice(returnCode, parameters, 1)
 
 	case events.OperationChangeCluster:
 		h.handleChangeCluster(parameters)

@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   setDebugCalls: [] as boolean[],
   checkUpdateCalls: 0,
   damageResetCalls: [] as boolean[],
+  dollarsCalls: [] as boolean[],
   snapValue: null as unknown,
   throwDashboard: false,
   throwEventLog: false,
@@ -52,6 +53,9 @@ vi.mock("./api", () => ({
   openUpdatePage: async () => {},
   setDebug: async (b: boolean) => {
     h.setDebugCalls.push(b);
+  },
+  setDollars: async (on: boolean) => {
+    h.dollarsCalls.push(on);
   },
   setDamageResetOnMap: async (on: boolean) => {
     h.damageResetCalls.push(on);
@@ -145,6 +149,7 @@ beforeEach(async () => {
   h.setDebugCalls.length = 0;
   h.checkUpdateCalls = 0;
   h.damageResetCalls.length = 0;
+  h.dollarsCalls.length = 0;
   h.throwDashboard = false;
   h.throwEventLog = false;
   h.throwZone = false;
@@ -388,10 +393,16 @@ describe("App wiring", () => {
     }
   });
 
-  it("tells the backend when the damage meter resets on each map", async () => {
+  it("tells the backend what the user chose", async () => {
     let choice = "off";
+    let dollars: string | null = null;
     vi.stubGlobal("localStorage", {
-      getItem: (k: string) => (k === "albion-lens.damage-reset.v1" ? choice : null),
+      getItem: (k: string) =>
+        k === "albion-lens.damage-reset.v1"
+          ? choice
+          : k === "albion-lens.dollars.v1"
+            ? dollars
+            : null,
       setItem: () => {},
     });
     try {
@@ -405,9 +416,13 @@ describe("App wiring", () => {
         });
       start();
       expect(h.damageResetCalls).toEqual([]);
+      expect(h.dollarsCalls).toEqual([true]); // on until turned off
       choice = "on";
       start();
       expect(h.damageResetCalls).toEqual([true]);
+      dollars = "off";
+      start();
+      expect(h.dollarsCalls).toEqual([true, true, false]);
     } finally {
       vi.unstubAllGlobals();
     }

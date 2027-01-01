@@ -85,7 +85,54 @@ const stats = (card = cards()[0]) =>
     ]),
   );
 
+const PRICES = {
+  premium_usd: 14.95,
+  premium_silver: 37_076_250,
+  gold_price: 9887,
+  seen_at: "2027-01-01T03:37:08Z",
+};
+
 describe("Dungeons view", () => {
+  it("tells in dollars what a run and a chest gave", async () => {
+    const big = run({
+      silver: 400_000,
+      loot: 3,
+      loot_value: 9_600_000,
+      party: 2,
+      party_loot: { items: 9, value: 45_000_000, unvalued: 0 },
+      chests: [{ name: "Chest", rarity: "Epic", boss: false, count: 1 }],
+    });
+    api.getRunChests.mockResolvedValue([
+      {
+        name: "Chest",
+        rarity: "Epic",
+        boss: false,
+        items: [
+          { item: "T8_BAG", item_name: "Bag", quality: 1, amount: 1, value: 595_633, valued: true },
+        ],
+      },
+    ]);
+    const server = { name: "Americas", known: true };
+    show({ recent_runs: [big, run({})], dollars: PRICES, server });
+    expect(stats(cards()[1])).toMatchObject({
+      "Total value": "10,000,000 | ≈ US$4.03 | 20,000,000 per hour (≈ US$8.06)",
+      Silver: "400,000",
+      "Loot value": "9,600,000 | 3 items",
+      "Party loot": "45,000,000 | ≈ US$18.15 | 9 items",
+      Fame: "0 | 0 per hour",
+    });
+    expect(stats(cards()[0])["Total value"]).toBe("0 | 0 per hour");
+    cards()[1]?.querySelector("button")?.click();
+    await vi.advanceTimersByTimeAsync(0);
+    flush();
+    expect(text(cards()[1]?.querySelector(":scope section header"))).toContain(
+      "595,633 silver≈ US$0.24",
+    );
+
+    show({ recent_runs: [big], dollars: PRICES }); // the server is not known yet
+    expect(text(document.body)).not.toContain("US$");
+  });
+
   it("shows what a run gave, and how much of it per hour", () => {
     show({
       recent_runs: [

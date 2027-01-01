@@ -94,6 +94,7 @@ type fakeSession struct {
 	loot          []session.CharacterLoot
 	lootErr       error
 	damagePerMap  bool
+	askGold       bool
 	setup         handlers.DamageSetup
 	gear          []handlers.MemberGear
 	partyUnknown  bool
@@ -150,6 +151,7 @@ func (f *fakeSession) PartyUnknown() bool                     { return f.partyUn
 func (f *fakeSession) DamageSetup() handlers.DamageSetup      { return f.setup }
 func (f *fakeSession) ResetFighters()                         { f.fighters = nil }
 func (f *fakeSession) SetDamageResetOnMap(on bool)            { f.damagePerMap = on }
+func (f *fakeSession) SetAskGoldPrice(on bool)                { f.askGold = on }
 func (f *fakeSession) RunChests(entered time.Time) []handlers.RunChest {
 	f.chestsOf = entered
 	return f.chests
@@ -1152,6 +1154,7 @@ func (nilSourceSession) PartyUnknown() bool                               { retu
 func (nilSourceSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (nilSourceSession) ResetFighters()                                   {}
 func (nilSourceSession) SetDamageResetOnMap(bool)                         {}
+func (nilSourceSession) SetAskGoldPrice(bool)                             {}
 func (nilSourceSession) RunChests(time.Time) []handlers.RunChest          { return nil }
 func (nilSourceSession) SourceName(from string) string                    { return from }
 func (nilSourceSession) ItemName(string) string                           { return "" }
@@ -1660,6 +1663,7 @@ func (*closingSession) PartyUnknown() bool                               { retur
 func (*closingSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*closingSession) ResetFighters()                                   {}
 func (*closingSession) SetDamageResetOnMap(bool)                         {}
+func (*closingSession) SetAskGoldPrice(bool)                             {}
 func (*closingSession) RunChests(time.Time) []handlers.RunChest          { return nil }
 func (*closingSession) SourceName(from string) string                    { return from }
 func (*closingSession) ItemName(string) string                           { return "" }
@@ -1747,6 +1751,7 @@ func (*stopEnqueueSession) PartyUnknown() bool                               { r
 func (*stopEnqueueSession) DamageSetup() handlers.DamageSetup                { return handlers.DamageSetup{} }
 func (*stopEnqueueSession) ResetFighters()                                   {}
 func (*stopEnqueueSession) SetDamageResetOnMap(bool)                         {}
+func (*stopEnqueueSession) SetAskGoldPrice(bool)                             {}
 func (*stopEnqueueSession) RunChests(time.Time) []handlers.RunChest          { return nil }
 func (*stopEnqueueSession) SourceName(from string) string                    { return from }
 func (*stopEnqueueSession) ItemName(string) string                           { return "" }
