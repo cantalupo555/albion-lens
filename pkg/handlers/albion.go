@@ -497,7 +497,7 @@ type AlbionHandler struct {
 	premiumGold atomic.Int64
 
 	// silver waits for the event that tells where it came from.
-	silver   *waitingSilver
+	silver   []waitingSilver
 	silverMu sync.Mutex
 
 	// Mob database for dungeon tier classification.

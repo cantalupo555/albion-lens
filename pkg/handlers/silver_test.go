@@ -115,6 +115,40 @@ func TestRunSilverWithoutBags(t *testing.T) {
 	}
 }
 
+// A bag and silver from the ground may both come before their sources, in any order.
+func TestSilverSourcesAfterAll(t *testing.T) {
+	take := func(h *AlbionHandler, source, amount, tax int32) {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source, 3: amount, 5: tax})
+	}
+	for name, bagFirst := range map[string]bool{"bag first": true, "ground first": false} {
+		t.Run(name, func(t *testing.T) {
+			h, _, got := silverHandler()
+			enterFrom(h, "@MISTS@a", "4000")
+			grabSilver(h, int32(109), "Hero", 250000000)
+			grabSilver(h, int32(109), "Hero", 11303955)
+			checkSilver(t, got, "Hero 25000")
+			if bagFirst {
+				take(h, 109, 250000000, 0)
+			}
+			take(h, 128, 11898900, 594945)
+			if !bagFirst {
+				take(h, 109, 250000000, 0)
+			}
+			checkSilver(t, got, "Hero 1130 from the ground")
+			if r := h.GetActiveDungeon(); r.Silver != 1130 {
+				t.Errorf("run has %d of silver, want 1130", r.Silver)
+			}
+
+			// The bag is the last one, and the taxed silver is told apart by its amount.
+			grabSilver(h, int32(109), "Hero", 11303955)
+			grabSilver(h, int32(109), "Hero", 250000000)
+			take(h, 128, 11898900, 594945)
+			take(h, 109, 250000000, 0)
+			checkSilver(t, got, "Hero 1130", "Hero 25000 from a silver bag")
+		})
+	}
+}
+
 // Another device can tell a new map at any moment between the messages of a bag.
 func TestRunSilverWhileRunsChange(t *testing.T) {
 	h, now, _ := silverHandler()
