@@ -360,7 +360,10 @@ func TestSearch(t *testing.T) {
 		{Query{Category: "bag", Enchantment: -1}, 9, ""},
 		{Query{Category: "other", Text: "adept", Enchantment: -1}, 9, ""},
 		{Query{Text: "bag sword", Enchantment: -1}, 9, ""},
+		{Query{Text: "sword baguett", Enchantment: -1}, 9, ""},
 		{Query{Text: " ", Enchantment: -1}, 9, ""},
+		{Query{Tier: 4, Enchantment: -1}, 9, ""},
+		{Query{Enchantment: 1}, 9, ""},
 	} {
 		var got []string
 		for _, item := range d.Search(c.q, c.limit) {
