@@ -15,6 +15,7 @@ import (
 
 // ItemDatabase holds the loaded items data
 type ItemDatabase struct {
+	searched  map[string]string   // the name that Search looks at, of each item that the market sells
 	items     map[string]ItemInfo // key: uniquename (e.g., "T4_BAG")
 	itemsByID map[int]ItemInfo    // key: number used in network events
 	mu        sync.RWMutex
@@ -52,11 +53,15 @@ func (d *ItemDatabase) LoadGame(list []gamedata.Item) {
 	defer d.mu.Unlock()
 	d.items = make(map[string]ItemInfo, len(list))
 	d.itemsByID = make(map[int]ItemInfo, len(list))
+	d.searched = make(map[string]string, len(list))
 	for _, item := range list {
 		info := ItemInfo{UniqueName: item.UniqueName, Name: item.Name, Index: item.Index, Category: item.Category}
 		info.Tier, info.Enchantment = parseTierAndEnchantment(info.UniqueName)
 		d.items[info.UniqueName] = info
 		d.itemsByID[info.Index] = info
+		if info.Name != "" && info.Category != "" {
+			d.searched[info.UniqueName] = searchText(info.displayName())
+		}
 	}
 	d.loaded = true
 }
@@ -211,11 +216,11 @@ func (d *ItemDatabase) Search(q Query, limit int) []ItemInfo {
 	}
 	var found []match
 	d.mu.RLock()
-	for _, info := range d.items {
-		if info.Name == "" || info.Category == "" || !inCategory(info.Category, q.Category) || q.Tier > 0 && info.Tier != q.Tier || q.Enchantment >= 0 && info.Enchantment != q.Enchantment {
+	for unique, name := range d.searched {
+		info := d.items[unique]
+		if !inCategory(info.Category, q.Category) || q.Tier > 0 && info.Tier != q.Tier || q.Enchantment >= 0 && info.Enchantment != q.Enchantment {
 			continue
 		}
-		name := searchText(info.displayName())
 		m := match{ItemInfo: info}
 		for _, word := range words {
 			if !strings.Contains(name, word) {
@@ -247,6 +252,6 @@ func inCategory(category, wanted string) bool {
 }
 
 // searchText leaves out what people do not type, as the apostrophe of "Adept's".
-func searchText(s string) string {
-	return strings.NewReplacer("'", "", "’", "").Replace(strings.ToLower(s))
-}
+func searchText(s string) string { return apostrophes.Replace(strings.ToLower(s)) }
+
+var apostrophes = strings.NewReplacer("'", "", "’", "")

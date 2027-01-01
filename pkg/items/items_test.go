@@ -371,3 +371,43 @@ func TestSearch(t *testing.T) {
 		}
 	}
 }
+
+// The order of the unique names is the opposite of the one that is wanted.
+func TestSearchOrder(t *testing.T) {
+	d := &ItemDatabase{}
+	d.LoadGame([]gamedata.Item{
+		{Index: 1, UniqueName: "T4_A@1", Name: "Axe", Category: "x"},
+		{Index: 2, UniqueName: "T4_B", Name: "Cape", Category: "x"},
+		{Index: 3, UniqueName: "T4_D", Name: "Bow", Category: "x"},
+		{Index: 4, UniqueName: "T4_C", Name: "Bow", Category: "x"},
+	})
+	for range 20 { // the order of a map changes
+		var got []string
+		for _, item := range d.Search(Query{Category: "x", Enchantment: -1}, 9) {
+			got = append(got, item.UniqueName)
+		}
+		if want := "T4_C T4_D T4_B T4_A@1"; strings.Join(got, " ") != want {
+			t.Fatalf("order = %v, want %s", got, want)
+		}
+	}
+}
+
+// The user may choose another folder of the game during a search.
+func TestSearchWhileTheGameIsRead(t *testing.T) {
+	d := &ItemDatabase{}
+	game := []gamedata.Item{{Index: 1, UniqueName: "T4_BAG", Name: "Bag", Category: "bags"}}
+	d.LoadGame(game)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 500 {
+			d.LoadGame(game)
+		}
+	}()
+	for range 500 {
+		if got := d.Search(Query{Text: "bag", Enchantment: -1}, 5); len(got) != 1 {
+			t.Fatalf("found %v", got)
+		}
+	}
+	<-done
+}
