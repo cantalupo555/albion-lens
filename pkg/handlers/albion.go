@@ -1166,6 +1166,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	case events.EventExpeditionQuestProgressInfo, events.EventNewExpeditionCheckPoint:
 		h.noticeInside(MapTypeExpedition)
 
+	case events.EventUpdateInfamy:
+		h.handleUpdateInfamy(parameters)
+
 	case events.EventUpdateStanding:
 		h.handleUpdateStanding(parameters)
 

@@ -59,6 +59,9 @@ func TestGetProgressMatchesFixture(t *testing.T) {
 					handlers.PointsFavor: {Since: at, Total: new(int64(453317895)), Days: map[string]handlers.PointsDay{
 						"2026-12-27": {Total: new(int64(453317895)), Gained: 61900}, "2026-12-25": {Gained: 4636},
 					}},
+					handlers.PointsInfamy: {Since: at, Total: new(int64(274000000)), Days: map[string]handlers.PointsDay{
+						"2026-12-27": {Total: new(int64(274000000)), Gained: -1600000},
+					}},
 					handlers.PointsChallenge: {
 						Since: at, Total: new(int64(6964651)), Days: map[string]handlers.PointsDay{
 							"2026-12-27": {Total: new(int64(6964651)), Gained: 6964651},

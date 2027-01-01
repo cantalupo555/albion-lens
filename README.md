@@ -35,7 +35,7 @@ Then follow the [installation steps](#installation) for your system. Older versi
 - Who is in your party, in the top bar of the desktop app
 - Recognizes your character when you pick up silver, gain fame, open your profile, create or join a party, or change maps, so it can be started in the middle of the game
 - History of past play sessions in the desktop app, with duration, server and fame per hour
-- Progress page in the desktop app: total fame, fame by type, ReSpec, Might, Favor, challenge and faction points, and standings of each character, day by day
+- Progress page in the desktop app: total fame, fame by type, ReSpec, Might, Favor, infamy, challenge and faction points, and standings of each character, day by day
 - Gathering page in the desktop app: resources, bonus yield and estimated value by session, day, resource and map
 - Loot page in the desktop app: what you took from mobs, chests and players, with estimated value, source and map, and in a separate tab what people near you took, which you can export to a file
 - Random and Corrupted Dungeons, Abyssal Depths, Expeditions, Hellgates, the Mists with their Knightfall Abbey, and Ancient Lands, from the entrance to the exit: kind, enemies, tier and level, floors, party, size and rarity of the Mists, difficulty of Corrupted Dungeons, closing time of the Mists and Ancient Lands, fame, ReSpec, silver, faction points, standings, the chests that you opened and the estimated value of your loot, also per hour, and of what the whole party took

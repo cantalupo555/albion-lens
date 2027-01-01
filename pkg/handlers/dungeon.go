@@ -553,18 +553,22 @@ func (h *AlbionHandler) countOthersLoot(amount, value int64) {
 
 // countRunPoints adds a gain of points to the active run.
 func (h *AlbionHandler) countRunPoints(kind PointKind, gained int64) {
-	if gained <= 0 {
-		return
+	if gained > 0 {
+		h.changeRunPoints(kind, gained)
 	}
+}
+
+// changeRunPoints is like countRunPoints, for points that can also be lost.
+func (h *AlbionHandler) changeRunPoints(kind PointKind, change int64) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if h.activeRun == nil {
+	if h.activeRun == nil || change == 0 {
 		return
 	}
 	if h.activeRun.Points == nil {
 		h.activeRun.Points = make(map[PointKind]int64)
 	}
-	h.activeRun.Points[kind] += gained
+	h.activeRun.Points[kind] += change
 }
 
 // enterFloor counts another floor of the active run, unless the player was on it before.
