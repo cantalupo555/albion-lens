@@ -106,23 +106,29 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 }
 
 // findSilver returns which waiting silver of taker has the amount, or its only one when none
-// has. It is -1 when there is none or it would be a guess. The caller holds silverMu.
+// has. Of two with the same amount, it is the one not reported yet, which can still tell its
+// source. It is -1 when there is none or it would be a guess. The caller holds silverMu.
 func (h *AlbionHandler) findSilver(taker, amount int64) int {
-	only, count := -1, 0
+	same, only, count := -1, -1, 0
 	for i, waiting := range h.silver {
 		if waiting.taker != taker {
 			continue
 		}
 		if waiting.data.Amount == amount {
-			return i
+			if !waiting.reported {
+				return i
+			}
+			if same < 0 {
+				same = i
+			}
 		}
 		only = i
 		count++
 	}
-	if count != 1 {
-		return -1
+	if same < 0 && count == 1 {
+		return only
 	}
-	return only
+	return same
 }
 
 // countSilver counts what the player took, and returns the run that it counts in, if any.

@@ -183,6 +183,32 @@ func TestSilverSourceIsNotGuessed(t *testing.T) {
 	}
 }
 
+// The second of two equal bags is the one that can still tell its source, and each one is
+// taken out of its own run.
+func TestEqualBagsInTwoRuns(t *testing.T) {
+	h, _, got := silverHandler()
+	take := func() {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(109), 3: int32(250000000)})
+	}
+	enterFrom(h, "@MISTS@a", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000)
+	enterFrom(h, "@MISTS@b", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000)
+	checkSilver(t, got, "Hero 25000")
+	take()
+	checkSilver(t, got, "Hero 25000 from a silver bag")
+	if r := h.GetActiveDungeon(); r.Silver != 0 {
+		t.Errorf("the run that goes on has %d of silver, want 0", r.Silver)
+	}
+	take()
+	checkSilver(t, got)
+	for _, r := range h.GetDungeonRuns() {
+		if r.Silver != 0 {
+			t.Errorf("a run has %d of silver, want 0", r.Silver)
+		}
+	}
+}
+
 // The frontends keep what was reported, so it must not change when the source comes late.
 func TestReportedSilverStaysAsItWas(t *testing.T) {
 	h, _, _ := silverHandler()
