@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   throwLoot: false,
   throwDamage: false,
   throwParty: false,
+  throwMarket: false,
 }));
 
 vi.mock("./api", () => ({
@@ -106,7 +107,12 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
-vi.mock("./views/Market", () => ({ default: () => <div>MockMarket</div> }));
+vi.mock("./views/Market", () => ({
+  default: () => {
+    if (h.throwMarket) throw new Error("market boom");
+    return <div>MockMarket</div>;
+  },
+}));
 
 vi.mock("./views/Party", () => ({
   default: () => {
@@ -163,6 +169,7 @@ beforeEach(async () => {
   h.throwLoot = false;
   h.throwDamage = false;
   h.throwParty = false;
+  h.throwMarket = false;
   const store = await import("./store");
   h.snapValue = store.emptySnapshot();
   h.store = store;
@@ -217,7 +224,11 @@ describe("App wiring", () => {
     expect(damageSeg).toMatch(
       /<kbd class="[^"]*uppercase[^"]*">(?:<!--\$-->)?d(?:<!--\/>-->)?<\/kbd>/,
     );
-    const partySeg = html.slice(partyIdx, dungeonsIdx);
+    const marketIdx = html.indexOf('data-view="market"');
+    const marketSeg = html.slice(marketIdx, dungeonsIdx);
+    expect(marketSeg).toContain('aria-keyshortcuts="m"');
+    expect(marketSeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?m(?:<!--\/>-->)?<\/kbd>/);
+    const partySeg = html.slice(partyIdx, marketIdx);
     expect(partySeg).toContain('aria-keyshortcuts="p"');
     expect(partySeg).toMatch(/<kbd[^>]*>(?:<!--\$-->)?p(?:<!--\/>-->)?<\/kbd>/);
     expect(html).not.toContain("MockSessions");
@@ -614,6 +625,18 @@ describe("App wiring", () => {
     const html = renderToString(() => createComponent(App, {}));
     expect(html).toContain("Something went wrong:");
     expect(html).toContain("party boom");
+    expect(html).toContain("Overview");
+  });
+
+  it("falls back per-view when Market crashes, keeping the nav alive", async () => {
+    h.throwMarket = true;
+    h.store.setActiveView("market");
+    const { createComponent } = await import("@solidjs/web");
+    const { renderToString } = await import("@solidjs/web");
+    const App = (await import("./App")).default;
+    const html = renderToString(() => createComponent(App, {}));
+    expect(html).toContain("Something went wrong:");
+    expect(html).toContain("market boom");
     expect(html).toContain("Overview");
   });
 

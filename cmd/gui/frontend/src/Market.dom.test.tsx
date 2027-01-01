@@ -130,9 +130,13 @@ it("asks once the user stops writing, with the filters", async () => {
   type("zzz");
   await settle(TYPING_MS);
   expect(document.querySelector('[role="alert"]')?.textContent).toBe("no game");
+  expect(text()).not.toContain("Nothing found"); // the items from before are gone
+  expect(text()).not.toContain("Choose a category, or search");
+  type("bag"); // and the error goes at once
+  expect(document.querySelector('[role="alert"]')).toBeNull();
   type(" ");
   await settle(TYPING_MS);
-  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(text()).toContain("Choose a category, or search");
   expect(api.searchItems).toHaveBeenCalledTimes(5);
 });
 
@@ -191,11 +195,23 @@ it("waits for the game to be read", async () => {
   expect(api.getMarketCategories).toHaveBeenCalledTimes(3);
 });
 
-it("leaves out an answer that comes after a newer search", async () => {
+it("stops asking once it is closed", async () => {
+  api.getMarketCategories.mockResolvedValue([]);
+  open();
+  await settle();
+  type("bag");
+  dispose?.();
+  dispose = undefined;
+  await settle(RETRY_MS * 3);
+  expect(api.getMarketCategories).toHaveBeenCalledTimes(1);
+  expect(api.searchItems).not.toHaveBeenCalled();
+});
+
+it.each(["answer", "error"])("leaves out an %s that comes after a newer search", async (kind) => {
   let late: (answer: unknown) => void = () => {};
   api.searchItems.mockReturnValueOnce(
-    new Promise((resolve) => {
-      late = resolve;
+    new Promise((resolve, reject) => {
+      late = kind === "answer" ? resolve : reject;
     }),
   );
   open();
@@ -208,6 +224,7 @@ it("leaves out an answer that comes after a newer search", async () => {
   await settle();
   expect(button("Bag")).toBeDefined();
   expect(button("Cape")).toBeUndefined();
+  expect(document.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("shows the prices of each city, and marks the best recent ones", async () => {
@@ -216,7 +233,8 @@ it("shows the prices of each city, and marks the best recent ones", async () => 
     price("Martlock", { sell: offer(3000, 30), buy: offer(9000, 72) }),
     price("Thetford", { sell: offer(3500) }),
     price("Black Market", { sell: offer(100), buy: offer(3600, 2) }),
-    price("Lymhurst", { quality: 2, sell: offer(5000) }),
+    price("Bridgewatch", { sell: offer(3500, 48) }), // as cheap as the best one, but old
+    price("Lymhurst", { quality: 2, sell: offer(50) }),
   ]);
   open();
   type("bag");
@@ -228,11 +246,18 @@ it("shows the prices of each city, and marks the best recent ones", async () => 
     ["Martlock", "3,00030 h ago, old", "9,0003 days ago, old"],
     ["Thetford", "3,5001 h ago", "–"],
     ["Black Market", "1001 h ago", "3,6002 h ago"],
+    ["Bridgewatch", "3,5002 days ago, old", "–"],
   ]);
   expect(gold()).toEqual(["3,500", "3,600"]);
   expect(button("Bag")?.getAttribute("aria-pressed")).toBe("true");
   await click("Good");
-  expect(rows()).toEqual([["Lymhurst", "5,0001 h ago", "–"]]);
+  expect(rows()).toEqual([["Lymhurst", "501 h ago", "–"]]);
+
+  // The chosen quality may not be there on another server.
+  api.getMarketPrices.mockResolvedValue([price("Thetford", { quality: 3, sell: offer(8) })]);
+  choose(0, "Asia");
+  await settle();
+  expect(rows()).toEqual([["Thetford", "81 h ago", "–"]]);
 });
 
 it("asks again for another server or item, and never mixes the answers", async () => {
@@ -262,11 +287,11 @@ it("asks again for another server or item, and never mixes the answers", async (
   ]);
 });
 
-it("leaves out the prices of the server from before", async () => {
+it.each(["prices", "error"])("leaves out the %s of the server from before", async (kind) => {
   let late: (answer: unknown) => void = () => {};
   api.getMarketPrices.mockReturnValueOnce(
-    new Promise((resolve) => {
-      late = resolve;
+    new Promise((resolve, reject) => {
+      late = kind === "prices" ? resolve : reject;
     }),
   );
   open();
@@ -279,6 +304,7 @@ it("leaves out the prices of the server from before", async () => {
   late([price("Martlock", { sell: offer(1) })]);
   await settle();
   expect(rows()).toEqual([["Lymhurst", "71 h ago", "–"]]);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("tells why there is no answer, and tries again", async () => {
@@ -297,6 +323,7 @@ it("tells why there is no answer, and tries again", async () => {
 it("knows what is recent", () => {
   const at = (ms: number) => ({ silver: 5, at: new Date(NOW - ms).toISOString() });
   const best = (ms: number) => bestPrices([price("Lymhurst", { sell: at(ms), buy: at(ms) })], NOW);
+  expect(RECENT_MS).toBe(86_400_000); // the page says 24 hours
   expect(best(RECENT_MS)).toEqual({ sell: 5, buy: 5 });
   expect(best(RECENT_MS + 1)).toEqual({ sell: undefined, buy: undefined });
   expect([0, 59, 60, 47 * 60, 48 * 60].map((m) => ageText(m * 60_000))).toEqual([
@@ -306,4 +333,14 @@ it("knows what is recent", () => {
     "47 h ago",
     "2 days ago",
   ]);
+});
+
+// The clock of the computer may be behind.
+it("never shows a negative age", async () => {
+  api.getMarketPrices.mockResolvedValue([price("Lymhurst", { sell: offer(7, -0.5) })]);
+  open();
+  type("bag");
+  await settle(TYPING_MS);
+  await click("Bag");
+  expect(rows()).toEqual([["Lymhurst", "70 min ago", "–"]]);
 });

@@ -93,7 +93,8 @@ function PriceTable(props: { prices: MarketPriceDTO[]; now: number }) {
   const qualities = createMemo(() =>
     [...new Set(props.prices.map((p) => p.quality))].sort((a, b) => a - b),
   );
-  const quality = () => (qualities().includes(picked()) ? picked() : qualities()[0]);
+  // Each answer makes a new table, so the chosen one is always there.
+  const quality = () => picked() || qualities()[0];
   const shown = () => props.prices.filter((p) => p.quality === quality());
   const best = () => bestPrices(shown(), props.now);
   return (
@@ -278,21 +279,21 @@ export default function Market() {
   let last = 0;
   const search = (wait = TYPING_MS) => {
     clearTimeout(timer);
+    setError("");
     const mine = ++last;
     timer = setTimeout(async () => {
       if (!text().trim() && !category()) {
         setFound(undefined);
-        setError("");
         return;
       }
       try {
         const answer = await searchItems(text(), category(), tier(), enchantment());
         if (mine === last) {
           setFound(answer);
-          setError("");
         }
       } catch (err: unknown) {
         if (mine === last) {
+          setFound(undefined);
           setError(message(err));
         }
       }
@@ -447,7 +448,7 @@ export default function Market() {
             </div>
           )}
         </Show>
-        <Show when={!found() && !item()}>
+        <Show when={!found() && !item() && !error()}>
           <div class="lg:col-span-2">
             <EmptyState
               title="Choose a category, or search an item by its name."
