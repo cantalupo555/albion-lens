@@ -81,6 +81,210 @@ func TestSilverSource(t *testing.T) {
 	checkSilver(t, got, "Hero 92 from Mob")
 }
 
+// The values of a run in the game, where the bags of a chest were opened at once.
+func TestRunSilverWithoutBags(t *testing.T) {
+	h, now, _ := silverHandler()
+	take := func(source int32) { sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source}) }
+	check := func(want, total int64) {
+		t.Helper()
+		if r := h.GetActiveDungeon(); r == nil || r.Silver != want || h.GetTotalSilver() != total {
+			t.Errorf("run = %+v of a total of %d, want %d of %d", r, h.GetTotalSilver(), want, total)
+		}
+	}
+	grabSilver(h, int32(109), "Hero", 250000000)
+	take(109) // without a run
+	enterFrom(h, "@HELLDUNGEON@a", "4000")
+	grabSilver(h, int32(109), "Hero", 2060000)
+	take(128)
+	check(206, 25206)
+	grabSilver(h, int32(109), "Hero", 250000000)
+	take(109)
+	check(206, 50206)
+	grabSilver(h, int32(77), "Other", 250000000)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(77), 2: int32(77)})
+	check(206, 50206)
+
+	// The bag was opened just before the next run.
+	grabSilver(h, int32(109), "Hero", 250000000)
+	*now = now.Add(time.Millisecond)
+	enterFrom(h, "@MISTS@a", "4000")
+	take(109)
+	check(0, 75206)
+	if got := h.GetDungeonRuns()[0]; got.Silver != 206 {
+		t.Errorf("the run that ended has %d, want 206", got.Silver)
+	}
+}
+
+// A bag and silver from the ground may both come before their sources, in any order.
+func TestSilverSourcesAfterAll(t *testing.T) {
+	take := func(h *AlbionHandler, source, amount, tax int32) {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source, 3: amount, 5: tax})
+	}
+	for name, bagFirst := range map[string]bool{"bag first": true, "ground first": false} {
+		t.Run(name, func(t *testing.T) {
+			h, _, got := silverHandler()
+			enterFrom(h, "@MISTS@a", "4000")
+			grabSilver(h, int32(109), "Hero", 250000000)
+			grabSilver(h, int32(109), "Hero", 11303955)
+			checkSilver(t, got, "Hero 25000")
+			if bagFirst {
+				take(h, 109, 250000000, 0)
+			}
+			take(h, 128, 11898900, 594945)
+			if !bagFirst {
+				take(h, 109, 250000000, 0)
+			}
+			checkSilver(t, got, "Hero 1130 from the ground")
+			if r := h.GetActiveDungeon(); r.Silver != 1130 {
+				t.Errorf("run has %d of silver, want 1130", r.Silver)
+			}
+
+			// The bag is the last one, and the taxed silver is told apart by its amount.
+			grabSilver(h, int32(109), "Hero", 11303955)
+			grabSilver(h, int32(109), "Hero", 250000000)
+			take(h, 128, 11898900, 594945)
+			take(h, 109, 250000000, 0)
+			checkSilver(t, got, "Hero 1130", "Hero 25000 from a silver bag")
+
+			// The other tax, with the values of a recording.
+			grabSilver(h, int32(109), "Hero", 289326870)
+			grabSilver(h, int32(109), "Hero", 250000000)
+			sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128), 3: int32(304554600), 4: int32(15227730)})
+			take(h, 109, 250000000, 0)
+			checkSilver(t, got, "Hero 28932", "Hero 25000 from a silver bag")
+		})
+	}
+}
+
+// Without the amount, silver is only matched when there is nothing to choose from.
+func TestSilverSourceIsNotGuessed(t *testing.T) {
+	h, now, got := silverHandler()
+	enterFrom(h, "@MISTS@a", "4000")
+	take := func(source int32) { sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source}) }
+	grabSilver(h, int32(77), "Other", 10000)
+	grabSilver(h, int32(109), "Hero", 11303955)
+	grabSilver(h, int32(109), "Hero", 250000000)
+	checkSilver(t, got, "Other 1", "Hero 1130")
+	take(109)
+	take(128)
+	checkSilver(t, got)
+	*now = now.Add(silverWait)
+	h.ReportLateSilver()
+	checkSilver(t, got, "Hero 25000")
+	if r := h.GetActiveDungeon(); r.Silver != 26130 {
+		t.Errorf("run has %d of silver, want 26130", r.Silver)
+	}
+
+	grabSilver(h, int32(109), "Hero", 250000000)
+	grabSilver(h, int32(77), "Other", 10000)
+	take(109)
+	if r := h.GetActiveDungeon(); r.Silver != 26130 {
+		t.Errorf("run has %d of silver after the only bag, want 26130", r.Silver)
+	}
+}
+
+// The second of two equal bags is the one that can still tell its source, and each one is
+// taken out of its own run.
+func TestEqualBagsInTwoRuns(t *testing.T) {
+	h, _, got := silverHandler()
+	take := func() {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(109), 3: int32(250000000)})
+	}
+	enterFrom(h, "@MISTS@a", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000)
+	enterFrom(h, "@MISTS@b", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000)
+	checkSilver(t, got, "Hero 25000")
+	take()
+	checkSilver(t, got, "Hero 25000 from a silver bag")
+	if r := h.GetActiveDungeon(); r.Silver != 0 {
+		t.Errorf("the run that goes on has %d of silver, want 0", r.Silver)
+	}
+	take()
+	checkSilver(t, got)
+	for _, r := range h.GetDungeonRuns() {
+		if r.Silver != 0 {
+			t.Errorf("a run has %d of silver, want 0", r.Silver)
+		}
+	}
+}
+
+// Once both are reported, their sources belong to them in the order they came.
+func TestEqualSilverAlreadyReported(t *testing.T) {
+	h, _, got := silverHandler()
+	take := func(source int32) {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source, 3: int32(250000000)})
+	}
+	enterFrom(h, "@MISTS@a", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000) // a bag
+	enterFrom(h, "@MISTS@b", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000) // from the ground
+	grabSilver(h, int32(109), "Hero", 920000)
+	checkSilver(t, got, "Hero 25000", "Hero 25000")
+	take(109)
+	take(128)
+	checkSilver(t, got)
+	if r := h.GetDungeonRuns()[0]; r.Silver != 0 {
+		t.Errorf("the run with the bag has %d of silver, want 0", r.Silver)
+	}
+	if r := h.GetActiveDungeon(); r.Silver != 25092 {
+		t.Errorf("the other run has %d of silver, want 25092", r.Silver)
+	}
+}
+
+// The frontends keep what was reported, so it must not change when the source comes late.
+func TestReportedSilverStaysAsItWas(t *testing.T) {
+	h, _, _ := silverHandler()
+	var reported []*SilverEventData
+	h.SetEventCallback(func(kind, _ string, data any) {
+		if d, ok := data.(*SilverEventData); ok && kind == "silver" {
+			reported = append(reported, d)
+		}
+	})
+	grabSilver(h, int32(109), "Hero", 250000000)
+	grabSilver(h, int32(109), "Hero", 2060000)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(109), 3: int32(250000000)})
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128), 3: int32(2060000)})
+	if len(reported) != 2 || reported[0].From() != "" || reported[1].From() != " from the ground" {
+		t.Errorf("reported %+v", reported)
+	}
+}
+
+// Another device can tell a new map at any moment between the messages of a bag.
+func TestRunSilverWhileRunsChange(t *testing.T) {
+	h, now, _ := silverHandler()
+	h.SetEventCallback(nil)
+	done := make(chan struct{})
+	var group sync.WaitGroup
+	group.Go(func() {
+		defer close(done)
+		for range 20000 {
+			grabSilver(h, int32(109), "Hero", 10000)
+			sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(109)})
+		}
+	})
+	check := func(r DungeonRun) {
+		if r.Silver < 0 || r.Silver > 1 { // one bag at most is between its messages
+			t.Errorf("a run has %d of silver from bags", r.Silver)
+		}
+	}
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		h.EnterDungeon(*now)
+		check(*h.GetActiveDungeon())
+	}
+	group.Wait()
+	for _, r := range h.GetDungeonRuns() {
+		if r.Silver != 0 {
+			t.Fatalf("a run has %d of silver from bags", r.Silver)
+		}
+	}
+}
+
 func TestSilverWithoutSource(t *testing.T) {
 	h, now, got := silverHandler()
 	// The source did not come, and any later event shows that.
@@ -111,7 +315,7 @@ func TestSilverWithoutSource(t *testing.T) {
 	grabSilver(h, int32(109), "Hero", 1383375)
 	grabSilver(h, int32(109), "Hero", 920000)
 	checkSilver(t, got, "Hero 138")
-	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109)})
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 3: int32(920000)})
 	checkSilver(t, got, "Hero 92")
 
 	// Nothing says who took it, so nothing could match it.
@@ -151,7 +355,9 @@ func TestSilverIsReportedOnce(t *testing.T) {
 	for range 2 { // reported by the next silver, and by its source
 		grabSilver(h, int32(1), "Hero", 920000)
 	}
-	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(1), 2: int32(9)})
+	for range 2 {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(1), 2: int32(9), 3: int32(920000)})
+	}
 	reported.Store(0)
 
 	const devices, each = 4, 200

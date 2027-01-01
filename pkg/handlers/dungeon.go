@@ -139,7 +139,7 @@ type DungeonRun struct {
 
 	// What was gained in the run.
 	Fame         int64 `json:"fame"`
-	Silver       int64 `json:"silver"`
+	Silver       int64 `json:"silver"` // without that of opened bags, which are loot
 	Respec       int64 `json:"respec"`
 	RespecSilver int64 `json:"respec_silver"`
 	Kills        int   `json:"kills"`
