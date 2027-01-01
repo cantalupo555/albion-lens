@@ -209,6 +209,29 @@ func TestEqualBagsInTwoRuns(t *testing.T) {
 	}
 }
 
+// Once both are reported, their sources belong to them in the order they came.
+func TestEqualSilverAlreadyReported(t *testing.T) {
+	h, _, got := silverHandler()
+	take := func(source int32) {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source, 3: int32(250000000)})
+	}
+	enterFrom(h, "@MISTS@a", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000) // a bag
+	enterFrom(h, "@MISTS@b", "4000")
+	grabSilver(h, int32(109), "Hero", 250000000) // from the ground
+	grabSilver(h, int32(109), "Hero", 920000)
+	checkSilver(t, got, "Hero 25000", "Hero 25000")
+	take(109)
+	take(128)
+	checkSilver(t, got)
+	if r := h.GetDungeonRuns()[0]; r.Silver != 0 {
+		t.Errorf("the run with the bag has %d of silver, want 0", r.Silver)
+	}
+	if r := h.GetActiveDungeon(); r.Silver != 25092 {
+		t.Errorf("the other run has %d of silver, want 25092", r.Silver)
+	}
+}
+
 // The frontends keep what was reported, so it must not change when the source comes late.
 func TestReportedSilverStaysAsItWas(t *testing.T) {
 	h, _, _ := silverHandler()
