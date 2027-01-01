@@ -1157,8 +1157,8 @@ func TestOpenedInsideADungeon(t *testing.T) {
 	}
 }
 
-// In the recordings these enemies are only seen in Random Dungeons or in the Mists, unlike
-// what they summon, the wisps and the animals of the Roads.
+// In the recordings these enemies are only seen in Random Dungeons, in the Mists or in the
+// Ancient Lands, unlike what they summon, the wisps and the animals of the Roads.
 func TestOpenedInsideByAnEnemy(t *testing.T) {
 	mobs := []mobEntry{
 		{UniqueName: "T5_MOB_RD_KEEPER_ELEMENTAL", Tier: 5, Health: 273},
