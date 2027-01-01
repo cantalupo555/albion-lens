@@ -65,8 +65,20 @@ func TestKindFromTheEntrance(t *testing.T) {
 	}
 	join("4213", "", 0, 0)
 	sendEvent(h, events.EventNewRandomDungeonExit, photon.MapParams{18: byte(2)})
+	if got := join("@RANDOMDUNGEON@a", "4213", 0, 0); got != DungeonModeUnknown {
+		t.Errorf("an entrance without a place made a %v", got)
+	}
+	join("4213", "", 0, 0)
+	see(0, 0, byte(2))
 	if got := join("@RANDOMDUNGEON@a", "4213"); got != DungeonModeUnknown {
 		t.Errorf("without a place it is a %v", got)
+	}
+
+	// A map that is no dungeon, by the way of an entrance.
+	join("4213", "", 0, 0)
+	see(-56, 96, byte(2))
+	if got := join("4214", "4213", -56, 96); got != -1 {
+		t.Errorf("the open world is a %v", got)
 	}
 
 	join("4213", "", 0, 0)

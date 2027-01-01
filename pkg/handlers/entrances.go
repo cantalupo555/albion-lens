@@ -33,7 +33,10 @@ func place(params photon.Params, key byte) (at [2]float64, ok bool) {
 // T5_PORTAL_SOLO, [9] the level and [18] the kind. In the recordings the level was also 0
 // at a dungeon of level 1, so that one is left for the enemies to tell.
 func (h *AlbionHandler) handleEntrance(params photon.Params) {
-	at, _ := place(params, 1)
+	at, ok := place(params, 1)
+	if !ok {
+		return
+	}
 	e := entrance{mode: entranceModes[number(params, 18)], tier: -1, level: -1, seen: h.nowFunc()}
 	if name := getString(params, 3); len(name) > 2 && name[0] == 'T' && '1' <= name[1] && name[1] <= '8' && name[2] == '_' {
 		e.tier = int(name[1] - '1')
