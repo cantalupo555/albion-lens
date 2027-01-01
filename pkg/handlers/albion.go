@@ -1145,6 +1145,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	case events.EventNewRandomDungeonExit:
 		h.handleDungeonExit(parameters)
 
+	case events.EventDragonAreaPlayerJoinedInfo:
+		h.handleAncientLandsJoined(parameters)
+
 	case events.EventMistsPlayerJoinedInfo:
 		h.handleMistsJoined(parameters)
 
