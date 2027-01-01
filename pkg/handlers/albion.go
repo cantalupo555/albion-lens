@@ -1696,8 +1696,9 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 		// counted to avoid inflating the session with other players' loot.
 		local := h.GetLocalPlayer()
 		counted := local != "" && lootedBy == local
+		var run *DungeonRun
 		if counted {
-			h.stats.addSilver(silverAmount, h.nowFunc())
+			run = h.countSilver(silverAmount, h.nowFunc())
 		}
 		// Message formatting is now handled by the frontend (TUI)
 		// We just pass the raw data
@@ -1708,7 +1709,7 @@ func (h *AlbionHandler) handleOtherGrabbedLoot(params photon.Params) {
 			LootedFrom: lootedFrom,
 			Counted:    counted,
 			Daily:      h.stats.dailyValueNow(h.nowFunc(), "silver"),
-		}, number(params, 0))
+		}, number(params, 0), run)
 	} else {
 		// Parameter 4: Item ID; Parameter 5: Quantity (item path only).
 		itemID, quantity := int32(number(params, 4)), int32(number(params, 5))

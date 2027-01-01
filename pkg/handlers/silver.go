@@ -34,16 +34,12 @@ func (d *SilverEventData) From() string {
 }
 
 // notifySilver reports silver to the frontends. The game leaves its source out
-// and tells it in the TakeSilver event that follows, so the report waits for it.
-func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64) {
+// and tells it in the TakeSilver event that follows, so the report waits for it. run is
+// the one that countSilver returned.
+func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64, run *DungeonRun) {
 	var next *waitingSilver
 	if data.LootedFrom == "" && taker != 0 {
-		next = &waitingSilver{data: data, taker: taker, at: h.nowFunc()}
-		if data.Counted {
-			h.dungeonMu.Lock()
-			next.run = h.activeRun
-			h.dungeonMu.Unlock()
-		}
+		next = &waitingSilver{data: data, taker: taker, at: h.nowFunc(), run: run}
 	}
 	h.silverMu.Lock() // until all is reported, or another device could go first
 	defer h.silverMu.Unlock()
@@ -91,6 +87,15 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 		waiting.data.LootedFrom = silverFromGround
 	}
 	h.notifyEvent("silver", "", waiting.data)
+}
+
+// countSilver counts what the player took, and returns the run that it counts in, if any.
+// Both go under the lock that a run begins and ends with, so no other run has the silver.
+func (h *AlbionHandler) countSilver(amount int64, now time.Time) *DungeonRun {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	h.stats.addSilver(amount, now)
+	return h.activeRun
 }
 
 // leaveBagOut takes the silver of an opened bag out of the run that counted it, which may

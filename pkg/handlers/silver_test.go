@@ -115,6 +115,41 @@ func TestRunSilverWithoutBags(t *testing.T) {
 	}
 }
 
+// Another device can tell a new map at any moment between the messages of a bag.
+func TestRunSilverWhileRunsChange(t *testing.T) {
+	h, now, _ := silverHandler()
+	h.SetEventCallback(nil)
+	done := make(chan struct{})
+	var group sync.WaitGroup
+	group.Go(func() {
+		defer close(done)
+		for range 20000 {
+			grabSilver(h, int32(109), "Hero", 10000)
+			sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(109)})
+		}
+	})
+	check := func(r DungeonRun) {
+		if r.Silver < 0 || r.Silver > 1 { // one bag at most is between its messages
+			t.Errorf("a run has %d of silver from bags", r.Silver)
+		}
+	}
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		h.EnterDungeon(*now)
+		check(*h.GetActiveDungeon())
+	}
+	group.Wait()
+	for _, r := range h.GetDungeonRuns() {
+		if r.Silver != 0 {
+			t.Fatalf("a run has %d of silver from bags", r.Silver)
+		}
+	}
+}
+
 func TestSilverWithoutSource(t *testing.T) {
 	h, now, got := silverHandler()
 	// The source did not come, and any later event shows that.
