@@ -230,4 +230,5 @@ func (h *AlbionHandler) handleJoinPoints(name string, params photon.Params) {
 	}
 	h.recordJoinFaction(name, params)
 	h.recordJoinStandings(name, params, h.nowFunc())
+	h.recordJoinInfamy(name, params, h.nowFunc())
 }

@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { formatAmount } from "../format";
-import { formatDay, gainOf, type Mode, type Point } from "../progress";
+import { formatDay, formatGain, gainOf, type Mode, type Point } from "../progress";
 import EmptyState from "./EmptyState";
 
 const WIDTH = 1000;
@@ -15,7 +15,7 @@ function describe(point: Point, mode: Mode): string {
     return point.total === null ? "no data" : "first reading";
   }
   const away = point.away > 0 ? ` (${formatAmount(point.away)} while not tracked)` : "";
-  return `+${formatAmount(point.gain)}${away}`;
+  return `${formatGain(point.gain)}${away}`;
 }
 
 /** One number over time, on its own scale: bars per day, or a line. */
@@ -28,9 +28,10 @@ export default function ProgressChart(props: { label: string; points: Point[]; m
   const known = () => values().filter((v) => v !== null);
   const scale = createMemo(() => {
     const high = Math.max(...known(), 1);
-    const low = props.mode === "gain" ? 0 : Math.min(...known());
+    const low = Math.min(...known(), ...(props.mode === "gain" ? [0] : []));
     return (v: number) => BASE - ((v - low) / (high - low || 1)) * (BASE - 12);
   });
+  const zero = () => (props.mode === "gain" ? scale()(0) : BASE);
   const step = () => WIDTH / props.points.length;
   const line = () =>
     values()
@@ -38,7 +39,7 @@ export default function ProgressChart(props: { label: string; points: Point[]; m
       .join(" L");
   // A line needs two days, and a bar needs an earlier value to compare with.
   const enough = () => known().length > (props.mode === "gain" ? 0 : 1);
-  const summary = () => `+${formatAmount(gainOf(props.points))} in ${props.points.length} days`;
+  const summary = () => `${formatGain(gainOf(props.points))} in ${props.points.length} days`;
   const pointed = () => {
     const point = props.points[at() ?? -1];
     return point && `${formatDay(point.date)}: ${describe(point, props.mode)}`;
@@ -97,23 +98,27 @@ export default function ProgressChart(props: { label: string; points: Point[]; m
           >
             <For each={values()} keyed={false}>
               {(value, i) => {
-                const top = () => {
+                // A loss goes down from the line of zero.
+                const y = () => scale()(value() ?? 0);
+                const top = () => (value() === null ? zero() - 3 : Math.min(zero(), y()));
+                const bottom = () => Math.max(zero(), y());
+                const color = () => {
                   const v = value();
-                  return v === null ? BASE - 3 : Math.min(BASE, scale()(v));
+                  return v === null ? "fill-mist/50" : v < 0 ? "fill-red-400" : "fill-gold";
                 };
                 return (
                   <rect
                     x={(i + 0.15) * step()}
                     y={top()}
                     width={step() * 0.7}
-                    height={BASE - top()}
-                    class={value() === null ? "fill-mist/50" : "fill-gold"}
+                    height={bottom() - top()}
+                    class={color()}
                   />
                 );
               }}
             </For>
           </Show>
-          <line x1="0" x2={WIDTH} y1={HEIGHT - 2} y2={HEIGHT - 2} class="stroke-white/15" />
+          <line x1="0" x2={WIDTH} y1={zero() + 2} y2={zero() + 2} class="stroke-white/15" />
         </svg>
         <div class="mt-1 flex justify-between text-xs text-mist">
           <span>{formatDay(props.points[0]?.date ?? "")}</span>

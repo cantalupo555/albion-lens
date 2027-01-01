@@ -398,7 +398,7 @@ func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) Dung
 		dto.Map = handlers.MapDisplay(r.Map)
 	}
 	for _, kind := range runPoints {
-		if gained := r.Points[kind.kind]; gained > 0 {
+		if gained := r.Points[kind.kind]; gained != 0 { // infamy can be lost
 			dto.Points = append(dto.Points, RunPointsDTO{Name: kind.name, Gained: float64(gained) / 10000})
 		}
 	}
@@ -416,6 +416,7 @@ var runPoints = func() []namedPoints {
 		{handlers.PointsMight, "Might"},
 		{handlers.PointsFavor, "Favor"},
 		{handlers.PointsChallenge, "Challenge Points"},
+		{handlers.PointsInfamy, "Infamy"},
 		{handlers.StandingBrecilien, "Brecilien Standing"},
 		{handlers.StandingSmugglers, "Smuggler Standing"},
 		{handlers.StandingAntiquarian, "Antiquarian Standing"},

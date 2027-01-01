@@ -1149,6 +1149,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	case events.EventUpdateFactionStanding:
 		h.handleUpdateFactionStanding(parameters)
 
+	case events.EventUpdateInfamy:
+		h.handleUpdateInfamy(parameters)
+
 	case events.EventUpdateStanding:
 		h.handleUpdateStanding(parameters)
 

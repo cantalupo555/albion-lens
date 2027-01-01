@@ -6,6 +6,7 @@ import type {
   PointKind,
   StandingKind,
 } from "./api";
+import { formatAmount } from "./format";
 
 export type FameType = keyof FameTypesDTO;
 
@@ -24,6 +25,7 @@ export const METRICS: { id: MetricId; label: string }[] = [
   { id: "might", label: "Might" },
   { id: "favor", label: "Favor" },
   { id: "challenge", label: "Challenge" },
+  { id: "infamy", label: "Infamy" },
   { id: "faction_points", label: "Faction Points" },
   { id: "faction_standing", label: "Faction Standing" },
   { id: "standing_brecilien", label: "Brecilien Standing" },
@@ -45,7 +47,10 @@ export const STANDINGS: StandingKind[] = [
 export const GROUPS: { label: string; ids: MetricId[] }[] = [
   { label: "Fame", ids: ["total", "pvp", "pve", "gathering", "crafting", "fishing"] },
   { label: "ReSpec", ids: ["respec", "respec_silver"] },
-  { label: "Points", ids: ["might", "favor", "challenge", "faction_points", "faction_standing"] },
+  {
+    label: "Points",
+    ids: ["might", "favor", "challenge", "infamy", "faction_points", "faction_standing"],
+  },
   { label: "Standings", ids: STANDINGS },
   { label: "Kills", ids: ["players_killed"] },
 ];
@@ -245,6 +250,7 @@ function byDay(character: CharacterDTO, metric: MetricId): Map<string, Known> {
     case "might":
     case "favor":
     case "challenge":
+    case "infamy":
     case "faction_points":
     case "faction_standing":
     case "standing_brecilien":
@@ -271,6 +277,7 @@ function followedFrom(character: CharacterDTO, metric: MetricId): string | undef
     case "might":
     case "favor":
     case "challenge":
+    case "infamy":
     case "faction_points":
     case "faction_standing":
     case "standing_brecilien":
@@ -369,6 +376,11 @@ export function summarize(character: CharacterDTO, days: number, today: string):
     best: seen.reduce<Summary["best"]>((a, b) => (a && a.gain >= b.gain ? a : b), null),
     before: earlier.length && earlier[0]?.total !== null ? gainOf(earlier) : null,
   };
+}
+
+/** Infamy can also be lost, so a gain may be below zero. */
+export function formatGain(gain: number): string {
+  return `${gain < 0 ? "−" : "+"}${formatAmount(Math.abs(gain))}`;
 }
 
 /** What was gained today, 0 when nothing is known. */
