@@ -145,7 +145,32 @@ func TestSilverSourcesAfterAll(t *testing.T) {
 			take(h, 128, 11898900, 594945)
 			take(h, 109, 250000000, 0)
 			checkSilver(t, got, "Hero 1130", "Hero 25000 from a silver bag")
+
+			// The other tax, with the values of a recording.
+			grabSilver(h, int32(109), "Hero", 289326870)
+			grabSilver(h, int32(109), "Hero", 250000000)
+			sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128), 3: int32(304554600), 4: int32(15227730)})
+			take(h, 109, 250000000, 0)
+			checkSilver(t, got, "Hero 28932", "Hero 25000 from a silver bag")
 		})
+	}
+}
+
+// The frontends keep what was reported, so it must not change when the source comes late.
+func TestReportedSilverStaysAsItWas(t *testing.T) {
+	h, _, _ := silverHandler()
+	var reported []*SilverEventData
+	h.SetEventCallback(func(kind, _ string, data any) {
+		if d, ok := data.(*SilverEventData); ok && kind == "silver" {
+			reported = append(reported, d)
+		}
+	})
+	grabSilver(h, int32(109), "Hero", 250000000)
+	grabSilver(h, int32(109), "Hero", 2060000)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(109), 3: int32(250000000)})
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: int32(128), 3: int32(2060000)})
+	if len(reported) != 2 || reported[0].From() != "" || reported[1].From() != " from the ground" {
+		t.Errorf("reported %+v", reported)
 	}
 }
 

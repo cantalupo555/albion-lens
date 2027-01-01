@@ -66,8 +66,9 @@ func (h *AlbionHandler) ReportLateSilver() {
 }
 
 // handleSilverSource gives the waiting silver its source: [0] is who took it, [2] the
-// object it came from, [3] the amount and [5] the tax on it. A bag is used by the player,
-// so the first two are the same. Silver whose source does not come is reported without one.
+// object it came from, [3] the amount, and [4] and [5] the taxes on it. A bag is used by
+// the player, so the first two are the same. Silver whose source does not come is reported
+// without one.
 func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.Params) {
 	h.silverMu.Lock() // until it is reported, as in notifySilver
 	defer h.silverMu.Unlock()
@@ -76,7 +77,7 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 	}
 	found := -1
 	if code == events.EventTakeSilver {
-		taker, amount := number(params, 0), (number(params, 3)-number(params, 5))/10000
+		taker, amount := number(params, 0), (number(params, 3)-number(params, 4)-number(params, 5))/10000
 		for i, waiting := range h.silver {
 			if waiting.taker != taker {
 				continue
