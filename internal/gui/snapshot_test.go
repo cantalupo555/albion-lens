@@ -1119,7 +1119,7 @@ func TestDungeonRunDTODetails(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	t.Cleanup(func() { h.LoadGameData(&gamedata.Data{}) }) // the maps are of the whole package
 	h.LoadGameData(&gamedata.Data{Zones: []gamedata.Zone{
-		{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}, {Index: "DNG-KPR-01-MAIN-01", Name: "Deepwood Enclave"},
+		{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}, {Index: "DNG-KPR-01-MAIN-01", Name: "Deepwood Enclave", Tier: "5", Type: "DUNGEON_YELLOW"},
 	}})
 	for index, want := range map[string]string{"DNG-KPR-01-MAIN-01": "Deepwood Enclave", "DNG-NEW-01-MAIN-01": "", "": ""} {
 		if got := toDungeonRunDTO(handlers.DungeonRun{Dungeon: index}, nil).Dungeon; got != want {

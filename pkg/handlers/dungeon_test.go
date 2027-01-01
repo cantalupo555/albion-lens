@@ -362,6 +362,7 @@ func TestDungeonModeString(t *testing.T) {
 		{DungeonModeCorrupted, "Corrupted"},
 		{DungeonModeHellGate, "HellGate"},
 		{DungeonModeAbyssalDepths, "Abyssal"},
+		{DungeonModeStatic, "Static"},
 		{DungeonModeUnknown, "Unknown"},
 	}
 	for _, tc := range cases {
