@@ -189,9 +189,17 @@ it("tells the value in dollars, only with the prices of the same server", async 
   expect(text().split("US$")).toHaveLength(3);
   on("Other");
   expect(text()).not.toContain("US$");
-  Object.assign(today, { active_ms: 1000 });
-  api.getGathering.mockResolvedValue(structuredClone(data));
-  await settle(REFRESH_MS);
-  on(first?.server ?? "");
-  expect(cards()[1]).toEqual(["Value per hour", "–", "Silver, while gathering"]);
+  const change = async (totals: Partial<GatheringTotalsDTO>) => {
+    Object.assign(today, totals);
+    api.getGathering.mockResolvedValue(structuredClone(data));
+    await settle(REFRESH_MS);
+    on(first?.server ?? "");
+    return cards()[1];
+  };
+  const unknown = ["Value per hour", "–", "Silver, while gathering"];
+  expect(await change({ active_ms: 59_999 })).toEqual(unknown);
+  expect((await change({ active_ms: 60_000 }))?.[1]).toBe("60,000,000");
+  expect(await change({ value: 0, unvalued: today.amount })).toEqual(unknown);
+  expect(cards()[0]?.slice(0, 2)).toEqual(["Estimated value", "–"]);
+  expect(text()).not.toContain("US$");
 });

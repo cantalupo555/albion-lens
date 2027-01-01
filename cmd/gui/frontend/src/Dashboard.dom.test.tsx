@@ -3,6 +3,7 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
+import { DOLLARS_HINT } from "./dollars";
 import { applySnapshot, emptySnapshot } from "./store";
 import Dashboard from "./views/Dashboard";
 
@@ -60,9 +61,13 @@ it("tells in dollars the silver of the session, by the prices of its server", ()
       .map((card) => card.textContent ?? "")
       .filter((text) => text.includes("US$"));
   };
+  const hinted = () =>
+    [...document.querySelectorAll(`[title="${DOLLARS_HINT}"]`)].map((e) => e.textContent);
   expect(cards("Europe", 1_000_000)).toEqual([
     expect.stringMatching(/^Silver1,000,000500,000 per hour≈ US\$0\.40Today/),
   ]);
+  expect(hinted()).toEqual(["≈ US$0.40"]);
   expect(cards("Europe", 0)).toEqual([]);
+  expect(hinted()).toEqual([]);
   expect(cards("Asia", 1_000_000)).toEqual([]);
 });
