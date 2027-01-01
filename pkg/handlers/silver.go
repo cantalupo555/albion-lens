@@ -22,6 +22,7 @@ type waitingSilver struct {
 	data  *SilverEventData
 	taker int64 // object ID of who took it
 	at    time.Time
+	run   *DungeonRun // that counted it, if any
 }
 
 // From is the end of a sentence about the silver, empty without a source.
@@ -38,6 +39,11 @@ func (h *AlbionHandler) notifySilver(data *SilverEventData, taker int64) {
 	var next *waitingSilver
 	if data.LootedFrom == "" && taker != 0 {
 		next = &waitingSilver{data: data, taker: taker, at: h.nowFunc()}
+		if data.Counted {
+			h.dungeonMu.Lock()
+			next.run = h.activeRun
+			h.dungeonMu.Unlock()
+		}
 	}
 	h.silverMu.Lock() // until all is reported, or another device could go first
 	defer h.silverMu.Unlock()
@@ -80,22 +86,24 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 	case !found || source == 0:
 	case source == taker:
 		waiting.data.LootedFrom = silverFromBag
-		if waiting.data.Counted {
-			h.leaveBagOut(waiting.data.Amount, waiting.at)
-		}
+		h.leaveBagOut(waiting.run, waiting.data.Amount)
 	default:
 		waiting.data.LootedFrom = silverFromGround
 	}
 	h.notifyEvent("silver", "", waiting.data)
 }
 
-// leaveBagOut takes the silver of an opened bag out of the active run. A bag found there is
-// already in the value of its loot, and another one is not a gain of the run.
-func (h *AlbionHandler) leaveBagOut(amount int64, opened time.Time) {
+// leaveBagOut takes the silver of an opened bag out of the run that counted it, which may
+// have ended since. A bag found there is already in the value of its loot, and another one
+// is not a gain of the run.
+func (h *AlbionHandler) leaveBagOut(run *DungeonRun, amount int64) {
+	if run == nil {
+		return
+	}
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	// A run that began later never had it.
-	if r := h.activeRun; r != nil && !r.EnteredAt.After(opened) {
-		r.snapSilver += amount
+	run.snapSilver += amount // what an active run gained is told from here
+	if run != h.activeRun {
+		run.Silver -= amount
 	}
 }

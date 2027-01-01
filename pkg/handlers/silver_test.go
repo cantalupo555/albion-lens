@@ -110,6 +110,9 @@ func TestRunSilverWithoutBags(t *testing.T) {
 	enterFrom(h, "@MISTS@a", "4000")
 	take(109)
 	check(0, 75206)
+	if got := h.GetDungeonRuns()[0]; got.Silver != 206 {
+		t.Errorf("the run that ended has %d, want 206", got.Silver)
+	}
 }
 
 func TestSilverWithoutSource(t *testing.T) {
