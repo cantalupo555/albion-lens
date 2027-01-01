@@ -156,8 +156,8 @@ type DungeonRun struct {
 	// and in other content.
 	Greater bool   `json:"greater,omitempty"`
 	Rarity  string `json:"rarity,omitempty"`
-	// Difficulty is the one that the player chose for a Corrupted Dungeon, empty when it
-	// is not known, and in other content.
+	// Difficulty is the one that the player chose for a Corrupted Dungeon, or Duo or Trio
+	// in the Abyssal Depths, empty when it is not known.
 	Difficulty string `json:"difficulty,omitempty"`
 
 	Map string `json:"map,omitempty"` // index of the map with the entrance, if known
@@ -365,9 +365,16 @@ func (db *MobDatabase) AncientLandsMob(mobIndex int) bool {
 	return db.nameHas(mobIndex, "_MOB_DA_")
 }
 
-// AbyssalDepthsMob tells whether a mob only lives in the Abyssal Depths.
-func (db *MobDatabase) AbyssalDepthsMob(mobIndex int) bool {
-	return db.nameHas(mobIndex, "_MOB_HD_")
+// AbyssalDepthsGroup tells for which size of group the Abyssal Depths of a mob are, Duo or
+// Trio, or nothing for the mobs of other places. Who enters alone is in one of them too.
+func (db *MobDatabase) AbyssalDepthsGroup(mobIndex int) string {
+	switch {
+	case !db.nameHas(mobIndex, "_MOB_HD_"):
+		return ""
+	case db.nameHas(mobIndex, "_TRIO"):
+		return "Trio"
+	}
+	return "Duo"
 }
 
 func (db *MobDatabase) nameHas(mobIndex int, part string) bool {

@@ -1092,6 +1092,26 @@ func TestAncientLandsClosingTime(t *testing.T) {
 	}
 }
 
+// The first enemies come just before the map.
+func TestAbyssalDepthsGroup(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	h.mobDB.Store(&MobDatabase{loaded: true, mobs: []mobEntry{{UniqueName: "T6_MOB_HD_DEMON_SORCERER_TRIO", Tier: 6}}})
+	see := func() { sendEvent(h, events.EventNewMob, photon.MapParams{1: int32(inGameMobIndexOffset)}) }
+	enterFrom(h, "4000", "4001")
+	see() // without a run
+	enterFrom(h, "@HELLDUNGEON@a", "4000")
+	if r := h.GetActiveDungeon(); r.Difficulty != "Trio" {
+		t.Errorf("the group is %q", r.Difficulty)
+	}
+	now = now.Add(time.Hour)
+	enterFrom(h, "@MISTS@a", "4213")
+	see()
+	if r := h.GetActiveDungeon(); r.Difficulty != "" {
+		t.Errorf("the Mists are %q", r.Difficulty)
+	}
+}
+
 func TestAbyssalDepthsClosingTime(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)
@@ -1200,6 +1220,7 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		{UniqueName: "T1_MOB_HIDE_MISTS_WOLPERTINGER", Tier: 1},
 		{UniqueName: "T6_MOB_DA_KEEPER_FANATIC_BEAR", Tier: 6},
 		{UniqueName: "T6_MOB_HD_DEMON_SORCERER_DUO", Tier: 6},
+		{UniqueName: "T6_MOB_HD_DEMON_SORCERER_TRIO", Tier: 6},
 	}
 	wants := []DungeonRun{
 		{Mode: DungeonModeSolo, Tier: 4, Faction: "Keeper"},
@@ -1209,7 +1230,8 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		{Mode: DungeonModeMists, Tier: 4},
 		{Mode: DungeonModeMists, Tier: -1},
 		{Mode: DungeonModeAncientLands, Tier: -1},
-		{Mode: DungeonModeAbyssalDepths, Tier: -1},
+		{Mode: DungeonModeAbyssalDepths, Tier: -1, Difficulty: "Duo"},
+		{Mode: DungeonModeAbyssalDepths, Tier: -1, Difficulty: "Trio"},
 	}
 	others := []mobEntry{
 		{UniqueName: "T6_MOB_RD_KEEPER_PEBBLE_SUMMON", Tier: 6, Health: 885},
@@ -1229,7 +1251,7 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		see(mob)
 		see(mob)
 		r := h.GetActiveDungeon()
-		if r == nil || r.Mode != want.Mode || r.Tier != want.Tier || r.Faction != want.Faction || len(h.GetDungeonRuns()) != 1 {
+		if r == nil || r.Mode != want.Mode || r.Tier != want.Tier || r.Faction != want.Faction || r.Difficulty != want.Difficulty || len(h.GetDungeonRuns()) != 1 {
 			t.Fatalf("%s: run = %+v of %d, want %+v", mobs[mob].UniqueName, r, len(h.GetDungeonRuns()), want)
 		}
 		if !r.CloseAt.IsZero() {

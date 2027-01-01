@@ -1970,8 +1970,9 @@ func (h *AlbionHandler) readMob(mobIndex int, health int64) {
 	if mobs.AncientLandsMob(mobIndex) {
 		h.noticeInside(MapTypeAncientLands)
 	}
-	if mobs.AbyssalDepthsMob(mobIndex) {
+	if group := mobs.AbyssalDepthsGroup(mobIndex); group != "" {
 		h.noticeInside(MapTypeAbyssalDepths)
+		h.setDepthsGroup(group)
 	}
 	tier := mobs.GetRandomDungeonMobTier(mobIndex)
 	if tier >= 0 {

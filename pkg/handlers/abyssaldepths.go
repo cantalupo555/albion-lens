@@ -15,3 +15,12 @@ func (h *AlbionHandler) handleAbyssalDepthsJoined(params photon.Params) {
 		r.CloseAt = ticksTime(ticks)
 	}
 }
+
+// setDepthsGroup keeps for which size of group the Abyssal Depths are.
+func (h *AlbionHandler) setDepthsGroup(group string) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if r := h.activeRun; r != nil && r.Mode == DungeonModeAbyssalDepths {
+		r.Difficulty = group
+	}
+}
