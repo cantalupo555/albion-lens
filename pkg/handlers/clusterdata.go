@@ -16,16 +16,18 @@ var clusterOverrides = map[string]string{
 }
 
 // zoneType classifies a zone by its PvP risk level. The type the game gives an
-// open-PvP zone wins, since the tier alone does not determine the risk: T5 zones
+// open-PvP zone or a static dungeon wins, since the tier alone does not determine the risk: T5 zones
 // are Yellow, Red or Black. Every other zone depends on its area and tier.
 func zoneType(area, tier, typ string) string {
 	switch {
-	case strings.Contains(typ, "OPENPVP_BLACK"):
+	case strings.Contains(typ, "OPENPVP_BLACK"), strings.HasPrefix(typ, "DUNGEON_BLACK"):
 		return "Black"
-	case strings.Contains(typ, "OPENPVP_RED"):
+	case strings.Contains(typ, "OPENPVP_RED"), typ == "DUNGEON_RED":
 		return "Red"
-	case strings.Contains(typ, "OPENPVP_YELLOW"):
+	case strings.Contains(typ, "OPENPVP_YELLOW"), typ == "DUNGEON_YELLOW":
 		return "Yellow"
+	case typ == "DUNGEON_SAFEAREA":
+		return "Blue"
 	}
 	switch area {
 	case "OUT":
@@ -42,7 +44,7 @@ func zoneType(area, tier, typ string) string {
 			return "Red"
 		}
 	}
-	return "" // cities, dungeons, islands and others need no label
+	return "" // cities, islands and others need no label
 }
 
 // gameZones holds the zones of the installed game, nil when it was not read.

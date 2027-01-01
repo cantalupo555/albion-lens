@@ -38,6 +38,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     greater: false,
     rarity: "",
     difficulty: "",
+    dungeon: "",
     map: "",
     floors: 0,
     party: 1,
@@ -359,6 +360,7 @@ describe("Dungeons view", () => {
       "Mists",
       "MistsDungeon",
       "AncientLands",
+      "Static",
       "Later",
     ];
     show({ recent_runs: modes.map((mode) => run({ mode })) });
@@ -373,8 +375,18 @@ describe("Dungeons view", () => {
       "Mists",
       "Knightfall Abbey",
       "Ancient Lands",
+      "Static Dungeon",
       "Later",
     ]);
+  });
+
+  it("calls a static dungeon by its name", () => {
+    const dungeon = { mode: "Static", dungeon: "Deepwood Enclave", tier: 4, close_at: NEVER };
+    show({ active_dungeon: active({ ...dungeon, faction: "Keeper", map: "Cairn Camain" }) });
+    const card = cards()[0];
+    expect(text(card.querySelector("header"))).toMatch(/^T5Deepwood EnclaveActive/);
+    expect(text(card)).toContain("Static Dungeon · Keeper enemies · Entrance in Cairn Camain");
+    expect(text(card)).not.toMatch(/stays open|closes|closed/);
   });
 
   it("tells the difficulty and the tier of a Corrupted Dungeon", () => {

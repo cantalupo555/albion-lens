@@ -113,9 +113,11 @@ type DungeonRunDTO struct {
 	// Difficulty is the one of a Corrupted Dungeon, or Duo or Trio in the Abyssal
 	// Depths, empty when unknown.
 	Difficulty string `json:"difficulty"`
-	Map        string `json:"map"`    // with the entrance, empty when unknown
-	Floors     int    `json:"floors"` // the player was on; 0 in the runs of older versions
-	Party      int    `json:"party"`  // 0 in the runs of older versions
+	// Dungeon is the name of a static dungeon, empty when unknown and in other content.
+	Dungeon string `json:"dungeon"`
+	Map     string `json:"map"`    // with the entrance, empty when unknown
+	Floors  int    `json:"floors"` // the player was on; 0 in the runs of older versions
+	Party   int    `json:"party"`  // 0 in the runs of older versions
 	// Points are never null, and have only the kinds that were gained.
 	Points []RunPointsDTO `json:"points"`
 	// Chests are never null, and only have the ones that the player opened.
@@ -397,6 +399,9 @@ func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) Dung
 		dto.PartyLoot = &RunLootDTO{
 			Items: int64(r.Loot) + o.Items, Value: (r.LootValue + o.Value) / 10000, Unvalued: r.LootUnvalued + o.Unvalued,
 		}
+	}
+	if name := handlers.ClusterName(r.Dungeon); name != r.Dungeon {
+		dto.Dungeon = name
 	}
 	if r.Map != "" {
 		dto.Map = handlers.MapDisplay(r.Map)
