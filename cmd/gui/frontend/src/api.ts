@@ -142,6 +142,8 @@ export interface Snapshot {
   today: StatValues;
   /** What the character has, null until the game told. */
   balance: { silver: number; gold: number } | null;
+  /** What silver costs in dollars, null while a price is not known. */
+  dollars: DollarsDTO | null;
   party: PartyMemberDTO[]; // the local player first; empty without a party
   parser: ParserDTO;
   active_dungeon?: DungeonRunDTO;
@@ -538,6 +540,21 @@ export function exportOthersLoot(
   period: keyof LootPeriods,
 ): Promise<string> {
   return Call.ByName(METHOD_EXPORT_OTHERS_LOOT, name, server, period) as Promise<string>;
+}
+
+/** 30 days of Premium, in the dollars of the shop and in the silver of the game. */
+export interface DollarsDTO {
+  premium_usd: number;
+  premium_silver: number;
+  gold_price: number; // of one gold, in silver
+  seen_at: string; // when gold had that price
+}
+
+const METHOD_SET_DOLLARS = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDollars";
+
+/** Chooses whether the app asks for the gold price, which the dollars need. */
+export function setDollars(on: boolean): Promise<void> {
+  return Call.ByName(METHOD_SET_DOLLARS, on) as Promise<void>;
 }
 
 /** What the player or a party member did since the last reset of the damage meter. */

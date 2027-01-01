@@ -4,6 +4,7 @@ import CharacterNotice from "./components/CharacterNotice";
 import Sidebar, { viewLabel } from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import UpdateNotice from "./components/UpdateNotice";
+import { startDollars } from "./dollars";
 import { loadDamageResetPreference, loadDebugPreference } from "./settingsStorage";
 import {
   activeView,
@@ -44,6 +45,7 @@ export default function App() {
     loadDebugPreference,
   });
   void lookForUpdate();
+  startDollars();
   // The backend forgets it between runs.
   if (loadDamageResetPreference()) {
     void setDamageResetOnMap(true).catch(() => {});

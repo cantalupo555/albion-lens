@@ -52,6 +52,12 @@ describe("wire fixture", () => {
         loot: 1,
       },
       balance: { silver: 3973621, gold: 150 },
+      dollars: {
+        premium_usd: 14.95,
+        premium_silver: 37076250,
+        gold_price: 9887,
+        seen_at: "2027-01-01T04:37:08Z",
+      },
       party: [
         { name: "Hero", self: true },
         { name: "Ann", self: false },

@@ -10,6 +10,7 @@ vi.mock("./api", () => ({
   onLog: () => () => {},
   getSnapshot: () => new Promise(() => {}),
   setDebug: vi.fn(),
+  setDollars: vi.fn(async () => {}),
   setDebugHidden: vi.fn(),
   chooseGameFolder: vi.fn(),
 }));

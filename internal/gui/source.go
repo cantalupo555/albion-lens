@@ -68,6 +68,8 @@ type SessionHandle interface {
 	ResetFighters()
 	// SetDamageResetOnMap chooses whether each map change does the same.
 	SetDamageResetOnMap(on bool)
+	// SetAskGoldPrice chooses whether to ask for the gold price of the server in use.
+	SetAskGoldPrice(on bool)
 	// RunChests returns the chests that the player opened in the dungeon run that began
 	// at that time.
 	RunChests(entered time.Time) []handlers.RunChest
@@ -105,6 +107,15 @@ func (s managerSource) OnlineStatus() <-chan bool        { return s.mgr.Service(
 func (s managerSource) Snapshot() Snapshot {
 	snap := BuildSnapshot(s.mgr.Service())
 	snap.PlaySessions = toPlaySessionDTOs(s.mgr.PlaySessions(maxSnapshotSessions))
+	handler := s.mgr.Service().Handler()
+	if price, ok := s.mgr.GoldPrice(); ok && handler != nil && handler.PremiumGold() > 0 {
+		snap.Dollars = &DollarsDTO{
+			PremiumUSD:    premiumUSD,
+			PremiumSilver: handler.PremiumGold() * price.Silver,
+			GoldPrice:     price.Silver,
+			SeenAt:        price.At.Format(time.RFC3339),
+		}
+	}
 	return snap
 }
 
@@ -161,6 +172,7 @@ func (h managerHandle) ResetFighters() {
 	}
 }
 func (h managerHandle) SetDamageResetOnMap(on bool) { h.mgr.Service().SetDamageResetOnMap(on) }
+func (h managerHandle) SetAskGoldPrice(on bool)     { h.mgr.SetAskGoldPrice(on) }
 func (h managerHandle) RunChests(entered time.Time) []handlers.RunChest {
 	handler := h.mgr.Service().Handler()
 	if handler == nil {

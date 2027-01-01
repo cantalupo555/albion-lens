@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js";
 import { chooseGameFolder, setDebug } from "../api";
 import PageHeader from "../components/PageHeader";
+import { dollarsShown, setDollarsShown } from "../dollars";
 import { saveDebugPreference } from "../settingsStorage";
 import {
   applyDebugToggle,
@@ -127,6 +128,28 @@ export default function Settings() {
         <p id="settings-updates-help" class="mt-1 text-xs text-mist">
           Asks GitHub when the app opens. Nothing about you or your character is sent, and nothing
           is installed.
+        </p>
+      </section>
+
+      <section aria-labelledby="settings-dollars-heading" class="mb-6">
+        <h3 id="settings-dollars-heading" class="section-title">
+          Silver in dollars
+        </h3>
+        <label class="mt-3 flex min-h-6 items-center gap-2 text-sm">
+          <input
+            id="settings-dollars-toggle"
+            type="checkbox"
+            checked={dollarsShown()}
+            aria-describedby="settings-dollars-help"
+            onChange={(event) => setDollarsShown(event.currentTarget.checked)}
+            class="focus-visible:outline-2 focus-visible:outline-gold-bright"
+          />
+          <span>Show silver in dollars</span>
+        </label>
+        <p id="settings-dollars-help" class="mt-1 text-xs text-mist">
+          Based on the price of 30 days of Premium. Asks the Albion Online Data Project, made by
+          players, for the gold price of your server, up to once an hour. Nothing about you or your
+          character is sent.
         </p>
       </section>
 

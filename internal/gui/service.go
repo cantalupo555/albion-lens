@@ -99,6 +99,7 @@ type Service struct {
 	src     Source
 	// damagePerMap is kept for the session, since the page can choose it before Start.
 	damagePerMap bool
+	dollars      bool // likewise
 
 	debugMu     sync.Mutex
 	debugCounts map[events.EventCode]int
@@ -183,6 +184,7 @@ func (s *Service) Start() error {
 	s.session = sess
 	s.src = src
 	sess.SetDamageResetOnMap(s.damagePerMap)
+	sess.SetAskGoldPrice(s.dollars)
 	s.mu.Unlock()
 
 	s.wg.Add(3)

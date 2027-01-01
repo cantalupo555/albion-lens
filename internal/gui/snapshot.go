@@ -171,6 +171,7 @@ type Snapshot struct {
 	TotalsSince   string           `json:"totals_since"` // local day; empty when unknown
 	Today         StatValuesDTO    `json:"today"`
 	Balance       *BalanceDTO      `json:"balance"` // null until the game told
+	Dollars       *DollarsDTO      `json:"dollars"` // null while a price is not known
 	Party         []PartyMemberDTO `json:"party"`   // the local player first; empty without a party
 	Parser        ParserDTO        `json:"parser"`
 	ActiveDungeon *DungeonRunDTO   `json:"active_dungeon,omitempty"`

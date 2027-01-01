@@ -108,6 +108,25 @@ export function saveUpdatesPreference(enabled: boolean): void {
   }
 }
 
+const DOLLARS_KEY = "albion-lens.dollars.v1";
+
+/** Silver is also shown in dollars until the user turns it off. */
+export function loadDollarsPreference(): boolean {
+  try {
+    return globalThis.localStorage.getItem(DOLLARS_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function saveDollarsPreference(on: boolean): void {
+  try {
+    globalThis.localStorage.setItem(DOLLARS_KEY, on ? "on" : "off");
+  } catch {
+    // The choice still counts, only for this run.
+  }
+}
+
 const DAMAGE_RESET_KEY = "albion-lens.damage-reset.v1";
 
 // Set only while storage fails, so an older stored choice cannot replace it.

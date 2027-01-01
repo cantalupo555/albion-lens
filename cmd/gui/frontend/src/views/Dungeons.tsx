@@ -3,6 +3,7 @@ import { type ChestKindDTO, type DungeonRunDTO, getRunChests, type RunLootDTO } 
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
+import { DOLLARS_HINT, dollarsHere } from "../dollars";
 import {
   dungeonName,
   formatAmount,
@@ -34,8 +35,13 @@ function durationMs(run: DungeonRunDTO, now: number): number {
 const plural = (n: number, one: string, many: string) => `${formatInt(n)} ${n === 1 ? one : many}`;
 
 /** A rate of less than a minute would only tell how good the first room was. */
-function perHour(value: number, ms: number): string {
-  return ms < 60_000 ? "" : `${formatInt((value * 3_600_000) / ms)} per hour`;
+function perHour(value: number, ms: number, silver = false): string {
+  if (ms < 60_000) {
+    return "";
+  }
+  const rate = (value * 3_600_000) / ms;
+  const dollars = silver && dollarsHere(rate);
+  return `${formatInt(rate)} per hour${dollars ? ` (${dollars})` : ""}`;
 }
 
 const ownLoot = (run: DungeonRunDTO): RunLootDTO => ({
@@ -46,12 +52,13 @@ const ownLoot = (run: DungeonRunDTO): RunLootDTO => ({
 
 const noValue = (loot: RunLootDTO) => loot.items > 0 && loot.unvalued === loot.items;
 
-function LootStat(props: { label: string; loot: RunLootDTO }) {
+function LootStat(props: { label: string; loot: RunLootDTO; dollars?: boolean }) {
   const items = () => plural(props.loot.items, "item", "items");
   return (
     <Stat
       label={props.label}
       value={noValue(props.loot) ? "Unknown" : formatInt(props.loot.value)}
+      dollars={props.dollars ? dollarsHere(props.loot.value) : undefined}
       note={
         props.loot.unvalued > 0 && !noValue(props.loot)
           ? `${items()}, ${formatInt(props.loot.unvalued)} without a value`
@@ -86,13 +93,24 @@ function MapClosing(props: { closeAt: string; now: number }) {
   );
 }
 
-function Stat(props: { label: string; value: string; note?: string; main?: boolean }) {
+function Stat(props: {
+  label: string;
+  value: string;
+  dollars?: string;
+  note?: string;
+  main?: boolean;
+}) {
   return (
     <div>
       <dt class="text-xs text-mist">{props.label}</dt>
       <dd class={`font-semibold tabular-nums ${props.main ? "text-xl text-gold-bright" : ""}`}>
         {props.value}
       </dd>
+      <Show when={props.dollars}>
+        <dd title={DOLLARS_HINT} class="text-xs tabular-nums text-gold-bright">
+          {props.dollars}
+        </dd>
+      </Show>
       <Show when={props.note}>
         <dd class="text-xs text-mist">{props.note}</dd>
       </Show>
@@ -145,6 +163,13 @@ function ChestList(props: { entered: string; active: boolean }) {
                 </h5>
                 <span class="ml-auto font-semibold tabular-nums">
                   {chest().items.some((item) => item.valued) ? `${formatInt(value())} silver` : ""}
+                  <Show when={dollarsHere(value())}>
+                    {(dollars) => (
+                      <span title={DOLLARS_HINT} class="ml-2 text-xs font-normal text-gold-bright">
+                        {dollars()}
+                      </span>
+                    )}
+                  </Show>
                 </span>
               </header>
               <Show
@@ -194,7 +219,8 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
   const active = () => props.run.status === "Active";
   const ms = () => durationMs(props.run, props.now);
   // The end of an incomplete run was not seen, so its time says little.
-  const rate = (value: number) => (props.run.status === "Incomplete" ? "" : perHour(value, ms()));
+  const rate = (value: number, silver?: boolean) =>
+    props.run.status === "Incomplete" ? "" : perHour(value, ms(), silver);
   const details = () =>
     [
       props.run.faction && `${props.run.faction} enemies`,
@@ -247,16 +273,17 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
           main
           label="Total value"
           value={formatInt(props.run.silver + props.run.loot_value)}
+          dollars={dollarsHere(props.run.silver + props.run.loot_value)}
           note={
             noValue(ownLoot(props.run))
               ? "without the loot"
-              : rate(props.run.silver + props.run.loot_value)
+              : rate(props.run.silver + props.run.loot_value, true)
           }
         />
         <Stat label="Silver" value={formatInt(props.run.silver)} />
         <LootStat label="Loot value" loot={ownLoot(props.run)} />
         <Show when={props.run.party > 1 && props.run.party_loot}>
-          {(loot) => <LootStat label="Party loot" loot={loot()} />}
+          {(loot) => <LootStat dollars label="Party loot" loot={loot()} />}
         </Show>
         <For each={props.run.points}>
           {(points) => <Stat label={points.name} value={formatAmount(points.gained)} />}

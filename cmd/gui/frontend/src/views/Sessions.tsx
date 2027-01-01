@@ -2,6 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import { startPlaySession } from "../api";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
+import { DOLLARS_HINT, dollarsOn } from "../dollars";
 import { formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { perHour, sessionMs } from "../playSession";
 import { createPendingToggle, createStartSessionHandler, snapshot } from "../store";
@@ -93,7 +94,16 @@ export default function Sessions() {
                       <td>{s().server}</td>
                       <td class="num">{formatInt(s().fame)}</td>
                       <td class="num">{perHour(s().fame, s())}</td>
-                      <td class="num">{formatInt(s().silver)}</td>
+                      <td class="num">
+                        {formatInt(s().silver)}
+                        <Show when={dollarsOn(s().server, s().silver)}>
+                          {(dollars) => (
+                            <span title={DOLLARS_HINT} class="block text-xs text-gold-bright">
+                              {dollars()}
+                            </span>
+                          )}
+                        </Show>
+                      </td>
                       <td class="num">{formatInt(s().loot)}</td>
                       <td class="num">{formatInt(s().kills)}</td>
                       <td class="num">{formatInt(s().deaths)}</td>

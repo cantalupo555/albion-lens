@@ -81,3 +81,34 @@ it("keeps the table rows when a new snapshot arrives", () => {
   expect(after[0]).toBe(rows[0]);
   expect(after[1]).toBe(rows[1]);
 });
+
+it("tells the silver in dollars for the server whose prices are known", () => {
+  const session = (server: string, silver: number): PlaySessionDTO => ({
+    started_at: "2026-12-06T15:00:00Z",
+    ended_at: "2026-12-06T17:00:00Z",
+    active: false,
+    server,
+    fame: 1,
+    silver,
+    respec: 0,
+    respec_silver: 0,
+    kills: 0,
+    deaths: 0,
+    loot: 0,
+  });
+  applySnapshot({
+    ...emptySnapshot(),
+    server: { name: "Europe", known: true },
+    dollars: {
+      premium_usd: 14.95,
+      premium_silver: 37_076_250,
+      gold_price: 9887,
+      seen_at: "2027-01-01T03:37:08Z",
+    },
+    play_sessions: [session("Europe", 1_000_000), session("Asia", 1_000_000), session("Europe", 0)],
+  });
+  dispose = render(() => <Sessions />, document.body);
+  flush();
+  const silver = [...document.querySelectorAll("tbody tr")].map((r) => r.children[5]?.textContent);
+  expect(silver).toEqual(["1,000,000≈ US$0.40", "1,000,000", "0"]);
+});

@@ -47,6 +47,7 @@ describe("store", () => {
       totals_since: "",
       today: { fame: 0, silver: 0, respec: 0, respec_silver: 0, kills: 0, deaths: 0, loot: 0 },
       balance: null,
+      dollars: null,
       party: [],
       parser: {
         packets_received: 0,
