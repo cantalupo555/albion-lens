@@ -443,8 +443,9 @@ type AlbionHandler struct {
 	// othersLoot has what each character saw others take.
 	othersLoot lootHistory
 	// looting follows the open bag, under fameMu.
-	looting lootTracker
-	mists   mistsPortals // under fameMu
+	looting   lootTracker
+	mists     mistsPortals // under fameMu
+	entrances entrances    // under fameMu
 	// players tells the guild of who takes loot, under fameMu.
 	players knownPlayers
 	// party has the local player's user id and the party members, under fameMu.
@@ -1000,6 +1001,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			// the floor before.
 			h.fillEntrance(getString(parameters, 66), mapIndex)
 			h.nameFirstFloor(getString(parameters, 65), mapIndex)
+			h.handleEntered(parameters)
 		}
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()
@@ -1174,6 +1176,7 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 
 	case events.EventNewRandomDungeonExit:
 		h.handleDungeonExit(parameters)
+		h.handleEntrance(parameters)
 
 	case events.EventDragonAreaPlayerJoinedInfo:
 		h.handleAncientLandsJoined(parameters)
@@ -1338,6 +1341,7 @@ func (h *AlbionHandler) ResetPersistedState() {
 	h.localObject = 0
 	h.looting = lootTracker{}
 	h.mists = mistsPortals{}
+	h.entrances = nil
 	h.players = knownPlayers{}
 	h.party = partyRoster{}
 	h.damage = damageMeter{}
