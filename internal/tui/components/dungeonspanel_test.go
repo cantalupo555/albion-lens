@@ -306,6 +306,7 @@ func TestDungeonsPanelClosing(t *testing.T) {
 	}{
 		{handlers.DungeonModeAvalon, time.Time{}, "Entrance:  stays open"},
 		{handlers.DungeonModeSolo, now.Add(-time.Minute), "Entrance:  closed"},
+		{handlers.DungeonModeSolo, time.Time{}, "Entrance:  closing time not known"},
 		{handlers.DungeonModeMists, time.Time{}, "Map:  closing time not known"},
 		{handlers.DungeonModeMists, now.Add(10*time.Minute + 30*time.Second), "Map:  closes in 10m 30s"},
 		{handlers.DungeonModeMists, now.Add(-time.Minute), "Map:  closed"},

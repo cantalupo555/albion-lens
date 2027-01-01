@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -172,6 +173,9 @@ type DungeonRun struct {
 	snapFame         int64
 	floors           map[string]bool // by the index of their map
 	modeFromMob      bool            // a chest or shrine knows better
+	sawEntry         bool            // EnteredAt is when the player came in, not noticeInside
+	tierAt           time.Time       // when a mob last raised the tier
+	tierBefore       int             // the tier before that
 	snapSilver       int64
 	snapRespec       int64
 	snapRespecSilver int64
@@ -337,6 +341,24 @@ func (db *MobDatabase) RandomDungeonFaction(mobIndex int) string {
 	return ClassifyDungeonFaction(db.mobs[i].UniqueName)
 }
 
+// MistsMob tells whether a mob only lives in the Mists, and the tier of the map, or -1
+// when it does not tell. In the recordings all enemies of a map have one tier, unlike its
+// animals. The wisps that lead there are on the other maps.
+func (db *MobDatabase) MistsMob(mobIndex int) (mists bool, tier int) {
+	if db == nil {
+		return false, -1
+	}
+	i := mobIndex - inGameMobIndexOffset
+	if i < 0 || i >= len(db.mobs) {
+		return false, -1
+	}
+	name := db.mobs[i].UniqueName
+	if strings.Contains(name, "_ROAMING_MISTS_") || strings.Contains(name, "_CAMP_MISTS_") {
+		return true, db.mobs[i].Tier - 1
+	}
+	return strings.Contains(name, "_MISTS_") && !strings.Contains(name, "_PORTAL_WISP"), -1
+}
+
 // isReliableRandomDungeonTierMob mirrors MobsData.IsReliableRandomDungeonTierMob.
 func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 	if mob.Tier < 1 || mob.Tier > 8 || mob.UniqueName == "" {
@@ -358,7 +380,9 @@ func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 // EnterDungeon starts a new dungeon run. If a run is already active, it is
 // closed (deltas computed, Status=Done) before the new run is created.
 // Session counters are snapshotted for per-run delta attribution.
-func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, DungeonModeUnknown, "", "") }
+func (h *AlbionHandler) EnterDungeon(now time.Time) {
+	h.enterDungeon(now, DungeonModeUnknown, "", "first")
+}
 
 // corruptedDifficulties are the names that the game shows, by the kinds of map in its
 // corrupteddungeons.bin.
@@ -403,7 +427,13 @@ const noticedEntry = 5 * time.Second
 func (h *AlbionHandler) adoptRun(now time.Time) bool {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	return h.activeRun != nil && now.Sub(h.activeRun.EnteredAt) < noticedEntry
+	r := h.activeRun
+	if r == nil || now.Sub(r.EnteredAt) >= noticedEntry {
+		return false
+	}
+	r.sawEntry = true
+	r.closeEntrance()
+	return true
 }
 
 // nameFirstFloor gives its map to the floor on which noticeInside started the run, once the
@@ -419,13 +449,44 @@ func (h *AlbionHandler) nameFirstFloor(before, current string) {
 	}
 }
 
+// mapAhead is how long before the entry of a map its mobs can come. In the recordings it
+// was up to 5 ms, and none comes while the map loads.
+const mapAhead = 100 * time.Millisecond
+
+type mobAhead struct {
+	index  int
+	health int64
+	seen   time.Time
+}
+
+// readMobsAhead gives a new run the mobs that came just before its map.
+func (h *AlbionHandler) readMobsAhead(now time.Time) {
+	h.dungeonMu.Lock()
+	mobs := h.mobsAhead
+	h.mobsAhead = nil
+	h.dungeonMu.Unlock()
+	for _, m := range mobs {
+		if now.Sub(m.seen) < mapAhead {
+			h.readMob(m.index, m.health)
+		}
+	}
+}
+
 // fillEntrance tells the active run where its entrance is when the app did not see that
-// map, as when it was opened there.
+// map, as when it was opened there. The run before had the same one when it led straight
+// to this, as one Mists can lead to others.
 func (h *AlbionHandler) fillEntrance(entrance, current string) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if r := h.activeRun; r != nil && r.Map == "" && entrance != current {
-		r.Map = entrance
+	r := h.activeRun
+	if r == nil || entrance == current {
+		return
+	}
+	r.Map = cmp.Or(r.Map, entrance)
+	if n := len(h.dungeonRuns); n > 1 {
+		if before := h.dungeonRuns[n-2]; before.ExitedAt.Equal(r.EnteredAt) {
+			before.Map = cmp.Or(before.Map, entrance)
+		}
 	}
 }
 
@@ -436,7 +497,10 @@ func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, 
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
 
-	if h.activeRun != nil {
+	if r := h.activeRun; r != nil {
+		if now.Sub(r.tierAt) < mapAhead { // it is that of the new map
+			r.Tier = r.tierBefore
+		}
 		h.closeActiveRunLocked(now, RunStatusDone)
 	}
 
@@ -461,6 +525,7 @@ func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, 
 		snapDeaths:       int(snap.Deaths),
 		snapLoot:         int(snap.Loot),
 	}
+	run.sawEntry = floor != ""
 	run.setMode(mode)
 	h.activeRun = run
 	h.dungeonRuns = append(h.dungeonRuns, run)
@@ -608,7 +673,12 @@ func (h *AlbionHandler) UpdateActiveRunMode(mode DungeonMode) {
 func (r *DungeonRun) setMode(mode DungeonMode) {
 	r.Mode = mode
 	r.CloseAt = time.Time{}
-	if mode.HasEntrance() && mode != DungeonModeAvalon { // whose entrance does not close
+	r.closeEntrance()
+}
+
+// closeEntrance sets when the entrance closes, which only the time of the entry tells.
+func (r *DungeonRun) closeEntrance() {
+	if r.sawEntry && r.Mode.HasEntrance() && r.Mode != DungeonModeAvalon { // whose entrance does not close
 		r.CloseAt = r.EnteredAt.Add(DungeonCloseTimeout)
 	}
 }
@@ -655,8 +725,11 @@ func (h *AlbionHandler) UpdateActiveRunTier(tier int) {
 	}
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	if h.activeRun != nil && tier > h.activeRun.Tier {
-		h.activeRun.Tier = tier
+	if r := h.activeRun; r != nil && tier > r.Tier {
+		if now := h.nowFunc(); now.Sub(r.tierAt) >= mapAhead {
+			r.tierAt, r.tierBefore = now, r.Tier
+		}
+		r.Tier = tier
 	}
 }
 

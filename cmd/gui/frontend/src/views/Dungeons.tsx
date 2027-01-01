@@ -71,9 +71,10 @@ function LootStat(props: { label: string; loot: RunLootDTO; dollars?: boolean })
 // Only these have an entrance that is known to close, or to stay open.
 const RANDOM = ["Unknown", "Solo", "Group", "Avalon"];
 
-function entranceLabel(closeAt: string, now: number): string {
+function entranceLabel(mode: string, closeAt: string, now: number): string {
   if (closeAt.startsWith("0001-01-01")) {
-    return "The entrance stays open"; // as in Avalonian dungeons
+    // For the others, the app was opened inside and did not see when the player came in.
+    return mode === "Avalon" ? "The entrance stays open" : "";
   }
   const left = Date.parse(closeAt) - now;
   return left > 0 ? `Entrance closes in ${formatElapsedMs(left)}` : "Entrance closed";
@@ -255,7 +256,7 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
       <Show when={active() && RANDOM.includes(props.run.mode)}>
         <p class="mt-1 text-xs text-mist">
           {props.run.mode === "Unknown" && "The first enemy in sight tells the type. "}
-          {entranceLabel(props.run.close_at, props.now)}
+          {entranceLabel(props.run.mode, props.run.close_at, props.now)}
         </p>
       </Show>
       <Show when={active() && !RANDOM.includes(props.run.mode)}>

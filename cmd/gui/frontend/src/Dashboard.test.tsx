@@ -201,7 +201,7 @@ describe("Dashboard rendering", () => {
     store.applyBatch([{ type: "info", message: "info-msg", timestamp: "2026-12-06T15:04:05Z" }]);
     const html = renderToString(() => createComponent(Dashboard, {}));
     expect(html).toContain("Active dungeon");
-    expect(html).toContain("Standard Dungeon");
+    expect(html).toContain("Group Dungeon");
     const seg = (label: string) => {
       const i = html.indexOf(label);
       expect(i, label).toBeGreaterThan(-1);
