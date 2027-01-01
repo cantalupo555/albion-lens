@@ -473,6 +473,7 @@ func TestSaveLoadDungeonRunsRoundTrip(t *testing.T) {
 	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
 	h.nowFunc = func() time.Time { return t0 }
 	h.EnterDungeon(t0)
+	h.setDifficulty("CORRUPTED_DUNGEON_BEGINNER", 5)
 	h.stats.addFame(500, h.nowFunc())
 	h.stats.addKill(h.nowFunc())
 	h.stats.addKill(h.nowFunc())
@@ -504,6 +505,9 @@ func TestSaveLoadDungeonRunsRoundTrip(t *testing.T) {
 	}
 	if got[0].Fame != 500 || got[0].Kills != 2 || got[0].Status != RunStatusDone {
 		t.Errorf("run0 = %+v, want Fame=500 Kills=2 Status=Done", got[0])
+	}
+	if got[0].Difficulty != "Hunter" || got[0].Tier != 4 {
+		t.Errorf("run0 = %q of tier %d, want Hunter of 4", got[0].Difficulty, got[0].Tier)
 	}
 	if !got[0].EnteredAt.Equal(t0) {
 		t.Errorf("run0 EnteredAt = %v, want %v", got[0].EnteredAt, t0)
@@ -1148,6 +1152,39 @@ func TestOpenedInsideADungeon(t *testing.T) {
 		sendEvent(h, code, photon.MapParams{1: byte(11)}) // a late one
 		if h.GetActiveDungeon() != nil {
 			t.Errorf("%v: a run on a known map", code)
+		}
+	}
+}
+
+// In a recording the exit of the Ancient Lands came 2 ms before their map. The app was
+// opened next to the entrance, so it knew no map.
+func TestNoticedOnTheWayIn(t *testing.T) {
+	for _, tt := range []struct {
+		code         events.EventCode
+		kind         string
+		after        time.Duration
+		runs, floors int
+	}{
+		{events.EventNewDragonAreaExit, "DRAGONAREA", 2 * time.Millisecond, 1, 1},
+		{events.EventNewDragonAreaExit, "DRAGONAREA", noticedEntry, 2, 1}, // another one
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", 2 * time.Millisecond, 1, 1},
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", noticedEntry, 1, 2}, // the next floor
+	} {
+		now := fameDay1
+		h := NewAlbionHandler()
+		h.nowFunc = func() time.Time { return now }
+		sendEvent(h, tt.code, photon.MapParams{})
+		now = now.Add(tt.after)
+		join := photon.MapParams{0: gatherer, 2: "Hero", 8: "@" + tt.kind + "@a", 65: "4213", 66: "4213"}
+		h.OnResponse(events.OperationJoin, 0, "", join)
+		r := h.GetActiveDungeon()
+		if r == nil || len(h.GetDungeonRuns()) != tt.runs || r.Floors != tt.floors || r.Map != "4213" {
+			t.Errorf("%s after %v: %+v of %d runs", tt.kind, tt.after, r, len(h.GetDungeonRuns()))
+		}
+		enterFrom(h, "@"+tt.kind+"@b", "@"+tt.kind+"@a")
+		enterFrom(h, "@"+tt.kind+"@a", "@"+tt.kind+"@b") // back to a known floor
+		if got := h.GetActiveDungeon().Floors; tt.kind == "EXPEDITION" && got != tt.floors+1 {
+			t.Errorf("%s after %v: %d floors after one more and back", tt.kind, tt.after, got)
 		}
 	}
 }

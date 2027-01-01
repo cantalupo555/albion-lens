@@ -726,6 +726,7 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 	switch {
 	case !isRun:
 		h.ExitDungeon(now)
+	case newZone.MapType == prev.MapType && prev.ClusterIndex == "" && h.adoptRun(now, newZone.ClusterIndex):
 	case newZone.MapType == prev.MapType && newZone.MapType.hasFloors():
 		h.enterFloor(newZone.ClusterIndex)
 	default:
