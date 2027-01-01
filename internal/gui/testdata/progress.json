@@ -162,6 +162,18 @@
           ],
           "daily": null
         },
+        "infamy": {
+          "since": "2026-12-25T10:00:00Z",
+          "total": 27400,
+          "days": [
+            {
+              "date": "2026-12-27",
+              "total": 27400,
+              "gained": -160
+            }
+          ],
+          "daily": null
+        },
         "might": {
           "since": "2026-12-25T10:00:00Z",
           "total": null,

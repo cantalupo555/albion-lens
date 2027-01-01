@@ -21,6 +21,7 @@ import {
   type FameType,
   factionToday,
   formatDay,
+  formatGain,
   GROUPS,
   gainSeen,
   gainToday,
@@ -109,8 +110,10 @@ function TypeCard(props: {
           </span>
         </Show>
       </p>
-      <Show when={props.today > 0}>
-        <p class="mt-1 text-xs text-gold-bright">{`+${formatAmount(props.today)} today`}</p>
+      <Show when={props.today !== 0}>
+        <p class={`mt-1 text-xs ${props.today < 0 ? "text-red-200" : "text-gold-bright"}`}>
+          {`${formatGain(props.today)} today`}
+        </p>
       </Show>
       <Show when={props.note}>
         <p class="mt-1 whitespace-pre-line text-xs text-mist">{props.note}</p>
@@ -202,6 +205,7 @@ function PointCards(props: {
   const might = () => props.character.points.might?.days ?? [];
   const since = () => might()[0]?.date;
   const favor = () => props.character.points.favor;
+  const infamy = () => props.character.points.infamy;
   const challenge = () => challengeNow(props.character, new Date());
   const dailyBonus = (points: number) => {
     const goal = props.goals?.daily;
@@ -239,7 +243,7 @@ function PointCards(props: {
       <h3 id="points" class="section-title">
         Points
       </h3>
-      <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
+      <div class="mt-2 grid grid-cols-2 gap-4 md:grid-cols-3">
         <TypeCard
           label="Might"
           value={formatPoints(since() ? might().reduce((sum, d) => sum + d.gained, 0) : null)}
@@ -258,6 +262,14 @@ function PointCards(props: {
           goal={challenge() && props.goals?.total}
           today={today("challenge")}
           note={dailyNote()}
+        />
+        <TypeCard
+          label="Infamy"
+          value={formatPoints(infamy()?.total)}
+          today={today("infamy")}
+          note={
+            infamy()?.total == null ? "Change maps in the game to see it." : "What you have now"
+          }
         />
         <TypeCard
           label="Faction Points"

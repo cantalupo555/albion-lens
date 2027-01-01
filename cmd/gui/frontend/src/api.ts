@@ -345,7 +345,7 @@ export interface RankDTO {
 }
 
 export type PointKind =
-  "might" | "favor" | "challenge" | "faction_points" | "faction_standing" | StandingKind;
+  "might" | "favor" | "challenge" | "infamy" | "faction_points" | "faction_standing" | StandingKind;
 
 /** The standings outside the factions. */
 export type StandingKind =

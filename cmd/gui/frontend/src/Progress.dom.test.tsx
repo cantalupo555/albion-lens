@@ -617,6 +617,52 @@ it("shows the standings outside the factions", async () => {
   expect(charts()).toContain("Brecilien Standing: +11 in 30 days");
 });
 
+it("shows what was gained and lost of the infamy", async () => {
+  await open({ characters: [hero()] });
+  expect(text()).toContain("Infamy–Change maps in the game to see it.");
+  const infamy = (today: number) => ({
+    infamy: {
+      since: "",
+      total: 27400,
+      days: [
+        { date: "2026-12-26", total: 27400 - today, gained: 100 },
+        { date: "2026-12-27", total: 27400, gained: today },
+      ],
+      daily: null,
+    },
+  });
+  const todayClass = () =>
+    [...document.querySelectorAll("p")].find((p) => /^[+−]\d+ today$/.test(p.textContent ?? ""))
+      ?.className;
+  const bars = () =>
+    [...document.querySelectorAll("svg[aria-label^=Infamy] rect")].slice(-2).map((bar) => ({
+      top: Number(bar.getAttribute("y")),
+      bottom: Number(bar.getAttribute("y")) + Number(bar.getAttribute("height")),
+      lost: bar.getAttribute("class") === "fill-red-400",
+    }));
+  await open({ characters: [hero({ points: infamy(-160) })] });
+  expect(text()).toContain("Infamy27,400−160 todayWhat you have now");
+  expect(todayClass()).toContain("text-red-200");
+  click("Infamy");
+  expect(charts()).toContain("Infamy: −60 in 30 days");
+  const [gain, loss] = bars();
+  expect(gain?.bottom).toBeCloseTo(loss?.top ?? 0); // both start at the line of zero
+  expect([gain?.lost, loss?.lost]).toEqual([false, true]);
+  expect(loss?.bottom).toBeCloseTo(146);
+  expect((loss?.bottom ?? 0) - (loss?.top ?? 0)).toBeCloseTo(
+    1.6 * ((gain?.bottom ?? 0) - (gain?.top ?? 0)),
+  );
+  expect(text()).toContain("Dec 27−16027,400");
+
+  await open({ characters: [hero({ points: infamy(6) })] });
+  expect(text()).toContain("Infamy27,400+6 todayWhat you have now");
+  expect(todayClass()).toContain("text-gold-bright");
+  expect(bars().map((bar) => [bar.bottom, bar.lost])).toEqual([
+    [146, false],
+    [146, false],
+  ]);
+});
+
 it("shows the daily reward of the faction", async () => {
   const note = async (points: number | null, checked = true, day = "2026-12-27") => {
     const daily = points === null ? null : { day, points, checked };
@@ -656,7 +702,7 @@ it("groups what can be shown", async () => {
   ).toEqual([
     ["Fame", "Total fame", "PvP", "PvE", "Gathering", "Crafting", "Fishing"],
     ["ReSpec", "ReSpec", "Silver spent on ReSpec"],
-    ["Points", "Might", "Favor", "Challenge", "Faction Points", "Faction Standing"],
+    ["Points", "Might", "Favor", "Challenge", "Infamy", "Faction Points", "Faction Standing"],
     [
       "Standings",
       "Brecilien Standing",

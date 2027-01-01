@@ -264,6 +264,7 @@ func toPointsDTO(points map[handlers.PointKind]handlers.PointsHistory, faction h
 		handlers.PointsMight:     handlers.PointsMight,
 		handlers.PointsFavor:     handlers.PointsFavor,
 		handlers.PointsChallenge: handlers.PointsChallenge,
+		handlers.PointsInfamy:    handlers.PointsInfamy,
 	}
 	for _, kind := range handlers.Standings {
 		names[kind] = kind
