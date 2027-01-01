@@ -1167,10 +1167,10 @@ func TestNoticedOnTheWayIn(t *testing.T) {
 		first        string
 	}{
 		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", 2 * time.Millisecond, 1, 1, ""},
-		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", noticedEntry, 2, 1, ""}, // another one
+		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", 5 * time.Second, 2, 1, ""}, // another one
 		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "4213", 2 * time.Millisecond, 1, 1, "@EXPEDITION@a"},
 		// Opened inside, and now on the next floor.
-		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", noticedEntry, 1, 2, "@EXPEDITION@z"},
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", 5 * time.Second, 1, 2, "@EXPEDITION@z"},
 		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", 2 * time.Millisecond, 1, 2, "@EXPEDITION@z"},
 		// Another type is never the same entry.
 		{events.EventNewDragonAreaExit, "EXPEDITION", "4213", 2 * time.Millisecond, 2, 1, "@EXPEDITION@a"},
