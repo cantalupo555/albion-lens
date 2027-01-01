@@ -999,7 +999,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			// [66] is the last map that was not made for a visit, while [65] can be
 			// the floor before.
 			h.fillEntrance(getString(parameters, 66), mapIndex)
-			h.nameFirstFloor(getString(parameters, 65))
+			h.nameFirstFloor(getString(parameters, 65), mapIndex)
 		}
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()

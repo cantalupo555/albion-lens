@@ -407,13 +407,15 @@ func (h *AlbionHandler) adoptRun(now time.Time) bool {
 }
 
 // nameFirstFloor gives its map to the floor on which noticeInside started the run, once the
-// player leaves it, so that coming back does not count it again.
-func (h *AlbionHandler) nameFirstFloor(before string) {
+// player leaves it, so that coming back does not count it again. The current one is counted
+// too, as adoptRun does not when the player left at once.
+func (h *AlbionHandler) nameFirstFloor(before, current string) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
 	if r := h.activeRun; r != nil && r.floors[""] && ParseMapType(before).hasFloors() {
 		delete(r.floors, "")
-		r.floors[before] = true
+		r.floors[before], r.floors[current] = true, true
+		r.Floors = len(r.floors)
 	}
 }
 

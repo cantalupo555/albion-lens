@@ -1171,6 +1171,9 @@ func TestNoticedOnTheWayIn(t *testing.T) {
 		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "4213", 2 * time.Millisecond, 1, 1, "@EXPEDITION@a"},
 		// Opened inside, and now on the next floor.
 		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", noticedEntry, 1, 2, "@EXPEDITION@z"},
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", 2 * time.Millisecond, 1, 2, "@EXPEDITION@z"},
+		// Another type is never the same entry.
+		{events.EventNewDragonAreaExit, "EXPEDITION", "4213", 2 * time.Millisecond, 2, 1, "@EXPEDITION@a"},
 	} {
 		now := fameDay1
 		h := NewAlbionHandler()
@@ -1180,7 +1183,7 @@ func TestNoticedOnTheWayIn(t *testing.T) {
 		join := photon.MapParams{0: gatherer, 2: "Hero", 8: "@" + tt.kind + "@a", 65: tt.source, 66: "4213"}
 		h.OnResponse(events.OperationJoin, 0, "", join)
 		r := h.GetActiveDungeon()
-		if r == nil || len(h.GetDungeonRuns()) != tt.runs || r.Floors != tt.floors || r.Map != "4213" {
+		if r == nil || len(h.GetDungeonRuns()) != tt.runs || r.Mode != dungeonModes[ParseMapType("@"+tt.kind+"@a")] || r.Floors != tt.floors || r.Map != "4213" {
 			t.Errorf("%s after %v: %+v of %d runs", tt.kind, tt.after, r, len(h.GetDungeonRuns()))
 		}
 		if tt.first == "" {
