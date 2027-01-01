@@ -69,8 +69,9 @@ type Market struct {
 	client   *http.Client
 	now      func() time.Time
 
-	mu   sync.Mutex
-	kept map[question]answer
+	mu    sync.Mutex
+	kept  map[question]answer
+	asked map[question]chan struct{} // closed once the answer came
 }
 
 // New returns a market that has asked nothing yet.
@@ -85,8 +86,9 @@ func NewAt(services map[serverdetect.ServerLocation]string) *Market {
 			// The app must not contact any other address.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		now:  time.Now,
-		kept: make(map[question]answer),
+		now:   time.Now,
+		kept:  make(map[question]answer),
+		asked: make(map[question]chan struct{}),
 	}
 }
 
@@ -99,23 +101,54 @@ func (m *Market) Of(ctx context.Context, server serverdetect.ServerLocation, ite
 	}
 	q := question{server, item}
 	m.mu.Lock()
-	known, ok := m.kept[q]
-	m.mu.Unlock()
-	now := m.now()
-	if ok && now.Sub(known.at) < keepFor {
-		return slices.Clone(known.prices), nil
+	for {
+		if known, ok := m.kept[q]; ok && m.now().Sub(known.at) < keepFor {
+			m.mu.Unlock()
+			return slices.Clone(known.prices), nil
+		}
+		answered, ok := m.asked[q]
+		if !ok {
+			break
+		}
+		// Who asked first may fail, and then this one asks.
+		m.mu.Unlock()
+		select {
+		case <-answered:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("could not get the prices: %w", ctx.Err())
+		}
+		m.mu.Lock()
 	}
+	answered := make(chan struct{})
+	m.asked[q] = answered
+	m.mu.Unlock()
+
 	prices, err := m.ask(ctx, address, item)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.asked, q)
+	close(answered)
 	if err != nil {
 		return nil, fmt.Errorf("could not get the prices: %w", err)
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.kept) >= maxKept {
-		clear(m.kept)
-	}
-	m.kept[q] = answer{prices, now}
+	m.keep(q, answer{prices, m.now()})
 	return slices.Clone(prices), nil
+}
+
+// keep takes the place of the oldest answer when there are too many. The caller holds mu.
+func (m *Market) keep(q question, a answer) {
+	if _, known := m.kept[q]; !known && len(m.kept) >= maxKept {
+		var oldest question
+		at := a.at
+		for other, kept := range m.kept {
+			if !kept.at.After(at) {
+				oldest, at = other, kept.at
+			}
+		}
+		delete(m.kept, oldest)
+	}
+	m.kept[q] = a
 }
 
 func (m *Market) ask(ctx context.Context, address, item string) ([]Price, error) {

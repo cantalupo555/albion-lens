@@ -164,7 +164,10 @@ func (f *fakeSession) RunChests(entered time.Time) []handlers.RunChest {
 }
 func (f *fakeSession) SourceName(from string) string { return "source " + from }
 func (f *fakeSession) ItemName(unique string) string { return "item " + unique }
-func (f *fakeSession) MarketPrices(_ context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error) {
+func (f *fakeSession) MarketPrices(ctx context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	f.pricesOf = server.String() + " " + item
 	return f.prices, f.pricesErr
 }

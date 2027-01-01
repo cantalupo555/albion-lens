@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/market"
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
+	"github.com/cantalupo555/albion-lens/internal/session"
 )
 
 func TestGetMarketPrices(t *testing.T) {
@@ -44,5 +47,18 @@ func TestGetMarketPrices(t *testing.T) {
 	sess.pricesErr = errors.New("offline")
 	if _, err := svc.GetMarketPrices(ctx, "Asia", "T4_BAG"); !errors.Is(err, sess.pricesErr) {
 		t.Errorf("error = %v", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := svc.GetMarketPrices(cancelled, "Asia", "T4_BAG"); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled = %v", err)
+	}
+	// The real session must get all of it too. Cancelled, it asks nothing.
+	handle := NewManagerHandle(session.New(session.Options{}))
+	if _, err := handle.MarketPrices(cancelled, serverdetect.ServerLocationAsia, "T4_BAG"); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled in the session = %v", err)
+	}
+	if _, err := handle.MarketPrices(ctx, serverdetect.ServerLocationUnknown, "T4_BAG"); err == nil || !strings.Contains(err.Error(), "T4_BAG") {
+		t.Errorf("unknown server in the session = %v", err)
 	}
 }
