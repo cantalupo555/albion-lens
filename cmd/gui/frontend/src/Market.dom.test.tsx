@@ -248,7 +248,7 @@ it("shows the prices of each city, and marks the best recent ones", async () => 
     price("Lymhurst", { sell: offer(4000, 0.5), buy: offer(2000) }),
     price("Martlock", { sell: offer(3000, 30), buy: offer(9000, 72) }),
     price("Thetford", { sell: offer(3500) }),
-    price("Black Market", { sell: offer(100), buy: offer(3600, 2) }),
+    price("Black Market", { sell: offer(3500), buy: offer(3600, 2) }),
     price("Bridgewatch", { sell: offer(3500, 48) }), // as cheap as the best one, but old
   ]);
   open();
@@ -260,7 +260,7 @@ it("shows the prices of each city, and marks the best recent ones", async () => 
     ["Lymhurst", "4,00030 min ago", "2,0001 h ago"],
     ["Martlock", "3,00030 h ago, old", "9,0003 days ago, old"],
     ["Thetford", "3,5001 h ago", "–"],
-    ["Black Market", "1001 h ago", "3,6002 h ago"],
+    ["Black Market", "3,5001 h ago", "3,6002 h ago"],
     ["Bridgewatch", "3,5002 days ago, old", "–"],
   ]);
   expect(gold()).toEqual(["3,500", "3,600"]);
@@ -277,6 +277,14 @@ it("shows the prices of each city, and marks the best recent ones", async () => 
   choose(0, "Asia");
   await settle();
   expect(rows()).toEqual([["Thetford", "81 h ago", "–"]]);
+  expect(document.querySelector("fieldset")).toBeNull(); // only one quality
+
+  // The prices stay without a search, and nothing tells to choose an item.
+  type("");
+  await settle(TYPING_MS);
+  expect(button("Cape")).toBeUndefined();
+  expect(rows()).toHaveLength(1);
+  expect(text()).not.toContain("Choose a category, or search");
 });
 
 it("asks again for another server or item, and never mixes the answers", async () => {
