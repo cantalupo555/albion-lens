@@ -687,3 +687,67 @@ export function checkUpdate(): Promise<UpdateDTO | null> {
 export function openUpdatePage(): Promise<void> {
   return Call.ByName(METHOD_OPEN_UPDATE_PAGE) as Promise<void>;
 }
+
+export interface FoundItemDTO {
+  item: string; // unique name
+  name: string; // with the tier
+}
+
+export interface FoundItemsDTO {
+  items: FoundItemDTO[];
+  more: boolean; // some were left out
+}
+
+/** A part of the menu of the market, as the game has it. */
+export interface CategoryDTO {
+  id: string; // with the ones above it in front: weapons/axe
+  name: string;
+  subs: CategoryDTO[];
+}
+
+export const METHOD_GET_MARKET_CATEGORIES =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetMarketCategories";
+
+export function getMarketCategories(): Promise<CategoryDTO[]> {
+  return Call.ByName(METHOD_GET_MARKET_CATEGORIES) as Promise<CategoryDTO[]>;
+}
+
+export interface OfferDTO {
+  silver: number;
+  at: string; // when a player saw it
+}
+
+/** What an item of one quality costs in one place. An offer that is not known is null. */
+export interface MarketPriceDTO {
+  place: string;
+  quality: number;
+  sell: OfferDTO | null; // the cheapest that someone sells it for
+  buy: OfferDTO | null; // the most that someone pays for it
+}
+
+export const METHOD_SEARCH_ITEMS =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.SearchItems";
+
+/** An empty category, tier 0 and enchantment -1 are for all. */
+export function searchItems(
+  text: string,
+  category: string,
+  tier: number,
+  enchantment: number,
+): Promise<FoundItemsDTO> {
+  return Call.ByName(
+    METHOD_SEARCH_ITEMS,
+    text,
+    category,
+    tier,
+    enchantment,
+  ) as Promise<FoundItemsDTO>;
+}
+
+export const METHOD_GET_MARKET_PRICES =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.GetMarketPrices";
+
+/** Asks the Albion Online Data Project, through the backend. */
+export function getMarketPrices(server: string, item: string): Promise<MarketPriceDTO[]> {
+  return Call.ByName(METHOD_GET_MARKET_PRICES, server, item) as Promise<MarketPriceDTO[]>;
+}

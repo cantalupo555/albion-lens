@@ -22,6 +22,7 @@ import Dungeons from "./views/Dungeons";
 import EventLog from "./views/EventLog";
 import Gathering from "./views/Gathering";
 import Loot from "./views/Loot";
+import Market from "./views/Market";
 import Party from "./views/Party";
 import Progress from "./views/Progress";
 import Sessions from "./views/Sessions";
@@ -122,6 +123,11 @@ export default function App() {
           <Show when={activeView() === "party"}>
             <Errored fallback={viewFallback}>
               <Party />
+            </Errored>
+          </Show>
+          <Show when={activeView() === "market"}>
+            <Errored fallback={viewFallback}>
+              <Market />
             </Errored>
           </Show>
           <Show when={activeView() === "settings"}>

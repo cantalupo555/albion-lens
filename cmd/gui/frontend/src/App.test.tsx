@@ -106,6 +106,8 @@ vi.mock("./views/Sessions", () => ({
 
 vi.mock("./views/Gathering", () => ({ default: () => <div>MockGathering</div> }));
 
+vi.mock("./views/Market", () => ({ default: () => <div>MockMarket</div> }));
+
 vi.mock("./views/Party", () => ({
   default: () => {
     if (h.throwParty) throw new Error("party boom");
@@ -339,6 +341,7 @@ describe("App wiring", () => {
       ["loot", "MockLoot", "Loot"],
       ["damage", "MockDamage", "Damage meter"],
       ["party", "MockParty", "Party"],
+      ["market", "MockMarket", "Market prices"],
     ] as const) {
       h.store.setActiveView(view);
       const seeded = renderToString(() => createComponent(App, {}));
@@ -356,6 +359,7 @@ describe("App wiring", () => {
         "MockLoot",
         "MockDamage",
         "MockParty",
+        "MockMarket",
       ]) {
         if (other !== marker) {
           expect(seeded).not.toContain(other);

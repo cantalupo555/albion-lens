@@ -36,6 +36,9 @@ var services = map[serverdetect.ServerLocation]string{
 	serverdetect.ServerLocationAsia:    "https://east.albion-online-data.com",
 }
 
+// Services returns the address of the Albion Online Data Project for each server.
+func Services() map[serverdetect.ServerLocation]string { return maps.Clone(services) }
+
 // Price is what one gold cost at some moment.
 type Price struct {
 	Silver int64     `json:"silver"`

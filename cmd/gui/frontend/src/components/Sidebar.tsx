@@ -27,6 +27,7 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
       { view: "loot", label: "Loot", icon: "loot", shortcut: "0" },
       { view: "damage", label: "Damage meter", icon: "damage", shortcut: "d" },
       { view: "party", label: "Party", icon: "party", shortcut: "p" },
+      { view: "market", label: "Market prices", icon: "market", shortcut: "m" },
       { view: "dungeons", label: "Dungeons", icon: "dungeons", shortcut: "5" },
       { view: "zone", label: "Map history", icon: "map", shortcut: "4" },
     ],

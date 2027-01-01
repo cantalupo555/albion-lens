@@ -750,6 +750,8 @@ describe("store", () => {
     expect(store.viewKeyAction({ key: "D" })).toBe("damage"); // with Caps Lock
     expect(store.viewKeyAction({ key: "p" })).toBe("party");
     expect(store.viewKeyAction({ key: "P" })).toBe("party");
+    expect(store.viewKeyAction({ key: "m" })).toBe("market");
+    expect(store.viewKeyAction({ key: "M" })).toBe("market");
     expect(store.viewKeyAction({ key: "d", ctrlKey: true })).toBeUndefined();
     expect(store.viewKeyAction({ key: "d", target: { tagName: "INPUT" } })).toBeUndefined();
     expect(store.viewKeyAction({ key: "a" })).toBeUndefined();

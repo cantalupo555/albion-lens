@@ -15,21 +15,29 @@ import (
 const (
 	Items = `<?xml version="1.0" encoding="utf-8"?>
 <items>
-  <shopcategories><shopcategory id="weapons" /></shopcategories>
+  <shopcategories>
+    <shopcategory id="weapons"><shopsubcategory id="bow" /></shopcategory>
+    <shopcategory id="bags"><shopsubcategory id="bags" /></shopcategory>
+    <shopcategory id="crafting">
+      <shopsubcategory id="refinedresources"><shopsubcategory2 id="planks" /><shopsubcategory2 id="metalbars" /></shopsubcategory>
+      <shopsubcategory id="tokens" />
+      <shopsubcategory id="nameless" />
+    </shopcategory>
+  </shopcategories>
   <!-- <simpleitem uniquename="T1_COMMENTED" /> -->
   <hideoutitem uniquename="UNIQUE_HIDEOUT" />
-  <equipmentitem uniquename="T4_BAG" enchantmentlevel="0">
+  <equipmentitem uniquename="T4_BAG" enchantmentlevel="0" showinmarketplace="true" shopcategory="bags" shopsubcategory1="bags">
     <craftingrequirements><craftresource uniquename="T4_LEATHER" /></craftingrequirements>
     <enchantments>
       <enchantment enchantmentlevel="1"><craftresource uniquename="T4_RUNE" /></enchantment>
       <enchantment enchantmentlevel="2" />
     </enchantments>
   </equipmentitem>
-  <simpleitem uniquename="T4_PLANKS_LEVEL1" enchantmentlevel="1" />
-  <journalitem uniquename="T8_JOURNAL_FISHING" />
-  <simpleitem uniquename="QUESTITEM_MAP" namelocatag="@EXPEDITION_TOKEN" descvariable0="@LEVEL_3" descvariable1="North" />
+  <simpleitem uniquename="T4_PLANKS_LEVEL1" enchantmentlevel="1" shopcategory="crafting" shopsubcategory1="refinedresources" shopsubcategory2="planks" />
+  <journalitem uniquename="T8_JOURNAL_FISHING" shopcategory="crafting" shopsubcategory1="nameless" />
+  <simpleitem uniquename="QUESTITEM_MAP" shopcategory="crafting" shopsubcategory1="tokens" showinmarketplace="false" namelocatag="@EXPEDITION_TOKEN" descvariable0="@LEVEL_3" descvariable1="North" />
   <simpleitem uniquename="T4_ARTEFACT_BOW" descvariable0="@ITEMS_T4_BAG" />
-  <simpleitem uniquename="T5_NAMELESS_THING" />
+  <simpleitem uniquename="T5_NAMELESS_THING" shopcategory="weapons" shopsubcategory1="bow" />
 </items>`
 	Mobs = `<?xml version="1.0"?>
 <Mobs>
@@ -43,6 +51,14 @@ const (
   <tu tuid="@ITEMS_T4_PLANKS_LEVEL1"><tuv xml:lang="EN-US"><seg>Pine &amp; Planks</seg></tuv></tu>
   <tu tuid="@ITEMS_T8_JOURNAL_FISHING_FULL"><tuv xml:lang="EN-US"><seg>Journal (Full)</seg></tuv></tu>
   <tu tuid="@EXPEDITION_TOKEN"><tuv xml:lang="EN-US"><seg>Map (Lvl. {0}) - {1}</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPCATEGORY_WEAPONS"><tuv xml:lang="EN-US"><seg>Weapons</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPCATEGORY_BAGS"><tuv xml:lang="EN-US"><seg>Bags</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPSUBCATEGORY_BAGS"><tuv xml:lang="EN-US"><seg>Bag</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPCATEGORY_CRAFTING"><tuv xml:lang="EN-US"><seg>Crafting</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPSUBCATEGORY_REFINEDRESOURCES"><tuv xml:lang="EN-US"><seg>Refined</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPSUBCATEGORY_PLANKS"><tuv xml:lang="EN-US"><seg>Planks</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPSUBCATEGORY_METALBARS"><tuv xml:lang="EN-US"><seg>Bars</seg></tuv></tu>
+  <tu tuid="@MARKETPLACEGUI_ROLLOUT_SHOPSUBCATEGORY_TOKENS"><tuv xml:lang="EN-US"><seg>Tokens</seg></tuv></tu>
   <tu tuid="@RANK_1_MALE"><tuv xml:lang="EN-US"><seg>Footman</seg></tuv></tu>
   <tu tuid="@RANK_1_FEMALE"><tuv xml:lang="DE-DE"><seg>Soldatin</seg></tuv><tuv xml:lang="EN-US"><seg>Footwoman</seg></tuv></tu>
   <tu tuid="@RANK_2_MALE"><tuv xml:lang="EN-US"><seg>Paladin</seg></tuv></tu>

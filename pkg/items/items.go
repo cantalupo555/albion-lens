@@ -3,7 +3,9 @@
 package items
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +28,7 @@ type ItemInfo struct {
 	Index       int    // Number the game uses for the item in network events
 	Tier        int    // Parsed tier (1-8)
 	Enchantment int    // Enchantment level (0-4)
+	Category    string // where it is in the market, as in gamedata.Category, empty when it is not sold
 }
 
 // Global database instance
@@ -50,7 +53,7 @@ func (d *ItemDatabase) LoadGame(list []gamedata.Item) {
 	d.items = make(map[string]ItemInfo, len(list))
 	d.itemsByID = make(map[int]ItemInfo, len(list))
 	for _, item := range list {
-		info := ItemInfo{UniqueName: item.UniqueName, Name: item.Name, Index: item.Index}
+		info := ItemInfo{UniqueName: item.UniqueName, Name: item.Name, Index: item.Index, Category: item.Category}
 		info.Tier, info.Enchantment = parseTierAndEnchantment(info.UniqueName)
 		d.items[info.UniqueName] = info
 		d.itemsByID[info.Index] = info
@@ -184,4 +187,66 @@ func (d *ItemDatabase) ItemCount() int {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	return len(d.items)
+}
+
+// Query is what to look for. The zero Tier and a negative Enchantment are for all.
+type Query struct {
+	Text        string // every word must be in the name, which has the tier in front
+	Category    string // an ID of gamedata.Category, or empty for all
+	Tier        int
+	Enchantment int
+}
+
+// Search returns up to limit items that the market sells: first the ones with the words as
+// they are in the name, then by tier and enchantment. Without a word or a category it
+// returns nothing.
+func (d *ItemDatabase) Search(q Query, limit int) []ItemInfo {
+	words := strings.Fields(searchText(q.Text))
+	if len(words) == 0 && q.Category == "" {
+		return nil
+	}
+	type match struct {
+		ItemInfo
+		partial int // words that are only a part of one in the name
+	}
+	var found []match
+	d.mu.RLock()
+	for _, info := range d.items {
+		if info.Name == "" || info.Category == "" || !inCategory(info.Category, q.Category) || q.Tier > 0 && info.Tier != q.Tier || q.Enchantment >= 0 && info.Enchantment != q.Enchantment {
+			continue
+		}
+		name := searchText(info.displayName())
+		m := match{ItemInfo: info}
+		for _, word := range words {
+			if !strings.Contains(name, word) {
+				m.partial = -1
+				break
+			}
+			if !slices.Contains(strings.Fields(name), word) {
+				m.partial++
+			}
+		}
+		if m.partial >= 0 {
+			found = append(found, m)
+		}
+	}
+	d.mu.RUnlock()
+	slices.SortFunc(found, func(a, b match) int {
+		return cmp.Or(cmp.Compare(a.partial, b.partial), cmp.Compare(a.Tier, b.Tier),
+			cmp.Compare(a.Enchantment, b.Enchantment), cmp.Compare(a.Name, b.Name), cmp.Compare(a.UniqueName, b.UniqueName))
+	})
+	out := make([]ItemInfo, 0, min(limit, len(found)))
+	for _, m := range found[:min(limit, len(found))] {
+		out = append(out, m.ItemInfo)
+	}
+	return out
+}
+
+func inCategory(category, wanted string) bool {
+	return wanted == "" || category == wanted || strings.HasPrefix(category, wanted+"/")
+}
+
+// searchText leaves out what people do not type, as the apostrophe of "Adept's".
+func searchText(s string) string {
+	return strings.NewReplacer("'", "", "’", "").Replace(strings.ToLower(s))
 }

@@ -495,6 +495,8 @@ type AlbionHandler struct {
 
 	goldPrice   atomic.Pointer[func(silver int64)]
 	premiumGold atomic.Int64
+	// categories is the menu of the market, or nil before the game is read.
+	categories atomic.Pointer[[]gamedata.Category]
 
 	// silver waits for the event that tells where it came from.
 	silver   []waitingSilver
@@ -920,6 +922,7 @@ func (h *AlbionHandler) LoadGameData(data *gamedata.Data) {
 	h.standings.Store(&data.Standings)
 	h.sources.Store(&data.Sources)
 	h.premiumGold.Store(data.PremiumGold)
+	h.categories.Store(&data.Categories)
 }
 
 // Challenge returns the goals of the challenge that is on at now. It reports

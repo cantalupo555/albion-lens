@@ -60,7 +60,8 @@ export type ViewName =
   | "gathering"
   | "loot"
   | "damage"
-  | "party";
+  | "party"
+  | "market";
 
 const [snapshot, setSnapshot] = createSignal<Snapshot>(emptySnapshot());
 const [events, setEvents] = createSignal<EventDTO[]>([]);
@@ -266,6 +267,9 @@ export function viewKeyAction(event: ViewKeyEvent): ViewName | undefined {
     case "p":
     case "P":
       return "party";
+    case "m":
+    case "M":
+      return "market";
     default:
       return undefined;
   }

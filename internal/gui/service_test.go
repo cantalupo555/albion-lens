@@ -2,6 +2,7 @@ package gui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,11 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/market"
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -85,6 +89,12 @@ type rankKey struct {
 }
 
 type fakeSession struct {
+	searched      items.Query
+	categories    []gamedata.Category
+	found         []items.ItemInfo
+	pricesOf      string
+	prices        []market.Price
+	pricesErr     error
 	ranks         map[rankKey]handlers.Rank
 	standingRanks map[handlers.PointKind]handlers.Rank
 	characters    []session.Character
@@ -156,8 +166,17 @@ func (f *fakeSession) RunChests(entered time.Time) []handlers.RunChest {
 	f.chestsOf = entered
 	return f.chests
 }
-func (f *fakeSession) SourceName(from string) string { return "source " + from }
-func (f *fakeSession) ItemName(unique string) string { return "item " + unique }
+func (f *fakeSession) SourceName(from string) string         { return "source " + from }
+func (f *fakeSession) ItemName(unique string) string         { return "item " + unique }
+func (f *fakeSession) MarketCategories() []gamedata.Category { return f.categories }
+func (f *fakeSession) SearchItems(q items.Query, limit int) []items.ItemInfo {
+	f.searched = q
+	return f.found[:min(limit, len(f.found))]
+}
+func (f *fakeSession) MarketPrices(_ context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error) {
+	f.pricesOf = server.String() + " " + item
+	return f.prices, f.pricesErr
+}
 func (f *fakeSession) LastPlaySession() (time.Time, bool) {
 	return f.lastPlay, !f.lastPlay.IsZero()
 }
@@ -1141,6 +1160,12 @@ func TestServiceLogFallbackBeforeReady(t *testing.T) {
 // factory-result guard in Start.
 type nilSourceSession struct{}
 
+func (nilSourceSession) MarketCategories() []gamedata.Category         { return nil }
+func (nilSourceSession) SearchItems(items.Query, int) []items.ItemInfo { return nil }
+func (nilSourceSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
+	return nil, nil
+}
+
 func (nilSourceSession) Start() error                                     { return nil }
 func (nilSourceSession) Stop()                                            {}
 func (nilSourceSession) Source() Source                                   { return nil }
@@ -1633,6 +1658,12 @@ type closingSession struct {
 	once sync.Once
 }
 
+func (*closingSession) MarketCategories() []gamedata.Category         { return nil }
+func (*closingSession) SearchItems(items.Query, int) []items.ItemInfo { return nil }
+func (*closingSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
+	return nil, nil
+}
+
 func (s *closingSession) Start() error { return nil }
 func (s *closingSession) Stop() {
 	s.once.Do(func() {
@@ -1717,6 +1748,12 @@ func TestServiceStopDrainsQueuedEvents(t *testing.T) {
 type stopEnqueueSession struct {
 	src  *fakeSource
 	once sync.Once
+}
+
+func (*stopEnqueueSession) MarketCategories() []gamedata.Category         { return nil }
+func (*stopEnqueueSession) SearchItems(items.Query, int) []items.ItemInfo { return nil }
+func (*stopEnqueueSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
+	return nil, nil
 }
 
 func (s *stopEnqueueSession) Start() error { return nil }
