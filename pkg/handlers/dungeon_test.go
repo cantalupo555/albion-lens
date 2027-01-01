@@ -473,6 +473,7 @@ func TestSaveLoadDungeonRunsRoundTrip(t *testing.T) {
 	t0 := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
 	h.nowFunc = func() time.Time { return t0 }
 	h.EnterDungeon(t0)
+	h.setDifficulty("CORRUPTED_DUNGEON_BEGINNER", 5)
 	h.stats.addFame(500, h.nowFunc())
 	h.stats.addKill(h.nowFunc())
 	h.stats.addKill(h.nowFunc())
@@ -504,6 +505,9 @@ func TestSaveLoadDungeonRunsRoundTrip(t *testing.T) {
 	}
 	if got[0].Fame != 500 || got[0].Kills != 2 || got[0].Status != RunStatusDone {
 		t.Errorf("run0 = %+v, want Fame=500 Kills=2 Status=Done", got[0])
+	}
+	if got[0].Difficulty != "Hunter" || got[0].Tier != 4 {
+		t.Errorf("run0 = %q of tier %d, want Hunter of 4", got[0].Difficulty, got[0].Tier)
 	}
 	if !got[0].EnteredAt.Equal(t0) {
 		t.Errorf("run0 EnteredAt = %v, want %v", got[0].EnteredAt, t0)
@@ -1084,6 +1088,147 @@ func TestAncientLandsClosingTime(t *testing.T) {
 	enterFrom(h, "@MISTS@a", "4213")
 	if got := joined(info); !got.IsZero() {
 		t.Errorf("a late message of the Ancient Lands closes the Mists at %v", got)
+	}
+}
+
+// A Corrupted Dungeon tells its map before the entry, and only the entry tells the last
+// map. The values are those of a recording, with the app opened next to the entrance.
+func TestRunEntranceWithoutItsMap(t *testing.T) {
+	h := NewAlbionHandler()
+	change := func(cluster string) {
+		h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: cluster, 2: ""})
+	}
+	join := func(cluster, last string) string {
+		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Hero", 8: cluster, 66: last})
+		if r := h.GetActiveDungeon(); r != nil {
+			return r.Map
+		}
+		return ""
+	}
+	const corrupted = "@CORRUPTEDDUNGEON@a"
+	change(corrupted)
+	if got := join(corrupted, corrupted); got != "" {
+		t.Errorf("the run has its entrance in itself: %q", got)
+	}
+	if got := join(corrupted, "4213"); got != "4213" {
+		t.Errorf("entrance in %q, want 4213", got)
+	}
+	if got := join(corrupted, "4000"); got != "4213" {
+		t.Errorf("a known entrance became %q", got)
+	}
+	if got := join("4213", "4213"); got != "" || len(h.GetDungeonRuns()) != 1 {
+		t.Errorf("outside: %q, %d runs", got, len(h.GetDungeonRuns()))
+	}
+}
+
+func TestOpenedInsideADungeon(t *testing.T) {
+	for code, want := range map[events.EventCode]struct {
+		mode DungeonMode
+		zone string
+	}{
+		events.EventCorruptedDungeonUpdate:      {DungeonModeCorrupted, "Corrupted Dungeon"},
+		events.EventCorruptedDungeonStatus:      {DungeonModeCorrupted, "Corrupted Dungeon"},
+		events.EventCorruptedDungeonInfamy:      {DungeonModeCorrupted, "Corrupted Dungeon"},
+		events.EventUpdateDragonEnergy:          {DungeonModeAncientLands, "Ancient Lands"},
+		events.EventNewDragonAreaExit:           {DungeonModeAncientLands, "Ancient Lands"},
+		events.EventExpeditionQuestProgressInfo: {DungeonModeExpedition, "Expedition"},
+		events.EventNewExpeditionCheckPoint:     {DungeonModeExpedition, "Expedition"},
+	} {
+		h := NewAlbionHandler()
+		for range 2 { // it comes again and again
+			sendEvent(h, code, photon.MapParams{1: byte(11)})
+		}
+		r := h.GetActiveDungeon()
+		if r == nil || r.Mode != want.mode || r.Map != "" || len(h.GetDungeonRuns()) != 1 {
+			t.Fatalf("%v: run %+v of %d", code, r, len(h.GetDungeonRuns()))
+		}
+		if got := h.GetCurrentZone().DisplayString(); got != want.zone {
+			t.Errorf("zone = %q, want %q", got, want.zone)
+		}
+		enterFrom(h, "4213", "")
+		if h.GetActiveDungeon() != nil || h.GetDungeonRuns()[0].Status != RunStatusDone {
+			t.Errorf("%v: still inside after the exit", code)
+		}
+		sendEvent(h, code, photon.MapParams{1: byte(11)}) // a late one
+		if h.GetActiveDungeon() != nil {
+			t.Errorf("%v: a run on a known map", code)
+		}
+	}
+}
+
+// In a recording the exit of the Ancient Lands came 2 ms before their map. The app was
+// opened next to the entrance, so it knew no map.
+func TestNoticedOnTheWayIn(t *testing.T) {
+	for _, tt := range []struct {
+		code         events.EventCode
+		kind, source string
+		after        time.Duration
+		runs, floors int
+		first        string
+	}{
+		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", 2 * time.Millisecond, 1, 1, ""},
+		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", 5 * time.Second, 2, 1, ""}, // another one
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "4213", 2 * time.Millisecond, 1, 1, "@EXPEDITION@a"},
+		// Opened inside, and now on the next floor.
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", 5 * time.Second, 1, 2, "@EXPEDITION@z"},
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", 2 * time.Millisecond, 1, 2, "@EXPEDITION@z"},
+		// Another type is never the same entry.
+		{events.EventNewDragonAreaExit, "EXPEDITION", "4213", 2 * time.Millisecond, 2, 1, "@EXPEDITION@a"},
+	} {
+		now := fameDay1
+		h := NewAlbionHandler()
+		h.nowFunc = func() time.Time { return now }
+		sendEvent(h, tt.code, photon.MapParams{})
+		now = now.Add(tt.after)
+		join := photon.MapParams{0: gatherer, 2: "Hero", 8: "@" + tt.kind + "@a", 65: tt.source, 66: "4213"}
+		h.OnResponse(events.OperationJoin, 0, "", join)
+		r := h.GetActiveDungeon()
+		if r == nil || len(h.GetDungeonRuns()) != tt.runs || r.Mode != dungeonModes[ParseMapType("@"+tt.kind+"@a")] || r.Floors != tt.floors || r.Map != "4213" {
+			t.Errorf("%s after %v: %+v of %d runs", tt.kind, tt.after, r, len(h.GetDungeonRuns()))
+		}
+		if tt.first == "" {
+			continue // each map is a run of its own
+		}
+		for _, way := range [][2]string{{"@EXPEDITION@b", "@EXPEDITION@a"}, {tt.first, "@EXPEDITION@b"}} {
+			enterFrom(h, way[0], way[1]) // one more floor, and back to the first
+			if got := h.GetActiveDungeon().Floors; got != tt.floors+1 {
+				t.Errorf("%s after %v: %d floors on %s", tt.kind, tt.after, got, way[0])
+			}
+		}
+	}
+}
+
+// The recording has a Hunter one, and the others are from the files of the game.
+func TestCorruptedDifficulty(t *testing.T) {
+	h := NewAlbionHandler()
+	change := func(cluster, kind string, tier any) *DungeonRun {
+		h.OnResponse(events.OperationChangeCluster, 0, "", photon.MapParams{0: cluster, 1: "CORRUPT-001", 2: "", 4: kind, 5: tier})
+		return h.GetActiveDungeon()
+	}
+	for i, tt := range []struct {
+		kind string
+		sent any
+		want string
+		tier int
+	}{
+		{"CORRUPTED_DUNGEON_BEGINNER", byte(5), "Hunter", 4},
+		{"CORRUPTED_DUNGEON_INTERMEDIATE", byte(6), "Stalker", 5},
+		{"CORRUPTED_DUNGEON_PRO", byte(8), "Slayer", 7},
+		{"CORRUPTED_DUNGEON_NEW", byte(1), "", 0},
+		{"CORRUPTED_DUNGEON_NEW", byte(9), "", -1},
+		{"", nil, "", -1},
+	} {
+		cluster := "@CORRUPTEDDUNGEON@" + string(rune('a'+i))
+		if r := change(cluster, tt.kind, tt.sent); r.Difficulty != tt.want || r.Tier != tt.tier {
+			t.Errorf("%s = %q of tier %d, want %q of %d", tt.kind, r.Difficulty, r.Tier, tt.want, tt.tier)
+		}
+		enterFrom(h, cluster, "")
+		if r := h.GetActiveDungeon(); r.Difficulty != tt.want || r.Tier != tt.tier {
+			t.Errorf("%s after the entry = %q of tier %d", tt.kind, r.Difficulty, r.Tier)
+		}
+	}
+	if r := change("@HELLDUNGEON@a", "CORRUPTED_DUNGEON_PRO", byte(8)); r.Difficulty != "" || r.Tier != -1 {
+		t.Errorf("another kind has the difficulty %q of tier %d", r.Difficulty, r.Tier)
 	}
 }
 

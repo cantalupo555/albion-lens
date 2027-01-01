@@ -155,6 +155,9 @@ type DungeonRun struct {
 	// and in other content.
 	Greater bool   `json:"greater,omitempty"`
 	Rarity  string `json:"rarity,omitempty"`
+	// Difficulty is the one that the player chose for a Corrupted Dungeon, empty when it
+	// is not known, and in other content.
+	Difficulty string `json:"difficulty,omitempty"`
 
 	Map string `json:"map,omitempty"` // index of the map with the entrance, if known
 	// Floors are the ones the player was on, 0 in the runs of older versions.
@@ -356,6 +359,75 @@ func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 // closed (deltas computed, Status=Done) before the new run is created.
 // Session counters are snapshotted for per-run delta attribution.
 func (h *AlbionHandler) EnterDungeon(now time.Time) { h.enterDungeon(now, DungeonModeUnknown, "", "") }
+
+// corruptedDifficulties are the names that the game shows, by the kinds of map in its
+// corrupteddungeons.bin.
+var corruptedDifficulties = map[string]string{
+	"CORRUPTED_DUNGEON_BEGINNER":     "Hunter",
+	"CORRUPTED_DUNGEON_INTERMEDIATE": "Stalker",
+	"CORRUPTED_DUNGEON_PRO":          "Slayer",
+}
+
+// setDifficulty keeps the kind and the tier of a Corrupted Dungeon, which the game tells
+// with its map, before the entry.
+func (h *AlbionHandler) setDifficulty(kind string, tier int64) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	r := h.activeRun
+	if r == nil {
+		return
+	}
+	if name := corruptedDifficulties[kind]; name != "" {
+		r.Difficulty = name
+	}
+	if tier >= 1 && tier <= 8 {
+		r.Tier = int(tier) - 1
+	}
+}
+
+// noticeInside starts a run when the app was opened inside a dungeon of that type. The game
+// only tells the map on the way in, but inside some types it sends messages that were
+// never seen elsewhere. What came before the first one is not in the run.
+func (h *AlbionHandler) noticeInside(mapType MapType) {
+	if h.GetCurrentZone() == (ZoneInfo{}) {
+		h.processZoneTransition(ZoneInfo{MapType: mapType})
+	}
+}
+
+// noticedEntry is how long after noticeInside the map can still be that of the same entry.
+const noticedEntry = 5 * time.Second
+
+// adoptRun tells whether the run that noticeInside started is the one of a new map. On
+// the way in, some of the messages come just before the one with the map. Later, the map
+// is another one.
+func (h *AlbionHandler) adoptRun(now time.Time) bool {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	return h.activeRun != nil && now.Sub(h.activeRun.EnteredAt) < noticedEntry
+}
+
+// nameFirstFloor gives its map to the floor on which noticeInside started the run, once the
+// player leaves it, so that coming back does not count it again. The current one is counted
+// too, as adoptRun does not when the player left at once.
+func (h *AlbionHandler) nameFirstFloor(before, current string) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if r := h.activeRun; r != nil && r.floors[""] && ParseMapType(before).hasFloors() {
+		delete(r.floors, "")
+		r.floors[before], r.floors[current] = true, true
+		r.Floors = len(r.floors)
+	}
+}
+
+// fillEntrance tells the active run where its entrance is when the app did not see that
+// map, as when it was opened there.
+func (h *AlbionHandler) fillEntrance(entrance, current string) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if r := h.activeRun; r != nil && r.Map == "" && entrance != current {
+		r.Map = entrance
+	}
+}
 
 // enterDungeon also tells the map that has the entrance and that of the first floor.
 func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, floor string) {
