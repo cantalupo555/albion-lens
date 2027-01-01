@@ -20,6 +20,7 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -91,6 +92,9 @@ type fakeSession struct {
 	pricesOf      string
 	prices        []market.Price
 	pricesErr     error
+	searched      items.Query
+	categories    []gamedata.Category
+	found         []items.ItemInfo
 	ranks         map[rankKey]handlers.Rank
 	standingRanks map[handlers.PointKind]handlers.Rank
 	characters    []session.Character
@@ -170,6 +174,11 @@ func (f *fakeSession) MarketPrices(ctx context.Context, server serverdetect.Serv
 	}
 	f.pricesOf = server.String() + " " + item
 	return f.prices, f.pricesErr
+}
+func (f *fakeSession) MarketCategories() []gamedata.Category { return f.categories }
+func (f *fakeSession) SearchItems(q items.Query, limit int) []items.ItemInfo {
+	f.searched = q
+	return f.found[:min(limit, len(f.found))]
 }
 func (f *fakeSession) LastPlaySession() (time.Time, bool) {
 	return f.lastPlay, !f.lastPlay.IsZero()
@@ -1157,6 +1166,8 @@ type nilSourceSession struct{}
 func (nilSourceSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
 	return nil, nil
 }
+func (nilSourceSession) MarketCategories() []gamedata.Category         { return nil }
+func (nilSourceSession) SearchItems(items.Query, int) []items.ItemInfo { return nil }
 
 func (nilSourceSession) Start() error                                     { return nil }
 func (nilSourceSession) Stop()                                            {}
@@ -1653,6 +1664,8 @@ type closingSession struct {
 func (*closingSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
 	return nil, nil
 }
+func (*closingSession) MarketCategories() []gamedata.Category         { return nil }
+func (*closingSession) SearchItems(items.Query, int) []items.ItemInfo { return nil }
 
 func (s *closingSession) Start() error { return nil }
 func (s *closingSession) Stop() {
@@ -1743,6 +1756,8 @@ type stopEnqueueSession struct {
 func (*stopEnqueueSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
 	return nil, nil
 }
+func (*stopEnqueueSession) MarketCategories() []gamedata.Category         { return nil }
+func (*stopEnqueueSession) SearchItems(items.Query, int) []items.ItemInfo { return nil }
 
 func (s *stopEnqueueSession) Start() error { return nil }
 func (s *stopEnqueueSession) Stop() {

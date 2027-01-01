@@ -10,6 +10,7 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -82,6 +83,10 @@ type SessionHandle interface {
 	ItemName(unique string) string
 	// MarketPrices asks what an item costs in each city of a server.
 	MarketPrices(ctx context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error)
+	// MarketCategories returns the menu of the market.
+	MarketCategories() []gamedata.Category
+	// SearchItems returns up to limit items of the game.
+	SearchItems(q items.Query, limit int) []items.ItemInfo
 	// LastPlaySession returns when the last play session started, or false
 	// without one.
 	LastPlaySession() (time.Time, bool)
@@ -204,6 +209,20 @@ func (h managerHandle) ItemName(unique string) string {
 }
 func (h managerHandle) MarketPrices(ctx context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error) {
 	return h.mgr.MarketPrices(ctx, server, item)
+}
+func (h managerHandle) MarketCategories() []gamedata.Category {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return nil
+	}
+	return handler.MarketCategories()
+}
+func (h managerHandle) SearchItems(q items.Query, limit int) []items.ItemInfo {
+	handler := h.mgr.Service().Handler()
+	if handler == nil {
+		return nil
+	}
+	return handler.SearchItems(q, limit)
 }
 func (h managerHandle) LastPlaySession() (time.Time, bool) {
 	last := h.mgr.PlaySessions(1)

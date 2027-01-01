@@ -131,21 +131,23 @@ type itemName struct {
 
 // readItems lists the items in the order that gives each one its number, and
 // where to find the name of each. After the items of the file come the empty and
-// full versions of every journal.
-func readItems(folder string) ([]Item, []itemName, error) {
+// full versions of every journal. The categories have the key of their name.
+func readItems(folder string) ([]Item, []itemName, []Category, error) {
 	var items []Item
 	var names []itemName
-	var journals []string
-	add := func(unique string, name itemName) {
-		items = append(items, Item{Index: len(items) + 1, UniqueName: unique})
+	var categories []Category
+	type journal struct{ unique, category string }
+	var journals []journal
+	add := func(unique, category string, name itemName) {
+		items = append(items, Item{Index: len(items) + 1, UniqueName: unique, Category: category})
 		names = append(names, name)
 	}
 	err := parseFile(folder, itemsFile, func(decoder *xml.Decoder) error {
-		unique, name, enchantments := "", itemName{}, false
+		unique, category, name, enchantments, menu := "", "", itemName{}, false, false
 		return eachElement(decoder, func(depth int, element xml.StartElement) {
 			switch {
 			case depth == 2:
-				enchantments = false
+				enchantments, menu = false, element.Name.Local == "shopcategories"
 				if unique = attribute(element, "uniquename"); unique == "" {
 					return
 				}
@@ -160,29 +162,34 @@ func readItems(folder string) ([]Item, []itemName, error) {
 				if level := attribute(element, "enchantmentlevel"); level != "" && level != "0" {
 					numbered += "@" + level
 				}
-				add(numbered, name)
+				category = marketCategory(element)
 				if element.Name.Local == "journalitem" {
-					journals = append(journals, unique)
+					// Only its empty and full versions can be sold.
+					journals = append(journals, journal{unique, category})
+					category = ""
 				}
+				add(numbered, category, name)
+			case menu:
+				addCategory(&categories, depth-3, element)
 			case depth == 3:
 				enchantments = element.Name.Local == "enchantments"
 			case depth == 4 && enchantments && unique != "":
-				add(unique+"@"+attribute(element, "enchantmentlevel"), name)
+				add(unique+"@"+attribute(element, "enchantmentlevel"), category, name)
 			}
 		})
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(items) == 0 {
-		return nil, nil, fmt.Errorf("%s: no items", itemsFile)
+		return nil, nil, nil, fmt.Errorf("%s: no items", itemsFile)
 	}
 	for _, journal := range journals {
 		for _, state := range []string{"_EMPTY", "_FULL"} {
-			add(journal+state, itemName{key: "@ITEMS_" + journal + state})
+			add(journal.unique+state, journal.category, itemName{key: "@ITEMS_" + journal.unique + state})
 		}
 	}
-	return items, names, nil
+	return items, names, categories, nil
 }
 
 func wantText(texts map[string]string, key string) {

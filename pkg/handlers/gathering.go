@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/storage"
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
+	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -144,6 +146,22 @@ func (h *AlbionHandler) ItemName(unique string) string {
 		}
 	}
 	return unique
+}
+
+// MarketCategories returns the menu of the market, which the caller must not change.
+func (h *AlbionHandler) MarketCategories() []gamedata.Category {
+	if categories := h.categories.Load(); categories != nil {
+		return *categories
+	}
+	return nil
+}
+
+// SearchItems returns up to limit items of the game, as in items.ItemDatabase.Search.
+func (h *AlbionHandler) SearchItems(q items.Query, limit int) []items.ItemInfo {
+	if db := h.itemDB.Load(); db != nil {
+		return db.Search(q, limit)
+	}
+	return nil
 }
 
 // setLocalObject keeps the number of the local player on the current map. The

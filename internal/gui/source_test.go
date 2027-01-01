@@ -17,6 +17,7 @@ import (
 	"github.com/cantalupo555/albion-lens/pkg/events"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
+	"github.com/cantalupo555/albion-lens/pkg/items"
 	"github.com/cantalupo555/albion-lens/pkg/photon"
 )
 
@@ -231,6 +232,9 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 	var loot []session.CharacterLoot
 	var err, gatheringErr, lootErr error
 	var name, source string
+	var found, first []items.ItemInfo
+	var menu []gamedata.Category
+	bags := items.Query{Text: "bag", Category: "bags", Tier: 4, Enchantment: 1}
 	handle = NewManagerHandle(session.New(session.Options{
 		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
 		Notify: func(_, message string) {
@@ -241,8 +245,17 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 				loot, lootErr = handle.Loot()
 				handle.(managerHandle).mgr.Service().Handler().LoadGameData(&gamedata.Data{
 					Sources: map[string]string{"@MOB": "Keeper"},
+					Items: []gamedata.Item{
+						{Index: 1, UniqueName: "T4_BAG", Name: "Bag", Category: "bags"},
+						{Index: 2, UniqueName: "T4_BAG@1", Name: "Bag", Category: "bags"},
+						{Index: 3, UniqueName: "T5_BAG@1", Name: "Bag", Category: "bags"},
+						{Index: 4, UniqueName: "T4_SATCHEL@1", Name: "Satchel", Category: "bags"},
+						{Index: 5, UniqueName: "T4_BAG_OTHER@1", Name: "Bag", Category: "other"},
+					},
+					Categories: []gamedata.Category{{ID: "bags", Name: "Bags"}},
 				})
 				source = handle.SourceName("@MOB")
+				found, first, menu = handle.SearchItems(bags, 5), handle.SearchItems(items.Query{Category: "bags", Enchantment: -1}, 1), handle.MarketCategories()
 				name = handle.ItemName("T5_ROCK")
 			}
 		},
@@ -256,7 +269,13 @@ func TestManagerHandleListsCharacters(t *testing.T) {
 	if at, ok := handle.LastPlaySession(); ok {
 		t.Errorf("last play session = %v, want none", at)
 	}
+	if handle.SearchItems(bags, 5) != nil || handle.MarketCategories() != nil {
+		t.Error("a market before Start")
+	}
 	_ = handle.Start()
+	if len(found) != 1 || found[0].UniqueName != "T4_BAG@1" || len(first) != 1 || first[0].UniqueName != "T4_BAG" || len(menu) != 1 || menu[0].ID != "bags" {
+		t.Errorf("found %+v and %+v in %+v", found, first, menu)
+	}
 	if gatheringErr == nil || name == "" {
 		t.Errorf("gathering: %v, item name %q; want an error and a name", gatheringErr, name)
 	}
