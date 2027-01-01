@@ -5,6 +5,7 @@ package market
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ const (
 
 	// The service keeps its answers for some minutes, and refuses who asks too much.
 	keepFor = 5 * time.Minute
+	restFor = time.Minute // after it refused
 	maxKept = 500
 
 	// maxAhead is how much the clock of the computer may be behind.
@@ -69,8 +71,10 @@ type Market struct {
 	client   *http.Client
 	now      func() time.Time
 
-	mu   sync.Mutex
-	kept map[question]answer
+	mu    sync.Mutex
+	kept  map[question]answer
+	asked map[question]chan struct{}                // closed once the answer came
+	rest  map[serverdetect.ServerLocation]time.Time // until when nothing is asked, after too many questions
 }
 
 // New returns a market that has asked nothing yet.
@@ -85,10 +89,14 @@ func NewAt(services map[serverdetect.ServerLocation]string) *Market {
 			// The app must not contact any other address.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		now:  time.Now,
-		kept: make(map[question]answer),
+		now:   time.Now,
+		kept:  make(map[question]answer),
+		asked: make(map[question]chan struct{}),
+		rest:  make(map[serverdetect.ServerLocation]time.Time),
 	}
 }
+
+var errTooMany = errors.New("the service had too many questions, try again in a few minutes")
 
 // Of returns the known prices of an item, by its unique name, in all qualities. It sends
 // only that name.
@@ -99,23 +107,62 @@ func (m *Market) Of(ctx context.Context, server serverdetect.ServerLocation, ite
 	}
 	q := question{server, item}
 	m.mu.Lock()
-	known, ok := m.kept[q]
-	m.mu.Unlock()
-	now := m.now()
-	if ok && now.Sub(known.at) < keepFor {
-		return slices.Clone(known.prices), nil
+	for {
+		if known, ok := m.kept[q]; ok && m.now().Sub(known.at) < keepFor {
+			m.mu.Unlock()
+			return slices.Clone(known.prices), nil
+		}
+		answered, ok := m.asked[q]
+		if !ok {
+			break
+		}
+		// Who asked first may fail, and then this one asks.
+		m.mu.Unlock()
+		select {
+		case <-answered:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("could not get the prices: %w", ctx.Err())
+		}
+		m.mu.Lock()
 	}
+	if m.now().Before(m.rest[server]) {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("could not get the prices: %w", errTooMany)
+	}
+	answered := make(chan struct{})
+	m.asked[q] = answered
+	m.mu.Unlock()
+
 	prices, err := m.ask(ctx, address, item)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.asked, q)
+	close(answered)
+	if errors.Is(err, errTooMany) {
+		m.rest[server] = m.now().Add(restFor)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("could not get the prices: %w", err)
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if len(m.kept) >= maxKept {
-		clear(m.kept)
-	}
-	m.kept[q] = answer{prices, now}
+	m.keep(q, answer{prices, m.now()})
 	return slices.Clone(prices), nil
+}
+
+// keep takes the place of the oldest answer when there are too many. An answer is renewed
+// only when it is too old, and then the oldest one is too. The caller holds mu.
+func (m *Market) keep(q question, a answer) {
+	if len(m.kept) >= maxKept {
+		var oldest question
+		var at time.Time
+		for other, kept := range m.kept {
+			if oldest == (question{}) || kept.at.Before(at) {
+				oldest, at = other, kept.at
+			}
+		}
+		delete(m.kept, oldest)
+	}
+	m.kept[q] = a
 }
 
 func (m *Market) ask(ctx context.Context, address, item string) ([]Price, error) {
@@ -135,7 +182,7 @@ func (m *Market) ask(ctx context.Context, address, item string) ([]Price, error)
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusTooManyRequests:
-		return nil, fmt.Errorf("the service had too many questions, try again in a few minutes")
+		return nil, errTooMany
 	default:
 		return nil, fmt.Errorf("the answer was %s", response.Status)
 	}
