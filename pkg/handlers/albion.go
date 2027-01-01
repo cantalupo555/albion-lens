@@ -1183,6 +1183,9 @@ func (h *AlbionHandler) OnEvent(eventCode byte, parameters photon.Params) {
 	case events.EventDragonAreaPlayerJoinedInfo:
 		h.handleAncientLandsJoined(parameters)
 
+	case events.EventHellDungeonsPlayerJoinedInfo:
+		h.handleAbyssalDepthsJoined(parameters)
+
 	case events.EventMistsPlayerJoinedInfo:
 		h.handleMistsJoined(parameters)
 
@@ -1966,6 +1969,10 @@ func (h *AlbionHandler) readMob(mobIndex int, health int64) {
 	}
 	if mobs.AncientLandsMob(mobIndex) {
 		h.noticeInside(MapTypeAncientLands)
+	}
+	if group := mobs.AbyssalDepthsGroup(mobIndex); group != "" {
+		h.noticeInside(MapTypeAbyssalDepths)
+		h.setDepthsGroup(group)
 	}
 	tier := mobs.GetRandomDungeonMobTier(mobIndex)
 	if tier >= 0 {

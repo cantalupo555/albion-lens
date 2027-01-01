@@ -1092,6 +1092,57 @@ func TestAncientLandsClosingTime(t *testing.T) {
 	}
 }
 
+// The first enemies come just before the map.
+func TestAbyssalDepthsGroup(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	h.mobDB.Store(&MobDatabase{loaded: true, mobs: []mobEntry{{UniqueName: "T6_MOB_HD_DEMON_SORCERER_TRIO", Tier: 6}}})
+	see := func() { sendEvent(h, events.EventNewMob, photon.MapParams{1: int32(inGameMobIndexOffset)}) }
+	enterFrom(h, "4000", "4001")
+	see() // without a run
+	enterFrom(h, "@HELLDUNGEON@a", "4000")
+	if r := h.GetActiveDungeon(); r.Difficulty != "Trio" {
+		t.Errorf("the group is %q", r.Difficulty)
+	}
+	now = now.Add(time.Hour)
+	enterFrom(h, "@MISTS@a", "4213")
+	see()
+	if r := h.GetActiveDungeon(); r.Difficulty != "" {
+		t.Errorf("the Mists are %q", r.Difficulty)
+	}
+}
+
+func TestAbyssalDepthsClosingTime(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	joined := func(params photon.MapParams) time.Time {
+		sendEvent(h, events.EventHellDungeonsPlayerJoinedInfo, params)
+		if r := h.GetActiveDungeon(); r != nil {
+			return r.CloseAt
+		}
+		return time.Time{}
+	}
+	info := photon.MapParams{0: int64(639344193101154873), 1: int64(639344190101154873), 2: int64(639344191901154873)}
+	joined(info) // without a run
+	enterFrom(h, "@HELLDUNGEON@a", "4000")
+	if got := joined(photon.MapParams{}); got != (time.Time{}) {
+		t.Errorf("closes at %v without a time", got)
+	}
+	want := time.Date(2027, 1, 1, 16, 55, 10, 115487300, time.UTC)
+	if got := joined(info); !got.Equal(want) {
+		t.Errorf("closes at %v, want %v", got, want)
+	}
+	enterFrom(h, "@HELLDUNGEON@b", "@HELLDUNGEON@a")
+	info[0] = int64(639344193101154873 + 600_000_000)
+	if got := joined(info); !got.Equal(want.Add(time.Minute)) || len(h.GetDungeonRuns()) != 1 {
+		t.Errorf("the next floor closes at %v, in %d runs", got, len(h.GetDungeonRuns()))
+	}
+	enterFrom(h, "@MISTS@a", "4213")
+	if got := joined(info); !got.IsZero() {
+		t.Errorf("a late message of the Abyssal Depths closes the Mists at %v", got)
+	}
+}
+
 // A Corrupted Dungeon tells its map before the entry, and only the entry tells the last
 // map. The values are those of a recording, with the app opened next to the entrance.
 func TestRunEntranceWithoutItsMap(t *testing.T) {
@@ -1158,7 +1209,7 @@ func TestOpenedInsideADungeon(t *testing.T) {
 }
 
 // In the recordings these enemies are only seen in Random Dungeons, in the Mists or in the
-// Ancient Lands, unlike what they summon, the wisps and the animals of the Roads.
+// Ancient Lands or the Abyssal Depths, unlike what they summon, the wisps and the animals of the Roads.
 func TestOpenedInsideByAnEnemy(t *testing.T) {
 	mobs := []mobEntry{
 		{UniqueName: "T5_MOB_RD_KEEPER_ELEMENTAL", Tier: 5, Health: 273},
@@ -1168,6 +1219,8 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		{UniqueName: "T5_MOB_CAMP_MISTS_MORGANA_SOLDIER", Tier: 5},
 		{UniqueName: "T1_MOB_HIDE_MISTS_WOLPERTINGER", Tier: 1},
 		{UniqueName: "T6_MOB_DA_KEEPER_FANATIC_BEAR", Tier: 6},
+		{UniqueName: "T6_MOB_HD_DEMON_SORCERER_DUO", Tier: 6},
+		{UniqueName: "T6_MOB_HD_DEMON_SORCERER_TRIO", Tier: 6},
 	}
 	wants := []DungeonRun{
 		{Mode: DungeonModeSolo, Tier: 4, Faction: "Keeper"},
@@ -1177,6 +1230,8 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		{Mode: DungeonModeMists, Tier: 4},
 		{Mode: DungeonModeMists, Tier: -1},
 		{Mode: DungeonModeAncientLands, Tier: -1},
+		{Mode: DungeonModeAbyssalDepths, Tier: -1, Difficulty: "Duo"},
+		{Mode: DungeonModeAbyssalDepths, Tier: -1, Difficulty: "Trio"},
 	}
 	others := []mobEntry{
 		{UniqueName: "T6_MOB_RD_KEEPER_PEBBLE_SUMMON", Tier: 6, Health: 885},
@@ -1196,7 +1251,7 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		see(mob)
 		see(mob)
 		r := h.GetActiveDungeon()
-		if r == nil || r.Mode != want.Mode || r.Tier != want.Tier || r.Faction != want.Faction || len(h.GetDungeonRuns()) != 1 {
+		if r == nil || r.Mode != want.Mode || r.Tier != want.Tier || r.Faction != want.Faction || r.Difficulty != want.Difficulty || len(h.GetDungeonRuns()) != 1 {
 			t.Fatalf("%s: run = %+v of %d, want %+v", mobs[mob].UniqueName, r, len(h.GetDungeonRuns()), want)
 		}
 		if !r.CloseAt.IsZero() {

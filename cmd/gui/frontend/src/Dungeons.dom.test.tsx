@@ -386,6 +386,8 @@ describe("Dungeons view", () => {
     expect(names()).toEqual(["Corrupted", "Corrupted · Hunter"]);
     expect(text(cards()[0])).not.toContain("T5");
     expect(text(cards()[1])).toContain("T5");
+    show({ recent_runs: [run({ mode: "Abyssal", difficulty: "Trio" })] });
+    expect(names()).toEqual(["Abyssal Depths · Trio"]);
   });
 
   it("tells which Mists they were", () => {

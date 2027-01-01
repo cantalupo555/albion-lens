@@ -110,7 +110,8 @@ type DungeonRunDTO struct {
 	PartyLoot *RunLootDTO `json:"party_loot"`
 	Greater   bool        `json:"greater"` // the larger Mists
 	Rarity    string      `json:"rarity"`  // of the Mists, empty when unknown
-	// Difficulty is the one of a Corrupted Dungeon, empty when unknown.
+	// Difficulty is the one of a Corrupted Dungeon, or Duo or Trio in the Abyssal
+	// Depths, empty when unknown.
 	Difficulty string `json:"difficulty"`
 	Map        string `json:"map"`    // with the entrance, empty when unknown
 	Floors     int    `json:"floors"` // the player was on; 0 in the runs of older versions
