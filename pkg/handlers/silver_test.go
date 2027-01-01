@@ -156,6 +156,33 @@ func TestSilverSourcesAfterAll(t *testing.T) {
 	}
 }
 
+// Without the amount, silver is only matched when there is nothing to choose from.
+func TestSilverSourceIsNotGuessed(t *testing.T) {
+	h, now, got := silverHandler()
+	enterFrom(h, "@MISTS@a", "4000")
+	take := func(source int32) { sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source}) }
+	grabSilver(h, int32(77), "Other", 10000)
+	grabSilver(h, int32(109), "Hero", 11303955)
+	grabSilver(h, int32(109), "Hero", 250000000)
+	checkSilver(t, got, "Other 1", "Hero 1130")
+	take(109)
+	take(128)
+	checkSilver(t, got)
+	*now = now.Add(silverWait)
+	h.ReportLateSilver()
+	checkSilver(t, got, "Hero 25000")
+	if r := h.GetActiveDungeon(); r.Silver != 26130 {
+		t.Errorf("run has %d of silver, want 26130", r.Silver)
+	}
+
+	grabSilver(h, int32(109), "Hero", 250000000)
+	grabSilver(h, int32(77), "Other", 10000)
+	take(109)
+	if r := h.GetActiveDungeon(); r.Silver != 26130 {
+		t.Errorf("run has %d of silver after the only bag, want 26130", r.Silver)
+	}
+}
+
 // The frontends keep what was reported, so it must not change when the source comes late.
 func TestReportedSilverStaysAsItWas(t *testing.T) {
 	h, _, _ := silverHandler()
@@ -239,7 +266,7 @@ func TestSilverWithoutSource(t *testing.T) {
 	grabSilver(h, int32(109), "Hero", 1383375)
 	grabSilver(h, int32(109), "Hero", 920000)
 	checkSilver(t, got, "Hero 138")
-	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109)})
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 3: int32(920000)})
 	checkSilver(t, got, "Hero 92")
 
 	// Nothing says who took it, so nothing could match it.
@@ -279,7 +306,9 @@ func TestSilverIsReportedOnce(t *testing.T) {
 	for range 2 { // reported by the next silver, and by its source
 		grabSilver(h, int32(1), "Hero", 920000)
 	}
-	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(1), 2: int32(9)})
+	for range 2 {
+		sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(1), 2: int32(9), 3: int32(920000)})
+	}
 	reported.Store(0)
 
 	const devices, each = 4, 200

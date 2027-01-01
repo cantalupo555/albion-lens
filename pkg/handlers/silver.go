@@ -77,16 +77,7 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 	}
 	found := -1
 	if code == events.EventTakeSilver {
-		taker, amount := number(params, 0), (number(params, 3)-number(params, 4)-number(params, 5))/10000
-		for i, waiting := range h.silver {
-			if waiting.taker != taker {
-				continue
-			}
-			found = i // the last of that player, if no amount is the same
-			if waiting.data.Amount == amount {
-				break
-			}
-		}
+		found = h.findSilver(number(params, 0), (number(params, 3)-number(params, 4)-number(params, 5))/10000)
 	}
 	now, left := h.nowFunc(), h.silver[:0]
 	for i, waiting := range h.silver {
@@ -112,6 +103,26 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 	}
 	clear(h.silver[len(left):])
 	h.silver = left
+}
+
+// findSilver returns which waiting silver of taker has the amount, or its only one when none
+// has. It is -1 when there is none or it would be a guess. The caller holds silverMu.
+func (h *AlbionHandler) findSilver(taker, amount int64) int {
+	only, count := -1, 0
+	for i, waiting := range h.silver {
+		if waiting.taker != taker {
+			continue
+		}
+		if waiting.data.Amount == amount {
+			return i
+		}
+		only = i
+		count++
+	}
+	if count != 1 {
+		return -1
+	}
+	return only
 }
 
 // countSilver counts what the player took, and returns the run that it counts in, if any.
