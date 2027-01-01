@@ -17,6 +17,8 @@ func TestParseMapType(t *testing.T) {
 		// Exact map-type keywords (case-insensitive).
 		{"@RANDOMDUNGEON@abcdef", MapTypeRandomDungeon},
 		{"@RANDOMDUNGEON@", MapTypeRandomDungeon},
+		{"DNG-KPR-01-MAIN-01", MapTypeStaticDungeon},
+		{"OLD-DNG-1", MapTypeUnknown},
 		{"@HELLCLUSTER@xyz", MapTypeHellGate},
 		{"@CORRUPTEDDUNGEON@1234", MapTypeCorruptedDungeon},
 		{"@ISLAND@my-island-guid", MapTypeIsland},
@@ -54,6 +56,7 @@ func TestMapTypeString(t *testing.T) {
 	}{
 		{MapTypeUnknown, "Unknown"},
 		{MapTypeRandomDungeon, "Random Dungeon"},
+		{MapTypeStaticDungeon, "Static Dungeon"},
 		{MapTypeHellGate, "Hell Gate"},
 		{MapTypeCorruptedDungeon, "Corrupted Dungeon"},
 		{MapTypeIsland, "Island"},
@@ -630,7 +633,11 @@ func TestZoneType_OpenPvPOverride(t *testing.T) {
 		{"ROY", "3", "OPENPVP_RED", "Red"},       // heuristic would say Yellow
 		{"ROY", "5", "OPENPVP_YELLOW", "Yellow"}, // heuristic would say Red
 		{"ROY", "5", "", "Red"},                  // fallback heuristic (no recorded type)
-		{"ROY", "5", "SAFEAREA", "Red"},          // fallback heuristic (non-OPENPVP type)
+		{"ROY", "5", "DUNGEON_SAFEAREA", "Blue"},
+		{"ROY", "6", "DUNGEON_YELLOW", "Yellow"},
+		{"ROY", "4", "DUNGEON_RED", "Red"},
+		{"ROY", "4", "DUNGEON_BLACK_2", "Black"},
+		{"ROY", "5", "SAFEAREA", "Red"}, // fallback heuristic (non-OPENPVP type)
 		{"ROY", "1", "", "Blue"},
 		{"ROY", "2", "SAFEAREA", "Yellow"},
 		{"ROY", "3", "SAFEAREA", "Yellow"},

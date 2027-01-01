@@ -65,6 +65,7 @@ export interface DungeonRunDTO {
   greater: boolean; // the larger Mists
   rarity: string; // of the Mists, empty when unknown
   difficulty: string; // of a Corrupted Dungeon, or Duo or Trio in the Abyssal Depths, empty when unknown
+  dungeon: string; // name of a static dungeon, empty when unknown and in other content
   map: string; // with the entrance, empty when unknown
   floors: number; // the player was on; 0 in the runs of older versions
   party: number; // most players at once; 0 in the runs of older versions

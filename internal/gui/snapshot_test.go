@@ -1118,7 +1118,14 @@ func TestDungeonRunTellsWhichMists(t *testing.T) {
 func TestDungeonRunDTODetails(t *testing.T) {
 	h := handlers.NewAlbionHandler()
 	t.Cleanup(func() { h.LoadGameData(&gamedata.Data{}) }) // the maps are of the whole package
-	h.LoadGameData(&gamedata.Data{Zones: []gamedata.Zone{{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}}})
+	h.LoadGameData(&gamedata.Data{Zones: []gamedata.Zone{
+		{Index: "3205", Name: "Skysand Ridge", Tier: "5", Area: "OUT"}, {Index: "DNG-KPR-01-MAIN-01", Name: "Deepwood Enclave"},
+	}})
+	for index, want := range map[string]string{"DNG-KPR-01-MAIN-01": "Deepwood Enclave", "DNG-NEW-01-MAIN-01": "", "": ""} {
+		if got := toDungeonRunDTO(handlers.DungeonRun{Dungeon: index}, nil).Dungeon; got != want {
+			t.Errorf("the dungeon %q is called %q, want %q", index, got, want)
+		}
+	}
 	got := toDungeonRunDTO(handlers.DungeonRun{Map: "3205", Floors: 2, Party: 3, Points: map[handlers.PointKind]int64{
 		handlers.FactionFortSterling.Standing(): 47289, handlers.FactionFortSterling.Points(): 164202,
 		handlers.FactionThetford.Points(): 20000, handlers.FactionBridgewatch.Points(): 10000, handlers.FactionMartlock.Points(): 30000,

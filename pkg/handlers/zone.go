@@ -25,6 +25,7 @@ const (
 	MapTypeMistsDungeon     MapType = 9
 	MapTypeAbyssalDepths    MapType = 10
 	MapTypeAncientLands     MapType = 11
+	MapTypeStaticDungeon    MapType = 12
 )
 
 // String returns a human-readable name for the map type.
@@ -52,10 +53,14 @@ func (m MapType) String() string {
 		return "Abyssal Depths"
 	case MapTypeAncientLands:
 		return "Ancient Lands"
+	case MapTypeStaticDungeon:
+		return "Static Dungeon"
 	default:
 		return "Unknown"
 	}
 }
+
+const staticDungeonPrefix = "DNG-"
 
 // ParseMapType derives the MapType from a cluster string by substring matching.
 // The matching order is significant: longer/more-specific keys must be checked
@@ -64,6 +69,8 @@ func (m MapType) String() string {
 func ParseMapType(clusterString string) MapType {
 	upper := strings.ToUpper(clusterString)
 	switch {
+	case strings.HasPrefix(upper, staticDungeonPrefix): // a fixed map, as in DNG-KPR-01-MAIN-01
+		return MapTypeStaticDungeon
 	case strings.Contains(upper, "HELLCLUSTER"):
 		return MapTypeHellGate
 	case strings.Contains(upper, "RANDOMDUNGEON"):
@@ -119,9 +126,9 @@ type ZoneInfo struct {
 // For open-world/city maps (MapTypeUnknown) it resolves the cluster index to
 // a known name (e.g. "4000" → "Fort Sterling"), falling back to the raw index.
 // Returns an empty string only when the zone has never been set (zero-value
-// ZoneInfo).
+// ZoneInfo). A static dungeon is a fixed map too, with a name in the game's files.
 func (z ZoneInfo) DisplayString() string {
-	if z.MapType == MapTypeUnknown {
+	if _, known := findCluster(z.ClusterIndex); z.MapType == MapTypeUnknown || z.MapType == MapTypeStaticDungeon && known {
 		if z.ClusterIndex == "" {
 			return ""
 		}
@@ -169,6 +176,8 @@ func parseChangeClusterResponse(params photon.Params) ZoneInfo {
 		} else {
 			info.MapType = MapTypeUnknown
 		}
+	} else if ParseMapType(clusterString) == MapTypeStaticDungeon {
+		info.MapType = MapTypeStaticDungeon
 	}
 
 	info.IslandName = getString(params, 2)

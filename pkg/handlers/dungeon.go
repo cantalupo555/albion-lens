@@ -39,6 +39,7 @@ const (
 	DungeonModeMists
 	DungeonModeMistsDungeon
 	DungeonModeAncientLands
+	DungeonModeStatic
 )
 
 // dungeonModes has the maps that are a run, and the kind of it when the map tells.
@@ -51,16 +52,18 @@ var dungeonModes = map[MapType]DungeonMode{
 	MapTypeMists:            DungeonModeMists,
 	MapTypeMistsDungeon:     DungeonModeMistsDungeon,
 	MapTypeAncientLands:     DungeonModeAncientLands,
+	MapTypeStaticDungeon:    DungeonModeStatic,
 }
 
 // HasEntrance tells whether players enter by an entrance in the open world, which may
-// close while the run goes on. In the other modes the map itself closes.
+// close while the run goes on. In the other modes the map itself closes, but for a static
+// dungeon, which never does.
 func (m DungeonMode) HasEntrance() bool { return m <= DungeonModeAvalon }
 
 // hasFloors tells whether a run goes on in another map of the same type. In the other
 // types each map is a run of its own.
 func (m MapType) hasFloors() bool {
-	return m == MapTypeRandomDungeon || m == MapTypeAbyssalDepths || m == MapTypeExpedition
+	return m == MapTypeRandomDungeon || m == MapTypeAbyssalDepths || m == MapTypeExpedition || m == MapTypeStaticDungeon
 }
 
 // String returns a short label for the dungeon mode.
@@ -86,6 +89,8 @@ func (m DungeonMode) String() string {
 		return "MistsDungeon"
 	case DungeonModeAncientLands:
 		return "AncientLands"
+	case DungeonModeStatic:
+		return "Static"
 	default:
 		return "Unknown"
 	}
@@ -159,6 +164,9 @@ type DungeonRun struct {
 	// Difficulty is the one that the player chose for a Corrupted Dungeon, or Duo or Trio
 	// in the Abyssal Depths, empty when it is not known.
 	Difficulty string `json:"difficulty,omitempty"`
+
+	// Dungeon is the index of the first map of a static dungeon, empty in other content.
+	Dungeon string `json:"dungeon,omitempty"`
 
 	Map string `json:"map,omitempty"` // index of the map with the entrance, if known
 	// Floors are the ones the player was on, 0 in the runs of older versions.
@@ -505,7 +513,7 @@ func (h *AlbionHandler) fillEntrance(entrance, current string) {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
 	r := h.activeRun
-	if r == nil || entrance == current {
+	if r == nil || entrance == current || ParseMapType(entrance) == MapTypeStaticDungeon { // which may be the floor before
 		return
 	}
 	r.Map = cmp.Or(r.Map, entrance)
@@ -514,6 +522,12 @@ func (h *AlbionHandler) fillEntrance(entrance, current string) {
 			before.Map = cmp.Or(before.Map, entrance)
 		}
 	}
+}
+
+// staticDungeonFaction returns the enemies of a static dungeon by the index of its map.
+func staticDungeonFaction(index string) string {
+	code, _, _ := strings.Cut(strings.TrimPrefix(strings.ToUpper(index), staticDungeonPrefix), "-")
+	return map[string]string{"KPR": "Keeper", "HER": "Heretic", "MOR": "Morgana", "UND": "Undead"}[code]
 }
 
 // enterDungeon also tells the map that has the entrance and that of the first floor.
@@ -553,6 +567,13 @@ func (h *AlbionHandler) enterDungeon(now time.Time, mode DungeonMode, entrance, 
 	}
 	run.sawEntry = floor != ""
 	run.setMode(mode)
+	if mode == DungeonModeStatic {
+		run.Dungeon = floor
+		run.Faction = staticDungeonFaction(floor)
+		if zone, ok := findCluster(floor); ok && zone.Tier != "" {
+			run.Tier = int(zone.Tier[0] - '1')
+		}
+	}
 	h.activeRun = run
 	h.dungeonRuns = append(h.dungeonRuns, run)
 

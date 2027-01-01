@@ -975,6 +975,67 @@ func TestDungeonLevelAndKindFromMobs(t *testing.T) {
 	}
 }
 
+// The dungeon is fixed, so the files of the game tell its name and tier. On the way in and
+// out, both messages of a recording tell the map, and the second one where the player was.
+func TestStaticDungeon(t *testing.T) {
+	t.Cleanup(func() { gameZones.Store(nil) })
+	const dungeon, below = "DNG-KPR-01-MAIN-01", "DNG-KPR-01-SUB-02"
+	now := fameDay1
+	h := gatheringHandler(&now)
+	h.currentZone = ZoneInfo{}
+	useGameZones([]gamedata.Zone{
+		{Index: dungeon, Name: "Deepwood Enclave", Tier: "5", Area: "ROY", Type: "DUNGEON_YELLOW"},
+		{Index: "4213", Name: "Cairn Camain", Tier: "5", Area: "ROY", Type: "OPENPVP_YELLOW"},
+	})
+	enter := func(index, last string) {
+		now = now.Add(time.Minute)
+		h.handleChangeCluster(photon.MapParams{0: index})
+		now = now.Add(5 * time.Second)
+		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Hero", 8: index, 66: last})
+	}
+	enter(dungeon, "4213") // the first map that the app sees
+	want := DungeonRun{Mode: DungeonModeStatic, Dungeon: dungeon, Map: "4213", Faction: "Keeper", Tier: 4, Level: -1, Floors: 1}
+	check := func(when string, r *DungeonRun) {
+		t.Helper()
+		if r == nil || r.Mode != want.Mode || r.Dungeon != want.Dungeon || r.Map != want.Map || r.Faction != want.Faction ||
+			r.Tier != want.Tier || r.Level != want.Level || r.Floors != want.Floors || !r.CloseAt.IsZero() {
+			t.Errorf("%s: %+v, want %+v", when, r, want)
+		}
+	}
+	check("inside", h.GetActiveDungeon())
+	if got := h.GetCurrentZone().DisplayString(); got != "Deepwood Enclave · T5 · Yellow" {
+		t.Errorf("the zone is %q", got)
+	}
+	h.stats.addFame(100, now)
+	enter(below, dungeon)
+	want.Floors = 2
+	check("below", h.GetActiveDungeon())
+	if got := h.GetCurrentZone().DisplayString(); got != "Static Dungeon" {
+		t.Errorf("a zone that is not in the files is %q", got)
+	}
+	enter("4213", below)
+	if runs := h.GetDungeonRuns(); h.GetActiveDungeon() != nil || len(runs) != 1 || runs[0].Status != RunStatusDone || runs[0].Fame != 100 {
+		t.Errorf("after the exit: %+v", runs)
+	}
+	enter(below, "4213")
+	want = DungeonRun{Mode: DungeonModeStatic, Dungeon: below, Map: "4213", Faction: "Keeper", Tier: -1, Level: -1, Floors: 1}
+	check("again", h.GetActiveDungeon())
+
+	h.ResetPersistedState()
+	h.currentZone = ZoneInfo{}
+	enter(below, dungeon) // the app saw neither the first floor nor the entrance
+	want.Map = ""
+	check("opened inside", h.GetActiveDungeon())
+
+	for index, faction := range map[string]string{
+		"DNG-HER-01-MAIN-01": "Heretic", "DNG-MOR-01-SUB-031": "Morgana", "DNG-UND-02-MAIN-01": "Undead", "DNG-NEW-01-MAIN-01": "", "DNG-": "",
+	} {
+		if got := staticDungeonFaction(index); got != faction {
+			t.Errorf("%s has %q enemies, want %q", index, got, faction)
+		}
+	}
+}
+
 func TestRunsByMap(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)

@@ -63,7 +63,7 @@ func TestGatheringMatchesFixture(t *testing.T) {
 // A dungeon has another index at each visit, which tells nothing to the player.
 func TestGatheringByKindOfMap(t *testing.T) {
 	var records []handlers.Gathering
-	for i, index := range []string{"@RANDOMDUNGEON@1a", "@MISTS@2b", "@RANDOMDUNGEON@3c", "@MISTSDUNGEON@4d", "@ISLAND@5e", "@HIDEOUT@4000@6f", "9999-X", ""} {
+	for i, index := range []string{"@RANDOMDUNGEON@1a", "@MISTS@2b", "@RANDOMDUNGEON@3c", "@MISTSDUNGEON@4d", "@ISLAND@5e", "@HIDEOUT@4000@6f", "9999-X", "DNG-KPR-01-MAIN-01", ""} {
 		records = append(records, handlers.Gathering{Item: "T5_ROCK", Map: index, Amount: 1, Value: int64(100-i) * 10000})
 	}
 	same := func(name string) string { return name }
@@ -81,7 +81,7 @@ func TestGatheringByKindOfMap(t *testing.T) {
 		}
 		want = append(want, fmt.Sprintf("%s:%s:%d", kind, kind, amount))
 	}
-	want = append(want, "9999-X:9999-X:1", "::1")
+	want = append(want, "9999-X:9999-X:1", "DNG-KPR-01-MAIN-01:DNG-KPR-01-MAIN-01:1", "::1")
 	if !slices.Equal(got, want) {
 		t.Errorf("maps = %q, want %q", got, want)
 	}
