@@ -1055,6 +1055,38 @@ func TestRunKindFromTheMapStays(t *testing.T) {
 	}
 }
 
+// The values are those of a recording. By the files of the game the map begins to close
+// at 40 minutes, and closes at 45.
+func TestAncientLandsClosingTime(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	joined := func(params photon.MapParams) time.Time {
+		sendEvent(h, events.EventDragonAreaPlayerJoinedInfo, params)
+		if r := h.GetActiveDungeon(); r != nil {
+			return r.CloseAt
+		}
+		return time.Time{}
+	}
+	info := photon.MapParams{0: int32(1), 2: int32(4), 4: int64(639343785253956404), 5: int64(639343782253956404)}
+	joined(info) // without a run
+	enterFrom(h, "@DRAGONAREA@a", "4213")
+	if got := joined(photon.MapParams{0: int32(1)}); got != (time.Time{}) { // the interface needs it in UTC
+		t.Errorf("closes at %v without a time", got)
+	}
+	want := time.Date(2027, 1, 1, 5, 35, 25, 395640400, time.UTC)
+	if got := joined(info); !got.Equal(want) {
+		t.Errorf("closes at %v, want %v", got, want)
+	}
+	enterFrom(h, "@DRAGONAREA@b", "4213")
+	if got := h.GetActiveDungeon().CloseAt; !got.IsZero() {
+		t.Errorf("the next map closes at %v", got)
+	}
+	enterFrom(h, "@MISTS@a", "4213")
+	if got := joined(info); !got.IsZero() {
+		t.Errorf("a late message of the Ancient Lands closes the Mists at %v", got)
+	}
+}
+
 // The values are those of a recording.
 func TestMistsClosingTime(t *testing.T) {
 	now := fameDay1
