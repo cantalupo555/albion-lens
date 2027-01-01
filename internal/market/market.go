@@ -136,9 +136,10 @@ func (m *Market) Of(ctx context.Context, server serverdetect.ServerLocation, ite
 	return slices.Clone(prices), nil
 }
 
-// keep takes the place of the oldest answer when there are too many. The caller holds mu.
+// keep takes the place of the oldest answer when there are too many. An answer is renewed
+// only when it is too old, and then the oldest one is too. The caller holds mu.
 func (m *Market) keep(q question, a answer) {
-	if _, known := m.kept[q]; !known && len(m.kept) >= maxKept {
+	if len(m.kept) >= maxKept {
 		var oldest question
 		at := a.at
 		for other, kept := range m.kept {

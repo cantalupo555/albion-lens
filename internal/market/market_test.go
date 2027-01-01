@@ -238,3 +238,48 @@ func TestPricesAreAskedOnceAtATime(t *testing.T) {
 		}
 	}
 }
+
+// A newer answer for an item that is kept takes its own place, also when there is no other.
+func TestPricesRenewedWhenFull(t *testing.T) {
+	m, asked, now := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "[]") })
+	of := func(item string) {
+		t.Helper()
+		if _, err := m.Of(context.Background(), america, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	of("renewed")
+	*now = now.Add(time.Minute)
+	of("oldest of the others")
+	for i := range maxKept - 2 {
+		of(fmt.Sprint(i))
+	}
+	*now = now.Add(keepFor - time.Minute)
+	of("renewed")
+	if got := len(asked.requests()); got != maxKept+1 || len(m.kept) != maxKept {
+		t.Fatalf("asked %d times and keeps %d", got, len(m.kept))
+	}
+	if _, ok := m.kept[question{america, "oldest of the others"}]; !ok {
+		t.Error("another answer was dropped")
+	}
+}
+
+func TestPricesOfEachServer(t *testing.T) {
+	services := map[serverdetect.ServerLocation]string{}
+	silver := map[serverdetect.ServerLocation]int64{america: 100, serverdetect.ServerLocationEurope: 200}
+	for server, price := range silver {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, `[{"item_id":"A","city":"Lymhurst","quality":1,"sell_price_min":%d,"sell_price_min_date":"2026-01-01T00:00:00"}]`, price)
+		}))
+		t.Cleanup(s.Close)
+		services[server] = s.URL
+	}
+	m := NewAt(services)
+	for range 2 { // the second time it is the kept answer
+		for server, price := range silver {
+			if got, err := m.Of(context.Background(), server, "A"); err != nil || len(got) != 1 || got[0].Sell.Silver != price {
+				t.Errorf("%s = %+v, %v, want %d", server, got, err, price)
+			}
+		}
+	}
+}
