@@ -357,7 +357,7 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 		Map: h.GetCurrentZone().ClusterIndex, First: now,
 		Amount: amount, Value: amount * stack.value, BlackMarket: amount * stack.blackMarket,
 	})
-	h.countLoot(bag.chest, RunItem{Item: item, Quality: stack.quality, Amount: amount, Value: amount * stack.value}, now)
+	h.countLoot(bag.chest, RunItem{Item: item, Quality: stack.quality, Amount: amount, Value: amount * stack.value, BlackMarket: amount * stack.blackMarket}, now)
 }
 
 // addOthersLoot books an item that someone else took nearby. The game tells neither

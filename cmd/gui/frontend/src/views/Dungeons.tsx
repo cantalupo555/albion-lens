@@ -52,18 +52,28 @@ const ownLoot = (run: DungeonRunDTO): RunLootDTO => ({
 
 const noValue = (loot: RunLootDTO) => loot.items > 0 && loot.unvalued === loot.items;
 
-function LootStat(props: { label: string; loot: RunLootDTO; dollars?: boolean }) {
-  const items = () => plural(props.loot.items, "item", "items");
+function LootStat(props: {
+  label: string;
+  loot: RunLootDTO;
+  dollars?: boolean;
+  blackMarketGain?: number;
+}) {
+  const note = () =>
+    [
+      plural(props.loot.items, "item", "items"),
+      props.loot.unvalued > 0 &&
+        !noValue(props.loot) &&
+        `${formatInt(props.loot.unvalued)} without a value`,
+      props.blackMarketGain && `+${formatInt(props.blackMarketGain)} on the Black Market`,
+    ]
+      .filter(Boolean)
+      .join(", ");
   return (
     <Stat
       label={props.label}
       value={noValue(props.loot) ? "Unknown" : formatInt(props.loot.value)}
       dollars={props.dollars ? dollarsHere(props.loot.value) : undefined}
-      note={
-        props.loot.unvalued > 0 && !noValue(props.loot)
-          ? `${items()}, ${formatInt(props.loot.unvalued)} without a value`
-          : items()
-      }
+      note={note()}
     />
   );
 }
@@ -201,6 +211,13 @@ function ChestList(props: { entered: string; active: boolean }) {
                               .filter(Boolean)
                               .join(" · ")}
                           </span>
+                          <Show when={item().black_market > 0}>
+                            <span
+                              class={`block text-xs ${item().valued && item().black_market > item().value ? "text-gold-bright" : "text-mist"}`}
+                            >
+                              Black Market: {formatInt(item().black_market)} silver
+                            </span>
+                          </Show>
                         </span>
                       </li>
                     )}
@@ -283,7 +300,11 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
           }
         />
         <Stat label="Silver" value={formatInt(props.run.silver)} />
-        <LootStat label="Loot value" loot={ownLoot(props.run)} />
+        <LootStat
+          label="Loot value"
+          loot={ownLoot(props.run)}
+          blackMarketGain={props.run.black_market_gain}
+        />
         <Show when={props.run.party > 1 && props.run.party_loot}>
           {(loot) => <LootStat dollars label="Party loot" loot={loot()} />}
         </Show>

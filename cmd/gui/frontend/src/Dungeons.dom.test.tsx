@@ -34,6 +34,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot: 0,
     loot_value: 0,
     loot_unvalued: 0,
+    black_market_gain: 0,
     party_loot: null,
     greater: false,
     rarity: "",
@@ -110,7 +111,15 @@ describe("Dungeons view", () => {
         rarity: "Epic",
         boss: false,
         items: [
-          { item: "T8_BAG", item_name: "Bag", quality: 1, amount: 1, value: 595_633, valued: true },
+          {
+            item: "T8_BAG",
+            item_name: "Bag",
+            quality: 1,
+            amount: 1,
+            value: 595_633,
+            valued: true,
+            black_market: 0,
+          },
         ],
       },
     ]);
@@ -241,6 +250,22 @@ describe("Dungeons view", () => {
     expect(loot(3, 0, 0)).toBe("0 | 3 items"); // worth less than one
     expect(loot(3, 0, 2)).toBe("0 | 3 items, 2 without a value");
     expect(loot(0, 0, 0)).toBe("0 | 0 items");
+    show({
+      recent_runs: [
+        run({
+          loot: 5,
+          loot_value: 44,
+          loot_unvalued: 2,
+          black_market_gain: 3051,
+          party: 2,
+          party_loot: { items: 9, value: 1500, unvalued: 0 },
+        }),
+      ],
+    });
+    expect(stats()).toMatchObject({
+      "Loot value": "44 | 5 items, 2 without a value, +3,051 on the Black Market",
+      "Party loot": "1,500 | 9 items",
+    });
   });
 
   it("tells the enemies, the entrance and the party that are known", () => {
@@ -480,7 +505,7 @@ describe("chests", () => {
       ...kind,
       opened_at: "2026-12-06T15:03:00Z",
       items: [
-        { ...item, value: 20143, valued: true },
+        { ...item, value: 20143, valued: true, black_market: 23015 },
         {
           ...item,
           item: "T4_SOUL",
@@ -489,6 +514,7 @@ describe("chests", () => {
           amount: 1200,
           value: 155,
           valued: true,
+          black_market: 0,
         },
         {
           ...item,
@@ -498,6 +524,7 @@ describe("chests", () => {
           amount: 3,
           value: 0,
           valued: false,
+          black_market: 0,
         },
       ],
     },
@@ -558,7 +585,7 @@ describe("chests", () => {
       {
         title: "Common Chest20,298 silver",
         items: [
-          "1 × Adept's Bag | Good · 20,143 silver",
+          "1 × Adept's Bag | Good · 20,143 silver | Black Market: 23,015 silver",
           "1,200 × Soul | 155 silver",
           "3 × Rune | Unknown value",
         ],
@@ -583,6 +610,27 @@ describe("chests", () => {
     await settle();
     expect(cards().map((card) => list(card).length)).toEqual([0, 0, 0]);
     expect(buttons()[0]).toBe("Show items false");
+  });
+
+  it("marks what is worth more on the Black Market", async () => {
+    const values = [
+      { value: 20143, valued: true, black_market: 23015 },
+      { value: 20143, valued: true, black_market: 20143 },
+      { value: 20143, valued: true, black_market: 9000 },
+      { value: 0, valued: false, black_market: 9000 },
+    ];
+    const items = values.map((v, quality) => ({ ...item, ...v, quality }));
+    api.getRunChests.mockResolvedValue([{ ...opened[0], items }]);
+    show({ recent_runs: [run({ chests })] });
+    button()?.click();
+    await settle();
+    const lines = [...cards()[0].querySelectorAll("section li span.block:nth-child(3)")];
+    expect(lines.map((l) => [text(l), l.className.includes("gold")])).toEqual([
+      ["Black Market: 23,015 silver", true],
+      ["Black Market: 20,143 silver", false],
+      ["Black Market: 9,000 silver", false],
+      ["Black Market: 9,000 silver", false],
+    ]);
   });
 
   it("does not tell a value that is not known", async () => {

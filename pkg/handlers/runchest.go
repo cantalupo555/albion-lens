@@ -27,6 +27,8 @@ type RunItem struct {
 	Quality int64  `json:"quality,omitempty"`
 	Amount  int64  `json:"amount"`
 	Value   int64  `json:"value,omitempty"` // of all, in ten-thousandths of silver, 0 when it is not known
+	// BlackMarket is like Value, for a sale on the Black Market.
+	BlackMarket int64 `json:"black_market,omitempty"`
 }
 
 // Boss tells whether the chest is the one of a boss.
@@ -35,9 +37,11 @@ func (c RunChest) Boss() bool { return strings.Contains(c.Name, "_BOSS") }
 func (c *RunChest) add(item RunItem) {
 	for i := range c.Items {
 		r := &c.Items[i]
-		if r.Item == item.Item && r.Quality == item.Quality && (r.Value == 0) == (item.Value == 0) {
+		if r.Item == item.Item && r.Quality == item.Quality && (r.Value == 0) == (item.Value == 0) &&
+			(r.BlackMarket == 0) == (item.BlackMarket == 0) {
 			r.Amount += item.Amount
 			r.Value += item.Value
+			r.BlackMarket += item.BlackMarket
 			return
 		}
 	}

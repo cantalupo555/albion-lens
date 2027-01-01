@@ -94,6 +94,7 @@
     "loot": 24,
     "loot_value": 25,
     "loot_unvalued": 26,
+    "black_market_gain": 35,
     "party_loot": {
       "items": 32,
       "value": 33,
@@ -140,6 +141,7 @@
       "loot": 7,
       "loot_value": 8,
       "loot_unvalued": 9,
+      "black_market_gain": 10,
       "party_loot": null,
       "greater": false,
       "rarity": "",

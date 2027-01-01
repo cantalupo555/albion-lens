@@ -37,6 +37,8 @@ type RunItemDTO struct {
 	Amount   int64  `json:"amount"`
 	Value    int64  `json:"value"` // of all, in silver
 	Valued   bool   `json:"valued"`
+	// BlackMarket is like Value, for a sale on the Black Market, 0 when it is not known.
+	BlackMarket int64 `json:"black_market"`
 }
 
 var rarities = []string{"Common", "Uncommon", "Rare", "Legendary"}
@@ -84,6 +86,7 @@ func toRunChestDTOs(chests []handlers.RunChest, itemName, sourceName func(string
 			dto.Items = append(dto.Items, RunItemDTO{
 				Item: item.Item, ItemName: itemName(item.Item), Quality: item.Quality,
 				Amount: item.Amount, Value: item.Value / 10000, Valued: item.Value > 0,
+				BlackMarket: item.BlackMarket / 10000,
 			})
 		}
 		slices.SortStableFunc(dto.Items, func(a, b RunItemDTO) int { return cmp.Compare(b.Value, a.Value) })
