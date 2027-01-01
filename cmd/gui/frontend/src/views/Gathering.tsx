@@ -12,6 +12,7 @@ import ItemIcon from "../components/ItemIcon";
 import PageHeader from "../components/PageHeader";
 import SummaryCard from "../components/SummaryCard";
 import Toggle from "../components/Toggle";
+import { dollarsOn } from "../dollars";
 import { formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { createHistory } from "../history";
 
@@ -23,14 +24,20 @@ const PERIODS: { id: keyof GatheringPeriods; label: string }[] = [
   { id: "all", label: "All" },
 ];
 
-const formatValue = (t: GatheringTotalsDTO) => (t.unvalued === t.amount ? "–" : formatInt(t.value));
+const noValue = (t: GatheringTotalsDTO) => t.unvalued === t.amount;
+const formatValue = (t: GatheringTotalsDTO) => (noValue(t) ? "–" : formatInt(t.value));
 
 /** A rate of less than a minute would only tell how lucky the first hits were. */
-function valuePerHour(t: GatheringTotalsDTO) {
-  if (t.active_ms < 60_000 || t.unvalued === t.amount) {
-    return "–";
+function valuePerHour(t: GatheringTotalsDTO): number | null {
+  if (t.active_ms < 60_000 || noValue(t)) {
+    return null;
   }
-  return formatInt((t.value * 3_600_000) / t.active_ms);
+  return (t.value * 3_600_000) / t.active_ms;
+}
+
+function formatRate(t: GatheringTotalsDTO) {
+  const rate = valuePerHour(t);
+  return rate === null ? "–" : formatInt(rate);
 }
 
 function GroupTable(props: {
@@ -94,7 +101,7 @@ function GroupTable(props: {
                   </Show>
                   <td class="num">{formatValue(g())}</td>
                   <Show when={props.rate}>
-                    <td class="num">{valuePerHour(g())}</td>
+                    <td class="num">{formatRate(g())}</td>
                   </Show>
                 </tr>
               )}
@@ -173,6 +180,7 @@ export default function Gathering() {
                   <SummaryCard
                     label="Estimated value"
                     value={formatValue(now())}
+                    dollars={dollarsOn(c().server, now().value)}
                     note={
                       now().unvalued
                         ? `Without ${formatInt(now().unvalued)} of unknown value`
@@ -181,7 +189,8 @@ export default function Gathering() {
                   />
                   <SummaryCard
                     label="Value per hour"
-                    value={valuePerHour(now())}
+                    value={formatRate(now())}
+                    dollars={dollarsOn(c().server, valuePerHour(now()) ?? 0)}
                     note="Silver, while gathering"
                   />
                   <SummaryCard

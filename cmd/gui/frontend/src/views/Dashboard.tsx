@@ -5,7 +5,7 @@ import EmptyState from "../components/EmptyState";
 import EventLine from "../components/EventLine";
 import PageHeader from "../components/PageHeader";
 import StatCard from "../components/StatCard";
-import { dollarsShown } from "../dollars";
+import { dollarsOn, dollarsShown } from "../dollars";
 import { dungeonName, formatClock, formatDateTime, formatElapsedMs, formatInt } from "../format";
 import { perHour, sessionMs } from "../playSession";
 import { events, snapshot } from "../store";
@@ -47,6 +47,11 @@ export default function Dashboard() {
       total={snapshot().totals[stat.key]}
       since={snapshot().totals_since}
       rate={rate?.()}
+      dollars={
+        stat.key === "silver"
+          ? dollarsOn(session()?.server ?? "", session()?.silver ?? 0)
+          : undefined
+      }
     />
   );
 
