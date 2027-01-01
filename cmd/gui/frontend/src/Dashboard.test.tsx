@@ -39,6 +39,7 @@ function run(partial: Partial<DungeonRunDTO>): DungeonRunDTO {
     loot: 0,
     loot_value: 0,
     loot_unvalued: 0,
+    black_market_gain: 0,
     party_loot: null,
     greater: false,
     rarity: "",

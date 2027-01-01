@@ -616,7 +616,7 @@ func literalSnapshot() Snapshot {
 		},
 		ActiveDungeon: &DungeonRunDTO{
 			EnteredAt: entered.Add(time.Hour), Mode: "Solo", Status: "Active", Tier: 5, Level: 2,
-			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26,
+			Fame: 50, Silver: 10, Respec: 21, RespecSilver: 22, Deaths: 23, Loot: 24, LootValue: 25, LootUnvalued: 26, BlackMarketGain: 35,
 			PartyLoot: &RunLootDTO{Items: 32, Value: 33, Unvalued: 34},
 			Greater:   true, Rarity: "Epic",
 			Map: "Skysand Ridge · T5 · Yellow", Floors: 29, Party: 27, Chests: []ChestCountDTO{{ChestKindDTO: ChestKindDTO{Name: "Rare Chest", Rarity: "Rare", Boss: true}, Count: 31}}, Points: []RunPointsDTO{{Name: "Might", Gained: 28.5}},
@@ -624,7 +624,7 @@ func literalSnapshot() Snapshot {
 		RecentRuns: []DungeonRunDTO{{
 			EnteredAt: entered, ExitedAt: entered.Add(10 * time.Minute),
 			Mode: "Solo", Status: "Done", Tier: 3, Level: -1,
-			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7, LootValue: 8, LootUnvalued: 9,
+			Fame: 4321, Silver: 610, Respec: 12, RespecSilver: 34, Kills: 6, Deaths: 5, Loot: 7, LootValue: 8, LootUnvalued: 9, BlackMarketGain: 10,
 			Points: []RunPointsDTO{}, Chests: []ChestCountDTO{},
 		}},
 		PlaySessions: []PlaySessionDTO{{
@@ -1085,6 +1085,13 @@ func TestBuildSnapshotParty(t *testing.T) {
 	h.OnEvent(1, photon.MapParams{252: int16(events.EventPartyPlayerJoined), 1: []byte("ann4567890123456"), 2: "Ann"})
 	if got, want := BuildSnapshot(src).Party, []PartyMemberDTO{{Name: "Hero", Self: true}, {Name: "Ann"}}; !slices.Equal(got, want) {
 		t.Errorf("party = %+v, want %+v", got, want)
+	}
+}
+
+func TestDungeonBlackMarketGain(t *testing.T) {
+	run := handlers.DungeonRun{Loot: 1, LootValue: 500000, BlackMarketGain: 305199}
+	if got := toDungeonRunDTO(run, nil).BlackMarketGain; got != 30 {
+		t.Errorf("gain = %d, want 30", got)
 	}
 }
 

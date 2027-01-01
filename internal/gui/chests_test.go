@@ -51,16 +51,16 @@ func TestGetRunChests(t *testing.T) {
 	defer svc.Stop()
 	sess.chests = []handlers.RunChest{
 		{Name: "SOLO_CHEST_BOSS", Rarity: 1, OpenedAt: entered, Items: []handlers.RunItem{
-			{Item: "T4_RUNE", Amount: 3}, {Item: "T1_WOOD", Amount: 1, Value: 9999}, {Item: "T4_SOUL", Amount: 2, Value: 1555734}, {Item: "T4_BAG", Quality: 2, Amount: 1, Value: 201432935},
+			{Item: "T4_RUNE", Amount: 3}, {Item: "T1_WOOD", Amount: 1, Value: 9999}, {Item: "T4_SOUL", Amount: 2, Value: 1555734}, {Item: "T4_BAG", Quality: 2, Amount: 1, Value: 201432935, BlackMarket: 230154812},
 		}},
 		{Name: "SOLO_CHEST", OpenedAt: entered},
 	}
 	got, err := json.Marshal(must(svc.GetRunChests(entered)))
 	want := `[{"name":"source SOLO_CHEST_BOSS","rarity":"Uncommon","boss":true,"opened_at":"2026-12-30T21:46:25.239089276Z","items":[` +
-		`{"item":"T4_BAG","item_name":"item T4_BAG","quality":2,"amount":1,"value":20143,"valued":true},` +
-		`{"item":"T4_SOUL","item_name":"item T4_SOUL","quality":0,"amount":2,"value":155,"valued":true},` +
-		`{"item":"T4_RUNE","item_name":"item T4_RUNE","quality":0,"amount":3,"value":0,"valued":false},` +
-		`{"item":"T1_WOOD","item_name":"item T1_WOOD","quality":0,"amount":1,"value":0,"valued":true}]},` +
+		`{"item":"T4_BAG","item_name":"item T4_BAG","quality":2,"amount":1,"value":20143,"valued":true,"black_market":23015},` +
+		`{"item":"T4_SOUL","item_name":"item T4_SOUL","quality":0,"amount":2,"value":155,"valued":true,"black_market":0},` +
+		`{"item":"T4_RUNE","item_name":"item T4_RUNE","quality":0,"amount":3,"value":0,"valued":false,"black_market":0},` +
+		`{"item":"T1_WOOD","item_name":"item T1_WOOD","quality":0,"amount":1,"value":0,"valued":true,"black_market":0}]},` +
 		`{"name":"source SOLO_CHEST","rarity":"Common","boss":false,"opened_at":"2026-12-30T21:46:25.239089276Z","items":[]}]`
 	if err != nil || string(got) != want || !sess.chestsOf.Equal(entered) {
 		t.Errorf("chests of %v = %s, %v", sess.chestsOf, got, err)

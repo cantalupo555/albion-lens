@@ -60,6 +60,7 @@ export interface DungeonRunDTO {
   loot: number;
   loot_value: number; // in silver, of the items with a value
   loot_unvalued: number; // items without one
+  black_market_gain: number; // how much more some of it is worth on the Black Market
   // Of the whole party with the player, near them. Null in the runs of older versions.
   party_loot: RunLootDTO | null;
   greater: boolean; // the larger Mists
@@ -101,6 +102,7 @@ export interface RunItemDTO {
   amount: number;
   value: number; // of all, in silver
   valued: boolean;
+  black_market: number; // like value, for a sale on the Black Market, 0 when unknown
 }
 
 export interface RunPointsDTO {

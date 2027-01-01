@@ -149,6 +149,9 @@ type DungeonRun struct {
 	// silver. LootUnvalued are the items it leaves out, since the game told no value.
 	LootValue    int64 `json:"loot_value,omitempty"`
 	LootUnvalued int64 `json:"loot_unvalued,omitempty"`
+	// BlackMarketGain is how much more than in LootValue the items that are worth more on
+	// the Black Market would give there.
+	BlackMarketGain int64 `json:"black_market_gain,omitempty"`
 	// OthersLoot is what the rest of the party took near the player. It is nil in the runs
 	// of older versions, which did not count it.
 	OthersLoot *RunLoot `json:"others_loot,omitempty"`
@@ -643,6 +646,8 @@ func (h *AlbionHandler) countLoot(chest string, item RunItem, now time.Time) {
 	h.activeRun.LootValue += item.Value
 	if item.Value == 0 {
 		h.activeRun.LootUnvalued += item.Amount
+	} else {
+		h.activeRun.BlackMarketGain += max(0, item.BlackMarket-item.Value)
 	}
 	if i := h.activeRun.findChest(chest); i >= 0 {
 		h.activeRun.Chests[i].add(item)

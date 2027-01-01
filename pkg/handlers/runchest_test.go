@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
@@ -138,13 +140,62 @@ func TestDungeonChests(t *testing.T) {
 func TestRunItems(t *testing.T) {
 	var c RunChest
 	for _, item := range []RunItem{
-		{"A", 1, 2, 20}, {"A", 1, 3, 30}, {"A", 2, 1, 10}, {"A", 1, 4, 0}, {"B", 1, 1, 10}, {"A", 1, 5, 0},
+		{"A", 1, 2, 20, 0}, {"A", 1, 3, 30, 0}, {"A", 2, 1, 10, 0}, {"A", 1, 4, 0, 0}, {"B", 1, 1, 10, 0}, {"A", 1, 5, 0, 0},
+		{"B", 1, 1, 10, 7}, {"B", 1, 2, 20, 14},
 	} {
 		c.add(item)
 	}
-	want := []RunItem{{"A", 1, 5, 50}, {"A", 2, 1, 10}, {"A", 1, 9, 0}, {"B", 1, 1, 10}}
+	want := []RunItem{{"A", 1, 5, 50, 0}, {"A", 2, 1, 10, 0}, {"A", 1, 9, 0, 0}, {"B", 1, 1, 10, 0}, {"B", 1, 3, 30, 21}}
 	if !reflect.DeepEqual(c.Items, want) {
 		t.Errorf("items = %+v", c.Items)
+	}
+}
+
+// The values are for all that was taken, and only what is worth more there is a gain.
+func TestRunBlackMarket(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	enterFrom(h, "@RANDOMDUNGEON@a", "3205")
+	seeChest(h, 5, "SOLO_CHEST")
+	chestState(h, 5, 7, byte(0))
+	for i, values := range [][2]int32{{50000, 70000}, {50000, 30000}, {0, 90000}, {50000, 0}} {
+		sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(11 + i), 1: int16(10 + i), 2: byte(3), 4: values[0], 5: values[1], 7: byte(1)})
+	}
+	takeFromOpen(h, 5, 11, 12, 13, 14)
+	r := h.GetActiveDungeon()
+	if r.BlackMarketGain != 40000 {
+		t.Errorf("gain = %d, want 40000", r.BlackMarketGain)
+	}
+	if len(r.Chests) != 1 {
+		t.Fatalf("chests = %+v", r.Chests)
+	}
+	want := []RunItem{{"#10", 1, 2, 100000, 140000}, {"#11", 1, 2, 100000, 60000}, {"#12", 1, 2, 0, 180000}, {"#13", 1, 2, 100000, 0}}
+	if !reflect.DeepEqual(r.Chests[0].Items, want) {
+		t.Errorf("items = %+v, want %+v", r.Chests[0].Items, want)
+	}
+
+	// Files that are already saved need the same names.
+	h.ExitDungeon(now)
+	path := filepath.Join(t.TempDir(), "runs.json")
+	if err := h.SaveDungeonRuns(path); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, count := range map[string]int{`"black_market_gain": 40000`: 1, `"black_market": 140000`: 1, `"black_market":`: 3} {
+		if got := strings.Count(string(saved), key); got != count {
+			t.Errorf("%s is there %d times, want %d, in %s", key, got, count, saved)
+		}
+	}
+	loaded := NewAlbionHandler()
+	if err := loaded.LoadDungeonRuns(path); err != nil {
+		t.Fatal(err)
+	}
+	runs := loaded.GetDungeonRuns()
+	if len(runs) != 1 || runs[0].BlackMarketGain != 40000 || len(runs[0].Chests) != 1 || !reflect.DeepEqual(runs[0].Chests[0].Items, want) {
+		t.Errorf("loaded = %+v", runs)
 	}
 }
 

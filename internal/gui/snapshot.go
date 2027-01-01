@@ -105,6 +105,8 @@ type DungeonRunDTO struct {
 	Loot         int       `json:"loot"`
 	LootValue    int64     `json:"loot_value"`    // in silver, of the items with a value
 	LootUnvalued int64     `json:"loot_unvalued"` // items without one
+	// BlackMarketGain is how much more some of the items are worth on the Black Market.
+	BlackMarketGain int64 `json:"black_market_gain"`
 	// PartyLoot is what the whole party took near the player, with the player's own. It is
 	// null in the runs of older versions.
 	PartyLoot *RunLootDTO `json:"party_loot"`
@@ -370,30 +372,31 @@ func toDungeonRunDTO(r handlers.DungeonRun, sourceName func(string) string) Dung
 		r.LootUnvalued = int64(r.Loot) // a run from before the value was kept
 	}
 	dto := DungeonRunDTO{
-		EnteredAt:    r.EnteredAt,
-		ExitedAt:     r.ExitedAt,
-		Mode:         r.Mode.String(),
-		Faction:      r.Faction,
-		Tier:         r.Tier,
-		Level:        r.Level,
-		Status:       r.Status.String(),
-		CloseAt:      r.CloseAt,
-		Fame:         r.Fame,
-		Silver:       r.Silver,
-		Respec:       r.Respec,
-		RespecSilver: r.RespecSilver,
-		Kills:        r.Kills,
-		Deaths:       r.Deaths,
-		Loot:         r.Loot,
-		LootValue:    r.LootValue / 10000,
-		LootUnvalued: r.LootUnvalued,
-		Greater:      r.Greater,
-		Rarity:       r.Rarity,
-		Difficulty:   r.Difficulty,
-		Floors:       r.Floors,
-		Party:        r.Party,
-		Points:       []RunPointsDTO{},
-		Chests:       countChests(r.Chests, sourceName),
+		EnteredAt:       r.EnteredAt,
+		ExitedAt:        r.ExitedAt,
+		Mode:            r.Mode.String(),
+		Faction:         r.Faction,
+		Tier:            r.Tier,
+		Level:           r.Level,
+		Status:          r.Status.String(),
+		CloseAt:         r.CloseAt,
+		Fame:            r.Fame,
+		Silver:          r.Silver,
+		Respec:          r.Respec,
+		RespecSilver:    r.RespecSilver,
+		Kills:           r.Kills,
+		Deaths:          r.Deaths,
+		Loot:            r.Loot,
+		LootValue:       r.LootValue / 10000,
+		LootUnvalued:    r.LootUnvalued,
+		BlackMarketGain: r.BlackMarketGain / 10000,
+		Greater:         r.Greater,
+		Rarity:          r.Rarity,
+		Difficulty:      r.Difficulty,
+		Floors:          r.Floors,
+		Party:           r.Party,
+		Points:          []RunPointsDTO{},
+		Chests:          countChests(r.Chests, sourceName),
 	}
 	if o := r.OthersLoot; o != nil {
 		dto.PartyLoot = &RunLootDTO{
