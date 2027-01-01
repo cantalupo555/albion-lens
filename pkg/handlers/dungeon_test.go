@@ -1226,6 +1226,29 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 	}
 }
 
+// The health of an enemy tells the level, also when it comes just before its map.
+func TestLevelFromAnEnemyAheadOfTheMap(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	h.mobDB.Store(&MobDatabase{loaded: true, mobs: []mobEntry{{UniqueName: "T5_MOB_RD_KEEPER_ELEMENTAL", Tier: 5, Health: 1000}},
+		health: gamedata.MobHealth{Levels: []float64{1, 1.5}, Zones: []float64{1}}})
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int32(inGameMobIndexOffset), 14: float32(1500)})
+	now = now.Add(time.Millisecond)
+	enterFrom(h, "@RANDOMDUNGEON@a", "4213")
+	if r := h.GetActiveDungeon(); r == nil || r.Level != 1 || r.Tier != 4 {
+		t.Errorf("run = %+v, want T5.1", r)
+	}
+}
+
+func TestMobBeforeTheGameData(t *testing.T) {
+	h := NewAlbionHandler()
+	h.mobDB.Store(nil)
+	sendEvent(h, events.EventNewMob, photon.MapParams{1: int32(inGameMobIndexOffset)})
+	if r := h.GetActiveDungeon(); r != nil {
+		t.Errorf("run = %+v without the files of the game", r)
+	}
+}
+
 // The times and the maps are those of a recording: the app was opened inside the first
 // Mists, and the enemies of the second came 1 ms before its map.
 func TestMistsFromTheMists(t *testing.T) {
