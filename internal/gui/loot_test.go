@@ -30,8 +30,8 @@ func TestLootMatchesFixture(t *testing.T) {
 		{Name: "Hero", Server: serverdetect.ServerLocationEurope, Current: true, Records: []handlers.Loot{
 			// Out of order, as after the clock was set back.
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 28, 0, 0), Last: at(12, 28, 0, 8), Amount: 10, Value: 10 * 105813},
-			{Item: "T4_BAG", Quality: 3, From: "Rival", Map: "", First: at(10, 1, 9, 0), Last: at(10, 1, 9, 0), Amount: 1, Value: 200000000},
-			{Item: "T5_SPEAR", Quality: 1, From: chest, Map: dungeon, First: at(12, 28, 0, 6), Last: at(12, 28, 0, 6), Amount: 1, Value: 119493369},
+			{Item: "T4_BAG", Quality: 3, From: "Rival", Map: "", First: at(10, 1, 9, 0), Last: at(10, 1, 9, 0), Amount: 1, Value: 200000000, BlackMarket: 120000000},
+			{Item: "T5_SPEAR", Quality: 1, From: chest, Map: dungeon, First: at(12, 28, 0, 6), Last: at(12, 28, 0, 6), Amount: 1, Value: 119493369, BlackMarket: 150007000},
 			{Item: "T1_TOME", From: chest, Map: dungeon, First: at(12, 28, 0, 6), Last: at(12, 28, 0, 6), Amount: 12},
 			{Item: "T4_SOUL", From: mob, Map: "9999-X", First: at(12, 28, 9, 0), Last: at(12, 28, 9, 2), Amount: 2, Value: 2 * 792593},
 			{Item: "T4_RUNE", From: mob, Map: "9999-X", First: at(12, 22, 0, 0), Last: at(12, 22, 0, 0), Amount: 1, Value: 105813},
@@ -123,6 +123,18 @@ func TestLootTotals(t *testing.T) {
 	if want := (15 * time.Minute).Milliseconds(); got.ActiveMs != want {
 		t.Errorf("active = %d, want %d", got.ActiveMs, want)
 	}
+	got = toLootTotalsDTO([]handlers.Loot{
+		{Amount: 2, Value: 50000, BlackMarket: 65000}, {Amount: 3, Value: 50000, BlackMarket: 65000},
+		{Amount: 1, Value: 50000, BlackMarket: 40000}, {Amount: 1, Value: 50000, BlackMarket: 50000},
+		{Amount: 1, BlackMarket: 90000}, {Amount: 1, Value: 50000},
+	}, func(unique string) string { return unique })
+	if got.BlackMarketItems != 5 || got.BlackMarketGain != 3 {
+		t.Errorf("%d items gain %d on the Black Market, want 5 and 3", got.BlackMarketItems, got.BlackMarketGain)
+	}
+}
+
+func TestLootBest(t *testing.T) {
+	got := toLootTotalsDTO([]handlers.Loot{{Item: "T4_RUNE", Value: 50000}}, func(unique string) string { return unique })
 	if got.Best == nil || *got.Best != (LootBestDTO{Name: "T4_RUNE", Value: 5}) {
 		t.Errorf("best = %+v", got.Best)
 	}

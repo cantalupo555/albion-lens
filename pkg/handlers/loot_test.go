@@ -224,8 +224,8 @@ func TestLootOneByOne(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)
 	sendEvent(h, events.EventNewLootChest, photon.MapParams{0: int32(500), 3: "CHEST"})
-	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(1), 1: int16(3045), 2: byte(1), 4: int64(5114768188), 7: byte(4)})
-	sendEvent(h, events.EventNewFurnitureItem, photon.MapParams{0: int32(2), 1: int16(3272), 2: byte(1), 7: int32(24300000)})
+	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(1), 1: int16(3045), 2: byte(1), 4: int64(5114768188), 5: int64(6114768188), 7: byte(4)})
+	sendEvent(h, events.EventNewFurnitureItem, photon.MapParams{0: int32(2), 1: int16(3272), 2: byte(1), 5: int32(77), 7: int32(24300000)}) // only equipment has [5]
 	sendEvent(h, events.EventNewJournalItem, photon.MapParams{0: int32(3), 1: int16(12248), 2: byte(12), 4: int32(55976575), 7: int16(10000)})
 	openContainer(h, 500, 1, 2, 3)
 
@@ -234,7 +234,7 @@ func TestLootOneByOne(t *testing.T) {
 	moveOne(h, byte(1), bagID, ownID)
 	sendEvent(h, events.EventInventoryDeleteItem, photon.MapParams{0: int32(2), 1: byte(3)}) // joined another
 	want := []Loot{
-		{Item: "#3045", Quality: 4, From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1, Value: 5114768188},
+		{Item: "#3045", Quality: 4, From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1, Value: 5114768188, BlackMarket: 6114768188},
 		{Item: "#3272", From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1},
 	}
 	checkCountedLoot(t, h, want...)
@@ -457,7 +457,7 @@ func TestLootWithTheBagOpen(t *testing.T) {
 }
 
 func TestLootRecords(t *testing.T) {
-	base := Loot{Item: "A", Quality: 1, From: "M", Map: "1", Amount: 2, Value: 10}
+	base := Loot{Item: "A", Quality: 1, From: "M", Map: "1", Amount: 2, Value: 10, BlackMarket: 30}
 	other := func(change func(*Loot)) Loot { l := base; change(&l); return l }
 	start := time.Date(2026, 12, 28, 23, 55, 0, 0, time.Local)
 	for name, tc := range map[string]struct {
@@ -471,6 +471,7 @@ func TestLootRecords(t *testing.T) {
 		"quality":       {other(func(l *Loot) { l.Quality = 2 }), time.Minute, -time.Hour, 2},
 		"source":        {other(func(l *Loot) { l.From = "N" }), time.Minute, -time.Hour, 2},
 		"map":           {other(func(l *Loot) { l.Map = "2" }), time.Minute, -time.Hour, 2},
+		"black market":  {other(func(l *Loot) { l.BlackMarket = 0 }), time.Minute, -time.Hour, 2},
 		"next day":      {base, 6 * time.Minute, -time.Hour, 2},
 		"clock back":    {base, -time.Minute, -time.Hour, 2},
 		"just in time":  {base, LootGap - 1 - 10*time.Hour, -24 * time.Hour, 1},
@@ -494,7 +495,7 @@ func TestLootRecords(t *testing.T) {
 			if last := got[len(got)-1]; !last.Last.Equal(second.First) {
 				t.Errorf("last = %v, want %v", last.Last, second.First)
 			}
-			if tc.records == 1 && (got[0].Amount != 4 || got[0].Value != 20 || !got[0].First.Equal(first.First)) {
+			if tc.records == 1 && (got[0].Amount != 4 || got[0].Value != 20 || got[0].BlackMarket != 60 || !got[0].First.Equal(first.First)) {
 				t.Errorf("joined = %+v", got[0])
 			}
 		})
@@ -552,6 +553,16 @@ func TestLootFileFormat(t *testing.T) {
         "last": "2026-12-28T05:24:42Z",
         "amount": 2,
         "value": 238986738
+      },
+      {
+        "item": "T4_BAG",
+        "quality": 2,
+        "map": "3312",
+        "first": "2026-12-28T05:23:42Z",
+        "last": "2026-12-28T05:23:42Z",
+        "amount": 1,
+        "value": 5,
+        "black_market": 7
       }
     ]
   }
@@ -568,7 +579,7 @@ func TestLootFileFormat(t *testing.T) {
 	checkLoot(t, h, Loot{
 		Item: "T5_2H_SPEAR", Quality: 1, From: "KEEPER_SOLO_CHEST_STANDARD", Map: "3312",
 		First: first, Last: first.Add(time.Minute), Amount: 2, Value: 238986738,
-	})
+	}, Loot{Item: "T4_BAG", Quality: 2, Map: "3312", First: first, Last: first, Amount: 1, Value: 5, BlackMarket: 7})
 	if err := h.SaveLoot(path); err != nil {
 		t.Fatal(err)
 	}
