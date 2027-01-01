@@ -1,4 +1,5 @@
 import { Show } from "solid-js";
+import { DOLLARS_HINT } from "../dollars";
 import { formatInt } from "../format";
 import { formatDay } from "../progress";
 
@@ -11,6 +12,8 @@ export default function StatCard(props: {
   /** Local day the total began, empty when unknown. */
   since: string;
   rate?: string;
+  /** What the number of the session is worth, when it is silver. */
+  dollars?: string;
 }) {
   // The total is what Albion Lens saw, not what the character has.
   const since = () => {
@@ -34,6 +37,11 @@ export default function StatCard(props: {
           <span class="text-sm text-gold-bright">{`${props.rate} per hour`}</span>
         </Show>
       </div>
+      <Show when={props.dollars}>
+        <div title={DOLLARS_HINT} class="text-sm text-gold-bright">
+          {props.dollars}
+        </div>
+      </Show>
       <div class={`mt-2 text-xs text-mist ${props.rate ? "flex gap-4" : ""}`}>
         <div>{`Today: ${formatInt(props.today)}`}</div>
         <div>{`${since()}: ${formatInt(props.total)}`}</div>
