@@ -411,3 +411,12 @@ func TestSearchWhileTheGameIsRead(t *testing.T) {
 	}
 	<-done
 }
+
+func TestSearchForgetsThePreviousGame(t *testing.T) {
+	d := &ItemDatabase{}
+	d.LoadGame([]gamedata.Item{{Index: 1, UniqueName: "T4_BAG", Name: "Bag", Category: "bags"}})
+	d.LoadGame([]gamedata.Item{{Index: 1, UniqueName: "T4_CAPE", Name: "Cape", Category: "capes"}})
+	if got := d.Search(Query{Text: "t4", Enchantment: -1}, 9); len(got) != 1 || got[0].UniqueName != "T4_CAPE" {
+		t.Errorf("found %+v", got)
+	}
+}

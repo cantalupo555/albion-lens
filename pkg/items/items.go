@@ -60,7 +60,7 @@ func (d *ItemDatabase) LoadGame(list []gamedata.Item) {
 		d.items[info.UniqueName] = info
 		d.itemsByID[info.Index] = info
 		if info.Name != "" && info.Category != "" {
-			d.searched[info.UniqueName] = searchText(info.displayName())
+			d.searched[info.UniqueName] = " " + searchText(info.displayName()) + " " // so that each word is between spaces
 		}
 	}
 	d.loaded = true
@@ -227,7 +227,7 @@ func (d *ItemDatabase) Search(q Query, limit int) []ItemInfo {
 				m.partial = -1
 				break
 			}
-			if !slices.Contains(strings.Fields(name), word) {
+			if !strings.Contains(name, " "+word+" ") {
 				m.partial++
 			}
 		}
