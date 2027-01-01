@@ -90,13 +90,16 @@ type Data struct {
 	// Sources has the English name of what leaves loot, by what the game sends for
 	// it: @MOB_KEEPER_GIANT for a mob, and the unique name for a chest.
 	Sources map[string]string `json:"sources"`
+	// PremiumGold is how much gold 30 days of Premium cost. It is zero when the
+	// game does not tell.
+	PremiumGold int64 `json:"premium_gold"`
 }
 
 // ErrNotFound means that no folder has the game's data files.
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 9
+const cacheVersion = 10
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -333,6 +336,7 @@ func extract(folder string) (*Data, error) {
 	group.Go(func() (err error) { data.Zones, err = readZones(folder); return err })
 	group.Go(func() error { data.Challenges = readChallenges(folder); return nil })
 	group.Go(func() error { data.MobHealth = readMobHealth(folder); return nil })
+	group.Go(func() error { data.PremiumGold = readPremiumGold(folder); return nil })
 	group.Go(func() error { data.FactionDaily = readFactionDaily(folder); return nil })
 	if err := group.Wait(); err != nil {
 		return nil, err

@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/gold"
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
@@ -45,6 +47,9 @@ type Options struct {
 type Manager struct {
 	opts Options
 
+	gold    *gold.Prices
+	askGold atomic.Bool
+
 	// lifecycleMu serializes Start and Stop. Start may block opening capture
 	// devices; a shutdown must wait for it to finish instead of tearing down a
 	// half-initialized session.
@@ -57,6 +62,7 @@ type Manager struct {
 	paths       *persistPaths
 	coordinator *clusterSaveCoordinator
 	history     *playHistory
+	hint        serverdetect.ServerLocation
 	saveCancel  context.CancelFunc
 	saveWg      sync.WaitGroup
 	watchWg     sync.WaitGroup
@@ -103,6 +109,7 @@ func New(opts Options) *Manager {
 		opts:         opts,
 		svc:          svc,
 		startService: svc.Start,
+		gold:         gold.New(),
 	}
 	m.history = newPlayHistory(m.samplePlay)
 	return m
@@ -142,10 +149,12 @@ func (m *Manager) Start() error {
 		if err := m.history.Load(); err != nil {
 			m.warnf("Warning: could not load the session history: %v", err)
 		}
+		m.loadGoldPrices()
 	}
 	coordinator := m.newClusterCoordinator(svc, paths)
 	m.mu.Lock()
 	m.paths = paths
+	m.hint = hint
 	m.coordinator = coordinator
 	m.mu.Unlock()
 
@@ -209,6 +218,7 @@ func (m *Manager) onPreCapture(h *handlers.AlbionHandler) {
 	if h == nil {
 		return
 	}
+	h.SetGoldPriceCallback(m.seeGoldPrice)
 	m.mu.RLock()
 	paths := m.paths
 	coordinator := m.coordinator
@@ -249,13 +259,17 @@ func (m *Manager) startRegionWatcher(svc *backend.Service, hint serverdetect.Ser
 	}
 }
 
-// startPeriodicSave starts the periodic flush and the play session tracking,
-// and returns the function that cancels both.
+// startPeriodicSave starts the periodic flush, the play session tracking and the
+// gold price tracking, and returns the function that cancels them.
 // The dropped-region warning stays here so the saveState helper remains a pure
 // error return.
 func (m *Manager) startPeriodicSave(svc *backend.Service, paths *persistPaths, watcherActive bool) context.CancelFunc {
 	saveCtx, saveCancel := context.WithCancel(context.Background())
-	m.saveWg.Add(2)
+	m.saveWg.Add(3)
+	go func() {
+		defer m.saveWg.Done()
+		m.trackGold(saveCtx)
+	}()
 	go func() {
 		defer m.saveWg.Done()
 		m.trackPlay(saveCtx)

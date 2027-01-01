@@ -96,6 +96,7 @@ func TestLoadReadsTheGame(t *testing.T) {
 		Sources: map[string]string{
 			"@MOB_T5_MOB_KEEPER": "Keeper", "@MOB_UNDEAD": "Undead Archer", "KEEPER_SOLO_CHEST_STANDARD": "Common Chest",
 		},
+		PremiumGold: 3750,
 	}
 	if !reflect.DeepEqual(data, want) {
 		t.Errorf("got  %+v\nwant %+v", data, want)
@@ -287,6 +288,22 @@ func TestLoadWithoutRanks(t *testing.T) {
 	write(gametest.Factions) // as after an update of the game
 	if data, err := Load(folder); err != nil || len(data.Ranks) != 3 || len(data.FactionDaily) != 3 {
 		t.Errorf("the new file was not read: %+v, %v", data, err)
+	}
+}
+
+func TestLoadWithoutPremiumPrice(t *testing.T) {
+	gametest.Isolate(t)
+	for name, settings := range map[string]string{
+		"cut":      `<gamedata><PremiumPackage days="30" goldcost="3750" />`,
+		"none":     `<gamedata><PremiumPackage days="90" goldcost="10500" /></gamedata>`,
+		"text":     `<gamedata><PremiumPackage days="30" goldcost="much" /></gamedata>`,
+		"negative": `<gamedata><PremiumPackage days="30" goldcost="-1" /></gamedata>`,
+	} {
+		folder := t.TempDir()
+		gametest.Write(t, folder, map[string]string{"gamedata": settings})
+		if data, err := Load(folder); err != nil || len(data.Items) == 0 || data.PremiumGold != 0 {
+			t.Errorf("%s: %d gold, %v", name, data.PremiumGold, err)
+		}
 	}
 }
 
