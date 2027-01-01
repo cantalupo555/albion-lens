@@ -312,7 +312,10 @@ describe("Dungeons view", () => {
     expect(at("2026-12-06T15:01:30Z")).toContain("Entrance closed");
     expect(at("2026-12-06T15:30:00Z")).toContain("30m 0s");
     expect(stats().Fame).toBe("100 | 200 per hour");
-    expect(at("2026-12-06T15:30:00Z", { close_at: NEVER })).toContain("The entrance stays open");
+    const open = at("2026-12-06T15:30:00Z", { mode: "Avalon", close_at: NEVER });
+    expect(open).toContain("The entrance stays open");
+    // The app was opened inside.
+    expect(at("2026-12-06T15:30:00Z", { close_at: NEVER })).not.toMatch(/entrance (stays|close)/i);
   });
 
   it("has no rate in the first minute", () => {
@@ -361,7 +364,7 @@ describe("Dungeons view", () => {
     show({ recent_runs: modes.map((mode) => run({ mode })) });
     expect(names().reverse()).toEqual([
       "Solo Dungeon",
-      "Standard Dungeon",
+      "Group Dungeon",
       "Avalonian Dungeon",
       "Corrupted",
       "Hellgate",

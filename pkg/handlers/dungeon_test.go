@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -758,7 +759,7 @@ func TestDungeonFactionFromMobs(t *testing.T) {
 		sendEvent(h, events.EventNewMob, photon.MapParams{0: int32(1), 1: int16(position + inGameMobIndexOffset)})
 	}
 	faction := func() string { return h.GetActiveDungeon().Faction }
-	h.EnterDungeon(time.Now())
+	enterFrom(h, "@RANDOMDUNGEON@a", "")
 	mob(1) // without the files of the game
 	h.LoadGameData(&gamedata.Data{Mobs: []gamedata.Mob{
 		{UniqueName: "T4_MOB_KEEPER_OUTSIDE", Tier: 4},
@@ -1154,6 +1155,148 @@ func TestOpenedInsideADungeon(t *testing.T) {
 			t.Errorf("%v: a run on a known map", code)
 		}
 	}
+}
+
+// In the recordings these enemies are only seen in Random Dungeons or in the Mists, unlike
+// what they summon, the wisps and the animals of the Roads.
+func TestOpenedInsideByAnEnemy(t *testing.T) {
+	mobs := []mobEntry{
+		{UniqueName: "T5_MOB_RD_KEEPER_ELEMENTAL", Tier: 5, Health: 273},
+		{UniqueName: "T5_MOB_RD_KEEPER_WISP_VETERAN", Tier: 5, Health: 1005},
+		{UniqueName: "T8_MOB_RD_AVALON_MINION_ELITE", Tier: 8, Health: 9956},
+		{UniqueName: "T6_MOB_ROAMING_MISTS_UNDEAD_GHOUL", Tier: 6},
+		{UniqueName: "T5_MOB_CAMP_MISTS_MORGANA_SOLDIER", Tier: 5},
+		{UniqueName: "T1_MOB_HIDE_MISTS_WOLPERTINGER", Tier: 1},
+	}
+	wants := []DungeonRun{
+		{Mode: DungeonModeSolo, Tier: 4, Faction: "Keeper"},
+		{Mode: DungeonModeStandard, Tier: 4, Faction: "Keeper"},
+		{Mode: DungeonModeAvalon, Tier: 7, Faction: "Avalon"},
+		{Mode: DungeonModeMists, Tier: 5},
+		{Mode: DungeonModeMists, Tier: 4},
+		{Mode: DungeonModeMists, Tier: -1},
+	}
+	others := []mobEntry{
+		{UniqueName: "T6_MOB_RD_KEEPER_PEBBLE_SUMMON", Tier: 6, Health: 885},
+		{UniqueName: "T5_MOB_KEEPER_ELEMENTAL", Tier: 5, Health: 273},
+		{UniqueName: "T4_MOB_UNIQUE_MISTS_PORTAL_WISP_DUO", Tier: 4},
+		{UniqueName: "T6_MOB_CRITTER_HIDE_MISTCOUGAR", Tier: 6},
+	}
+	start := func() (*AlbionHandler, func(mob int)) {
+		h := NewAlbionHandler()
+		h.mobDB.Store(&MobDatabase{loaded: true, mobs: append(slices.Clone(mobs), others...)})
+		return h, func(mob int) {
+			sendEvent(h, events.EventNewMob, photon.MapParams{1: int32(inGameMobIndexOffset + mob)})
+		}
+	}
+	for mob, want := range wants {
+		h, see := start()
+		see(mob)
+		see(mob)
+		r := h.GetActiveDungeon()
+		if r == nil || r.Mode != want.Mode || r.Tier != want.Tier || r.Faction != want.Faction || len(h.GetDungeonRuns()) != 1 {
+			t.Fatalf("%s: run = %+v of %d, want %+v", mobs[mob].UniqueName, r, len(h.GetDungeonRuns()), want)
+		}
+		if !r.CloseAt.IsZero() {
+			t.Errorf("%s: closes at %v without an entry", mobs[mob].UniqueName, r.CloseAt)
+		}
+		if want.Mode != DungeonModeMists {
+			enterFrom(h, "@RANDOMDUNGEON@b", "@RANDOMDUNGEON@a")
+			if r := h.GetActiveDungeon(); r.CloseAt.IsZero() != (want.Mode == DungeonModeAvalon) { // the enemy was just ahead of the map
+				t.Errorf("%s: closes at %v after the entry", mobs[mob].UniqueName, r.CloseAt)
+			}
+			if r := h.GetActiveDungeon(); r == nil || len(h.GetDungeonRuns()) != 1 {
+				t.Errorf("another floor is another run: %+v of %d", r, len(h.GetDungeonRuns()))
+			}
+		}
+		enterFrom(h, "4213", "")
+		see(mob)
+		if h.GetActiveDungeon() != nil || len(h.GetDungeonRuns()) != 1 {
+			t.Error("a run on a known map")
+		}
+	}
+	h, see := start()
+	for i := range others {
+		see(len(mobs) + i)
+	}
+	see(len(mobs) + len(others)) // not in the files
+	see(1 - inGameMobIndexOffset)
+	if r := h.GetActiveDungeon(); r != nil {
+		t.Errorf("run = %+v without an enemy of its own", r)
+	}
+}
+
+// The times and the maps are those of a recording: the app was opened inside the first
+// Mists, and the enemies of the second came 1 ms before its map.
+func TestMistsFromTheMists(t *testing.T) {
+	now := fameDay1
+	h := NewAlbionHandler()
+	h.nowFunc = func() time.Time { return now }
+	h.mobDB.Store(&MobDatabase{loaded: true, mobs: []mobEntry{
+		{UniqueName: "T5_MOB_CAMP_MISTS_MORGANA_SOLDIER", Tier: 5},
+		{UniqueName: "T6_MOB_ROAMING_MISTS_MORGANA_CULTIST", Tier: 6},
+		{UniqueName: "T7_MOB_ROAMING_MISTS_MORGANA_CULTIST", Tier: 7},
+		{UniqueName: "T1_MOB_HIDE_MISTS_WOLPERTINGER", Tier: 1},
+	}})
+	see := func(mob int) {
+		sendEvent(h, events.EventNewMob, photon.MapParams{1: int32(inGameMobIndexOffset + mob)})
+	}
+	join := func(cluster, last string) {
+		now = now.Add(time.Millisecond)
+		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Hero", 8: cluster, 65: last, 66: last})
+	}
+	check := func(when string, want ...DungeonRun) {
+		t.Helper()
+		runs := h.GetDungeonRuns()
+		if len(runs) != len(want) {
+			t.Fatalf("%s: %d runs, want %d", when, len(runs), len(want))
+		}
+		for i, r := range runs {
+			if r.Mode != DungeonModeMists || r.Map != want[i].Map || r.Tier != want[i].Tier {
+				t.Errorf("%s: run %d is %v of tier %d from %q, want %d from %q", when, i, r.Mode, r.Tier, r.Map, want[i].Tier, want[i].Map)
+			}
+		}
+	}
+	see(0)
+	now = now.Add(8 * time.Minute)
+	check("opened inside", DungeonRun{Tier: 4})
+	see(1)
+	see(2)
+	join("@MISTS@b", "4213")
+	check("the second", DungeonRun{Tier: 4, Map: "4213"}, DungeonRun{Tier: 6, Map: "4213"})
+	now = now.Add(time.Minute)
+	see(3) // an animal
+	join("@MISTS@c", "4213")
+	check("the third", DungeonRun{Tier: 4, Map: "4213"}, DungeonRun{Tier: 6, Map: "4213"}, DungeonRun{Tier: -1, Map: "4213"})
+	see(1)
+	now = now.Add(mapAhead - time.Millisecond)
+	join("@MISTS@d", "4213") // these were seen on the map before
+	now = now.Add(time.Minute)
+	join("4000", "4000")
+	now = now.Add(time.Minute)
+	join("@MISTS@e", "4000") // the one before did not lead here
+	runs := h.GetDungeonRuns()
+	if r := runs[2]; r.Tier != 5 {
+		t.Errorf("the third lost its tier: %d", r.Tier)
+	}
+	if r := runs[3]; r.Tier != -1 || r.Map != "4213" {
+		t.Errorf("the fourth has the tier %d from %q", r.Tier, r.Map)
+	}
+
+	h.ResetPersistedState()
+	h.currentZone = ZoneInfo{}
+	for range 50 {
+		now = now.Add(mapAhead)
+		see(0)
+	}
+	if len(h.mobsAhead) != 1 {
+		t.Errorf("%d mobs are kept", len(h.mobsAhead))
+	}
+	for _, cluster := range []string{"5000", "@MISTS@f"} { // out to another map, and in again
+		now = now.Add(time.Minute)
+		join(cluster, "5000")
+	}
+	check("another visit", DungeonRun{Tier: 4}, DungeonRun{Tier: -1, Map: "5000"})
 }
 
 // In a recording the exit of the Ancient Lands came 2 ms before their map. The app was

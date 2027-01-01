@@ -65,10 +65,11 @@ export function formatUptime(totalSeconds: number): string {
   return `${pad2(m)}m ${pad2(sec)}s`;
 }
 
-// As StatisticsAnalysis calls them, by the names of the backend.
+// As StatisticsAnalysis calls them, by the names of the backend. It says Standard for the
+// Group one, which does not tell it from the Solo one.
 const DUNGEON_NAMES: Record<string, string> = {
   Solo: "Solo Dungeon",
-  Group: "Standard Dungeon",
+  Group: "Group Dungeon",
   Avalon: "Avalonian Dungeon",
   Corrupted: "Corrupted",
   HellGate: "Hellgate",

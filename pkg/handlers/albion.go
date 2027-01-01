@@ -539,6 +539,7 @@ type AlbionHandler struct {
 	// is lazy: mode/faction from shrine/chest events, tier from mob events.
 	dungeonMu   sync.Mutex
 	dungeonRuns []*DungeonRun
+	mobsAhead   []mobAhead
 	activeRun   *DungeonRun
 
 	// Kill/death log of the local player's events, persisted to disk. The
@@ -731,6 +732,7 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 		h.enterFloor(newZone.ClusterIndex)
 	default:
 		h.enterDungeon(now, mode, cmp.Or(newZone.Source, prev.ClusterIndex), newZone.ClusterIndex)
+		h.readMobsAhead(now)
 	}
 
 	h.notifyEvent("zone", "", &ZoneEventData{
@@ -1943,12 +1945,28 @@ func (h *AlbionHandler) handleNewMob(params photon.Params) {
 		return
 	}
 	h.handleWisp(params)
+	now, health := h.nowFunc(), number(params, 14)
+	h.dungeonMu.Lock()
+	h.mobsAhead = slices.DeleteFunc(h.mobsAhead, func(m mobAhead) bool { return now.Sub(m.seen) >= mapAhead })
+	h.mobsAhead = append(h.mobsAhead, mobAhead{mobIndex, health, now})
+	h.dungeonMu.Unlock()
+	h.readMob(mobIndex, health)
+}
+
+// readMob takes what a mob in sight tells about the map.
+func (h *AlbionHandler) readMob(mobIndex int, health int64) {
 	mobs := h.mobDB.Load()
-	tier := mobs.GetRandomDungeonMobTier(mobIndex)
-	if tier >= 0 {
+	if mists, tier := mobs.MistsMob(mobIndex); mists {
+		h.noticeInside(MapTypeMists)
 		h.UpdateActiveRunTier(tier)
 	}
-	h.updateFromMob(mobs.RandomDungeonMode(mobIndex), mobs.RandomDungeonLevel(mobIndex, number(params, 14)))
+	tier := mobs.GetRandomDungeonMobTier(mobIndex)
+	if tier >= 0 {
+		// What they summon is also seen elsewhere, but it has no tier here.
+		h.noticeInside(MapTypeRandomDungeon)
+		h.UpdateActiveRunTier(tier)
+	}
+	h.updateFromMob(mobs.RandomDungeonMode(mobIndex), mobs.RandomDungeonLevel(mobIndex, health))
 	if faction := mobs.RandomDungeonFaction(mobIndex); faction != "" {
 		h.UpdateActiveRunFaction(faction)
 	}
