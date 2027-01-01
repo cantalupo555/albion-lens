@@ -631,6 +631,9 @@ it("shows what was gained and lost of the infamy", async () => {
       daily: null,
     },
   });
+  const todayClass = () =>
+    [...document.querySelectorAll("p")].find((p) => /^[+−]\d+ today$/.test(p.textContent ?? ""))
+      ?.className;
   const bars = () =>
     [...document.querySelectorAll("svg[aria-label^=Infamy] rect")].slice(-2).map((bar) => ({
       top: Number(bar.getAttribute("y")),
@@ -639,6 +642,7 @@ it("shows what was gained and lost of the infamy", async () => {
     }));
   await open({ characters: [hero({ points: infamy(-160) })] });
   expect(text()).toContain("Infamy27,400−160 todayWhat you have now");
+  expect(todayClass()).toContain("text-red-200");
   click("Infamy");
   expect(charts()).toContain("Infamy: −60 in 30 days");
   const [gain, loss] = bars();
@@ -652,6 +656,7 @@ it("shows what was gained and lost of the infamy", async () => {
 
   await open({ characters: [hero({ points: infamy(6) })] });
   expect(text()).toContain("Infamy27,400+6 todayWhat you have now");
+  expect(todayClass()).toContain("text-gold-bright");
   expect(bars().map((bar) => [bar.bottom, bar.lost])).toEqual([
     [146, false],
     [146, false],

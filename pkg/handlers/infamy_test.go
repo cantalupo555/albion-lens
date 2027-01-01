@@ -13,7 +13,7 @@ func TestInfamy(t *testing.T) {
 	now := fameDay1
 	h := gatheringHandler(&now)
 	sendFame(h, 1000, 0) // a character without fame has no history
-	join := func(cluster string, infamy int32) {
+	join := func(cluster string, infamy any) {
 		h.OnResponse(events.OperationJoin, 0, "", photon.MapParams{0: gatherer, 2: "Hero", 8: cluster,
 			36: map[any]any{byte(1): infamy, byte(2): int16(857), byte(3): int16(2175)}})
 	}
@@ -49,6 +49,11 @@ func TestInfamy(t *testing.T) {
 	check("a loss found on the next map", 27400, -163, -94)
 	change(gatherer, byte(1), 27403, 3)
 	check("outside", 27403, -160, -94)
+	join("4000", nil)
+	check("a map without the total", 27403, -160, -94)
+	h.localObject = 0 // as in the middle of a map change
+	change(int32(78), byte(1), 27406, 3)
+	check("before the object is known", 27406, -157, -94)
 }
 
 func TestInfamyBeforeTheFirstMap(t *testing.T) {

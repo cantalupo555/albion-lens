@@ -216,8 +216,8 @@ describe("series", () => {
     }
   });
 
-  it("follows every standing from its own first day", () => {
-    for (const metric of STANDINGS) {
+  it("follows every standing and the infamy from their own first day", () => {
+    for (const metric of [...STANDINGS, "infamy"] as const) {
       const points = {
         since: "",
         total: 50,
