@@ -47,6 +47,8 @@ type Loot struct {
 	// Value is the game's estimate for Amount at the time, in ten-thousandths of
 	// silver, 0 when it is not known.
 	Value int64 `json:"value,omitempty"`
+	// BlackMarket is like Value, for a sale on the Black Market. Only equipment has it.
+	BlackMarket int64 `json:"black_market,omitempty"`
 }
 
 // lootHistory has what each character of one server took, in the order it began.
@@ -78,8 +80,8 @@ func (f *lootHistory) add(name string, l Loot) {
 		if r.By != l.By || r.Item != l.Item || r.Quality != l.Quality || r.From != l.From || r.Map != l.Map {
 			continue
 		}
-		if (r.Value == 0) != (l.Value == 0) {
-			continue // together, the value would look like the one of the whole amount
+		if (r.Value == 0) != (l.Value == 0) || (r.BlackMarket == 0) != (l.BlackMarket == 0) {
+			continue // together, a value would look like the one of the whole amount
 		}
 		if pause := now.Sub(r.Last); pause < 0 || pause >= LootGap || r.First.Before(f.newFrom) {
 			break
@@ -87,6 +89,7 @@ func (f *lootHistory) add(name string, l Loot) {
 		r.Last = now
 		r.Amount += l.Amount
 		r.Value += l.Value
+		r.BlackMarket += l.BlackMarket
 		if l.ByGuild != "" { // it may not have been known before
 			r.ByGuild, r.ByAlliance = l.ByGuild, l.ByAlliance
 		}
@@ -131,8 +134,9 @@ func (f *lootHistory) split(now time.Time) {
 
 // itemStack is a stack of items that the game described.
 type itemStack struct {
-	item, amount, quality, value int64   // value is of one, in ten-thousandths of silver
-	active, passive              []int64 // the spells chosen in equipment
+	item, amount, quality int64
+	value, blackMarket    int64   // of one, in ten-thousandths of silver, 0 when unknown
+	active, passive       []int64 // the spells chosen in equipment
 }
 
 // wholeStack asks for all of a stack, whose size may not be known yet.
@@ -192,11 +196,13 @@ func (h *AlbionHandler) handleChestSource(params photon.Params) {
 }
 
 // handleItemStack keeps a stack of items: [0] is its object, [1] the item, [2] how
-// many and [4] the value of one. Equipment has its quality in [7] and the spells that
-// are chosen in it in [9] and [10], where other kinds have something else.
+// many and [4] the value of one. Equipment has its value on the Black Market in [5], its
+// quality in [7] and the spells that are chosen in it in [9] and [10], where other kinds
+// have something else.
 func (h *AlbionHandler) handleItemStack(params photon.Params, equipment bool) {
 	s := itemStack{item: number(params, 1), amount: number(params, 2), value: max(0, number(params, 4))}
 	if equipment {
+		s.blackMarket = max(0, number(params, 5))
 		s.quality = number(params, 7)
 		s.active, s.passive = numbers(params, 9), numbers(params, 10)
 	}
@@ -349,7 +355,7 @@ func (h *AlbionHandler) takeLocked(bag *openBag, object int64) {
 	h.loot.add(name, Loot{
 		Item: item, Quality: stack.quality, From: bag.from,
 		Map: h.GetCurrentZone().ClusterIndex, First: now,
-		Amount: amount, Value: amount * stack.value,
+		Amount: amount, Value: amount * stack.value, BlackMarket: amount * stack.blackMarket,
 	})
 	h.countLoot(bag.chest, RunItem{Item: item, Quality: stack.quality, Amount: amount, Value: amount * stack.value}, now)
 }

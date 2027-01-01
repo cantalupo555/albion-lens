@@ -89,17 +89,53 @@ it("shows today first, with totals and what was taken last on top", async () => 
     ["Items", "25", "From mobs, chests and players"],
   ]);
   const rows = table("loot-items");
-  expect(rows.map((row) => row.slice(0, 6))).toEqual([
-    ["Item", "Quality", "Amount", "Est. value", "From", "Map"],
-    ["name of T4_SOUL", "–", "2", "158", "name of @MOB_KEEPER", "9999-X"],
-    ["name of T4_RUNE", "–", "10", "105", "name of @MOB_KEEPER", "9999-X"],
-    ["name of T5_SPEAR", "Normal", "1", "11,949", "name of SOLO_CHEST", "Random Dungeon"],
-    ["name of T1_TOME", "–", "12", "–", "name of SOLO_CHEST", "Random Dungeon"],
+  expect(rows.map((row) => row.slice(0, 7))).toEqual([
+    ["Item", "Quality", "Amount", "Est. value", "Black Market", "From", "Map"],
+    ["name of T4_SOUL", "–", "2", "158", "–", "name of @MOB_KEEPER", "9999-X"],
+    ["name of T4_RUNE", "–", "10", "105", "–", "name of @MOB_KEEPER", "9999-X"],
+    ["name of T5_SPEAR", "Normal", "1", "11,949", "15,000", "name of SOLO_CHEST", "Random Dungeon"],
+    ["name of T1_TOME", "–", "12", "–", "–", "name of SOLO_CHEST", "Random Dungeon"],
   ]);
-  expect(rows[0]?.[6]).toBe("When");
-  expect(rows[1]?.[6]).toBe(formatDateTime("2026-12-28T09:02:00Z")); // the last one, not the first
+  expect(rows[0]?.[7]).toBe("When");
+  expect(rows[1]?.[7]).toBe(formatDateTime("2026-12-28T09:02:00Z")); // the last one, not the first
   const icons = [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
   expect(icons[0]).toBe("/icons/T4_SOUL.png");
+});
+
+it("tells what is worth more on the Black Market", async () => {
+  await open(read());
+  const gold = () =>
+    [...document.querySelectorAll("td.num.text-gold-bright")].map((cell) => cell.textContent);
+  expect(text()).toContain(
+    "1 item is worth about 3,051 silver more on the Black Market, before taxes.",
+  );
+  expect(gold()).toEqual(["15,000"]);
+  press("All"); // also has one that is worth less there
+  expect(text()).toContain("12,000");
+  expect(gold()).toEqual(["15,000"]);
+  press("Last session");
+  expect(text()).not.toContain("on the Black Market, before taxes");
+  dispose?.();
+  document.body.replaceChildren();
+  const data = read();
+  Object.assign(data.characters[0]?.periods.today as LootTotalsDTO, { black_market_items: 2 });
+  const records = data.characters[0]?.records ?? [];
+  Object.assign(records[1] as object, { black_market: records[1]?.value }); // the same in both
+  Object.assign(records[3] as object, { black_market: 500 }); // without a common value
+  await open(data);
+  press("Today");
+  expect(table("loot-items").map((row) => row[4])).toEqual([
+    "Black Market",
+    "–",
+    "105",
+    "15,000",
+    "500",
+  ]);
+  expect(gold()).toEqual(["15,000"]);
+  expect(text()).toContain("2 items are worth about 3,051 silver more");
+  click("Others' loot");
+  expect(text()).not.toContain("silver more on");
+  expect(table("loot-items")[0]).not.toContain("Black Market");
 });
 
 it("tells the value in dollars, only with the prices of the same server", async () => {
@@ -161,11 +197,12 @@ it("changes the period", async () => {
     ["25", 4],
   ]);
   press("All");
-  expect(table("loot-items").at(-1)?.slice(0, 6)).toEqual([
+  expect(table("loot-items").at(-1)?.slice(0, 7)).toEqual([
     "name of T4_BAG",
     "Outstanding",
     "1",
     "20,000",
+    "12,000",
     "name of Rival",
     "Unknown",
   ]);
@@ -268,7 +305,7 @@ it("tells when the source is not known", async () => {
     data.characters[0].records[0].from_name = "";
   }
   await open(data);
-  expect(table("loot-items")[1]?.[4]).toBe("Unknown");
+  expect(table("loot-items")[1]?.[5]).toBe("Unknown");
 });
 
 const search = (value: string) => {
@@ -366,7 +403,7 @@ it("searches what the table shows, and not the codes", async () => {
   expect(found().status).toBe("");
   search("unknown");
   press("All");
-  expect(table("loot-items").at(-1)?.[5]).toBe("Unknown"); // the map
+  expect(table("loot-items").at(-1)?.[6]).toBe("Unknown"); // the map
 });
 
 const tab = (label: string) => {

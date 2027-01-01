@@ -38,6 +38,8 @@ function valuePerHour(t: LootTotalsDTO): number | null {
   return (t.value * 3_600_000) / t.active_ms;
 }
 
+const sellsBetter = (r: LootRecordDTO) => r.valued && r.black_market > r.value;
+
 const recordKey = (r: LootRecordDTO) =>
   [r.first, r.by, r.item, r.quality, r.from, r.map].join("\n");
 
@@ -164,6 +166,11 @@ function LootTable(props: {
               <th scope="col" class="num">
                 Est. value
               </th>
+              <Show when={!props.others}>
+                <th scope="col" class="num">
+                  Black Market
+                </th>
+              </Show>
               <th scope="col">From</th>
               <th scope="col">Map</th>
               <th scope="col">When</th>
@@ -190,6 +197,11 @@ function LootTable(props: {
                   </Show>
                   <td class="num">{formatInt(r().amount)}</td>
                   <td class="num">{r().valued ? formatInt(r().value) : "–"}</td>
+                  <Show when={!props.others}>
+                    <td class={`num ${sellsBetter(r()) ? "font-medium text-gold-bright" : ""}`}>
+                      {r().black_market ? formatInt(r().black_market) : "–"}
+                    </td>
+                  </Show>
                   <td class={r().from === props.me ? "font-medium text-gold-bright" : ""}>
                     {sourceOf(r(), props.me)}
                   </td>
@@ -364,6 +376,11 @@ function OwnCards(props: { totals: LootTotalsDTO; server: string }) {
   );
 }
 
+function blackMarketText(t: LootTotalsDTO) {
+  const items = `${formatInt(t.black_market_items)} ${t.black_market_items === 1 ? "item is" : "items are"}`;
+  return `${items} worth about ${formatInt(t.black_market_gain)} silver more on the Black Market, before taxes.`;
+}
+
 type Whose = "mine" | "others";
 
 const TABS: { id: Whose; label: string }[] = [
@@ -405,7 +422,17 @@ function LootPanel(props: {
         </Show>
       }
     >
-      <Show when={props.others} fallback={<OwnCards totals={now()} server={props.server} />}>
+      <Show
+        when={props.others}
+        fallback={
+          <>
+            <OwnCards totals={now()} server={props.server} />
+            <Show when={now().black_market_gain > 0}>
+              <p class="mt-4 text-sm">{blackMarketText(now())}</p>
+            </Show>
+          </>
+        }
+      >
         <p class="mt-4 text-xs text-mist">
           The game tells only what people near you take, so this may not be all of it. From a chest
           shared by your party, it shows what is taken after you open it. “Party” means that it was
@@ -441,7 +468,7 @@ export default function Loot() {
     <div class="mx-auto w-full max-w-6xl p-6">
       <PageHeader
         title="Loot"
-        description="What you and the people near you took from bags and chests with Albion Lens open. The value is the game's estimate at the time, or the closest one known for the same item, not what a sale gives."
+        description="What you and the people near you took from bags and chests with Albion Lens open. The values are the game's estimates at the time, or the closest one known for the same item, not what a sale gives. Only equipment has one for the Black Market."
       >
         <CharacterSelect characters={characters()} selected={character()} onPick={setPicked} />
       </PageHeader>

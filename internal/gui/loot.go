@@ -57,6 +57,10 @@ type LootTotalsDTO struct {
 	Value   int64 `json:"value"` // silver
 	// Unvalued is the part of Amount without a known value.
 	Unvalued int64 `json:"unvalued"`
+	// BlackMarketItems is the part of Amount that is worth more on the Black Market than
+	// in Value, and BlackMarketGain how much more, in silver.
+	BlackMarketItems int64 `json:"black_market_items"`
+	BlackMarketGain  int64 `json:"black_market_gain"`
 	// ActiveMs is the time from the first to the last item, without the long pauses.
 	ActiveMs int64 `json:"active_ms"`
 	// Best is the item worth the most by itself, or null when no value is known.
@@ -103,6 +107,8 @@ type LootRecordDTO struct {
 	Amount     int64     `json:"amount"`
 	Value      int64     `json:"value"` // silver, for Amount
 	Valued     bool      `json:"valued"`
+	// BlackMarket is like Value, for a sale on the Black Market, 0 when it is not known.
+	BlackMarket int64 `json:"black_market"`
 }
 
 // GetLoot returns what every character took. Like GetProgress, it reads files, so it
@@ -155,6 +161,7 @@ func toLootDTO(characters []session.CharacterLoot, err error, now, started time.
 				Map: l.Map, MapName: handlers.MapDisplay(l.Map),
 				First: l.First, Last: l.Last,
 				Amount: l.Amount, Value: l.Value / 10000, Valued: l.Value > 0,
+				BlackMarket: l.BlackMarket / 10000,
 			})
 		}
 		return dto
@@ -206,7 +213,7 @@ func lootOfPeriod(records []handlers.Loot, period string, now, started time.Time
 func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) LootTotalsDTO {
 	t := LootTotalsDTO{Records: len(records), Takers: []LootTakerDTO{}}
 	takers := make(map[string]int) // where each one is in t.Takers
-	var value, best int64
+	var value, best, gain int64
 	var bestItem string
 	var active activeTime
 	for _, l := range records {
@@ -216,6 +223,10 @@ func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) Loot
 			t.Unvalued += l.Amount
 		} else if one := l.Value / max(1, l.Amount); one > best {
 			best, bestItem = one, l.Item
+		}
+		if l.Value > 0 && l.BlackMarket > l.Value {
+			t.BlackMarketItems += l.Amount
+			gain += l.BlackMarket - l.Value
 		}
 		active.add(l.First, l.Last, handlers.LootGap)
 		if l.By == "" && !l.Party {
@@ -245,7 +256,7 @@ func toLootTotalsDTO(records []handlers.Loot, itemName func(string) string) Loot
 	slices.SortFunc(t.Takers, func(a, b LootTakerDTO) int {
 		return cmp.Or(cmp.Compare(b.Amount, a.Amount), cmp.Compare(a.Name, b.Name))
 	})
-	t.Value = value / 10000
+	t.Value, t.BlackMarketGain = value/10000, gain/10000
 	t.ActiveMs = active.total().Milliseconds()
 	if best > 0 {
 		t.Best = &LootBestDTO{Name: itemName(bestItem), Value: best / 10000}

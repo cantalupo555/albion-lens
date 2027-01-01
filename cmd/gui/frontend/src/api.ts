@@ -464,6 +464,8 @@ export interface LootTotalsDTO {
   amount: number;
   value: number; // silver, as the game estimated it
   unvalued: number; // the part of amount without a known value
+  black_market_items: number; // the part of amount worth more on the Black Market
+  black_market_gain: number; // how much more, in silver
   active_ms: number; // without the long pauses
   best: LootBestDTO | null; // null when no value is known
   takers: LootTakerDTO[]; // the ones with the most first, empty in the own loot
@@ -500,6 +502,7 @@ export interface LootRecordDTO {
   amount: number;
   value: number; // silver, for amount
   valued: boolean;
+  black_market: number; // like value, for a sale on the Black Market, 0 when unknown
 }
 
 export interface CharacterLootDTO extends LootListDTO {
