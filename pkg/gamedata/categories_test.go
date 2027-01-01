@@ -63,3 +63,16 @@ func TestMenu(t *testing.T) {
 		t.Errorf("menu = %+v\nwant %+v", got, want)
 	}
 }
+
+// One without an ID is left out, and then the ones inside it have nothing above them.
+func TestCategoryWithoutTheOneAbove(t *testing.T) {
+	var categories []Category
+	element := func(id string) xml.StartElement {
+		return xml.StartElement{Attr: []xml.Attr{{Name: xml.Name{Local: "id"}, Value: id}}}
+	}
+	addCategory(&categories, 0, element(""))
+	addCategory(&categories, 1, element("axe"))
+	if len(categories) != 0 {
+		t.Errorf("categories = %+v", categories)
+	}
+}
