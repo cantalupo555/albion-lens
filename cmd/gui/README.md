@@ -31,7 +31,7 @@ that opens its page (`internal/update`). Only builds stamped with
 ## Silver in dollars
 
 The app tells what silver would cost in the shop, such as what the character has or
-what a dungeon gave, by the price of 30 days of Premium: `premiumUSD` in `internal/gui/dollars.go`, which has to
+what a dungeon or gathering gave, by the price of 30 days of Premium: `premiumUSD` in `internal/gui/dollars.go`, which has to
 be changed by hand when the shop does. The gold that Premium costs comes from the
 installed game. The gold price comes from the game, when the player opens the gold
 market or the Premium window, and from the Albion Online Data Project once an hour

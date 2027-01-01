@@ -5,12 +5,13 @@ import { fileURLToPath } from "node:url";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { GatheringDTO } from "./api";
+import type { GatheringDTO, GatheringTotalsDTO } from "./api";
 
 const api = vi.hoisted(() => ({ getGathering: vi.fn() }));
 vi.mock("./api", () => api);
 
 import { REFRESH_MS } from "./history";
+import { applySnapshot, emptySnapshot } from "./store";
 import Gathering from "./views/Gathering";
 
 // Written by the backend's test, so that both sides agree on the format.
@@ -35,6 +36,8 @@ afterEach(() => {
   dispose?.();
   dispose = undefined;
   document.body.replaceChildren();
+  applySnapshot(emptySnapshot());
+  flush();
   vi.useRealTimers();
   api.getGathering.mockReset();
 });
@@ -160,4 +163,35 @@ it("keeps the period for the next visit, apart from the one of the loot", async 
   document.body.replaceChildren();
   await open(read());
   expect(chosen()).toEqual(["Last session"]);
+});
+
+it("tells the value in dollars, only with the prices of the same server", async () => {
+  const on = (server: string) => {
+    const dollars = {
+      premium_usd: 14.95,
+      premium_silver: 37_076_250,
+      gold_price: 9887,
+      seen_at: "2027-01-01T03:37:08Z",
+    };
+    applySnapshot({ ...emptySnapshot(), server: { name: server, known: true }, dollars });
+    flush();
+  };
+  const data = read();
+  const first = data.characters[0];
+  const today = first?.periods.today as GatheringTotalsDTO;
+  Object.assign(today, { value: 1_000_000, active_ms: 1_800_000 });
+  await open(data);
+  on(first?.server ?? "");
+  expect(cards().slice(0, 2)).toEqual([
+    ["Estimated value", "1,000,000", "≈ US$0.40", "Without 5 of unknown value"],
+    ["Value per hour", "2,000,000", "≈ US$0.81", "Silver, while gathering"],
+  ]);
+  expect(text().split("US$")).toHaveLength(3);
+  on("Other");
+  expect(text()).not.toContain("US$");
+  Object.assign(today, { active_ms: 1000 });
+  api.getGathering.mockResolvedValue(structuredClone(data));
+  await settle(REFRESH_MS);
+  on(first?.server ?? "");
+  expect(cards()[1]).toEqual(["Value per hour", "–", "Silver, while gathering"]);
 });
