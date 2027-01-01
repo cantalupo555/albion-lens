@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/cantalupo555/albion-lens/pkg/events"
@@ -170,6 +172,30 @@ func TestRunBlackMarket(t *testing.T) {
 	want := []RunItem{{"#10", 1, 2, 100000, 140000}, {"#11", 1, 2, 100000, 60000}, {"#12", 1, 2, 0, 180000}, {"#13", 1, 2, 100000, 0}}
 	if !reflect.DeepEqual(r.Chests[0].Items, want) {
 		t.Errorf("items = %+v, want %+v", r.Chests[0].Items, want)
+	}
+
+	// Files that are already saved need the same names.
+	h.ExitDungeon(now)
+	path := filepath.Join(t.TempDir(), "runs.json")
+	if err := h.SaveDungeonRuns(path); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, count := range map[string]int{`"black_market_gain": 40000`: 1, `"black_market": 140000`: 1, `"black_market":`: 3} {
+		if got := strings.Count(string(saved), key); got != count {
+			t.Errorf("%s is there %d times, want %d, in %s", key, got, count, saved)
+		}
+	}
+	loaded := NewAlbionHandler()
+	if err := loaded.LoadDungeonRuns(path); err != nil {
+		t.Fatal(err)
+	}
+	runs := loaded.GetDungeonRuns()
+	if len(runs) != 1 || runs[0].BlackMarketGain != 40000 || len(runs[0].Chests) != 1 || !reflect.DeepEqual(runs[0].Chests[0].Items, want) {
+		t.Errorf("loaded = %+v", runs)
 	}
 }
 
