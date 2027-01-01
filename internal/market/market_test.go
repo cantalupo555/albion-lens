@@ -139,7 +139,7 @@ func TestPricesThatFail(t *testing.T) {
 			fmt.Fprint(w, body)
 		}
 	}
-	m, asked, _ := serve(t, writes(http.StatusOK, "{"))
+	m, asked, now := serve(t, writes(http.StatusOK, "{"))
 	fails := func(step, want string) {
 		t.Helper()
 		if _, err := m.Of(context.Background(), america, "A"); err == nil || !strings.Contains(err.Error(), want) {
@@ -149,6 +149,12 @@ func TestPricesThatFail(t *testing.T) {
 	fails("not JSON", "could not get the prices")
 	asked.answers(writes(http.StatusTooManyRequests, ""))
 	fails("too many", "try again in a few minutes")
+	*now = now.Add(restFor - time.Second)
+	fails("still resting", "try again in a few minutes")
+	if got := len(asked.requests()); got != 2 {
+		t.Errorf("asked %d times while the service rests, want 2", got)
+	}
+	*now = now.Add(time.Second)
 	asked.answers(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/other", http.StatusFound) })
 	fails("another address", "302")
 	asked.answers(writes(http.StatusOK, strings.Repeat(" ", maxBytes)+"[]"))
@@ -281,5 +287,17 @@ func TestPricesOfEachServer(t *testing.T) {
 				t.Errorf("%s = %+v, %v, want %d", server, got, err, price)
 			}
 		}
+	}
+}
+
+func TestPricesKeptAtTheSameTime(t *testing.T) {
+	m, _, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "[]") })
+	for i := range maxKept + 5 {
+		if _, err := m.Of(context.Background(), america, fmt.Sprint(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(m.kept) != maxKept {
+		t.Errorf("keeps %d answers, want %d", len(m.kept), maxKept)
 	}
 }

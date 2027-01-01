@@ -5,6 +5,7 @@ package market
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ const (
 
 	// The service keeps its answers for some minutes, and refuses who asks too much.
 	keepFor = 5 * time.Minute
+	restFor = time.Minute // after it refused
 	maxKept = 500
 
 	// maxAhead is how much the clock of the computer may be behind.
@@ -71,7 +73,8 @@ type Market struct {
 
 	mu    sync.Mutex
 	kept  map[question]answer
-	asked map[question]chan struct{} // closed once the answer came
+	asked map[question]chan struct{}                // closed once the answer came
+	rest  map[serverdetect.ServerLocation]time.Time // until when nothing is asked, after too many questions
 }
 
 // New returns a market that has asked nothing yet.
@@ -89,8 +92,11 @@ func NewAt(services map[serverdetect.ServerLocation]string) *Market {
 		now:   time.Now,
 		kept:  make(map[question]answer),
 		asked: make(map[question]chan struct{}),
+		rest:  make(map[serverdetect.ServerLocation]time.Time),
 	}
 }
+
+var errTooMany = errors.New("the service had too many questions, try again in a few minutes")
 
 // Of returns the known prices of an item, by its unique name, in all qualities. It sends
 // only that name.
@@ -119,6 +125,10 @@ func (m *Market) Of(ctx context.Context, server serverdetect.ServerLocation, ite
 		}
 		m.mu.Lock()
 	}
+	if m.now().Before(m.rest[server]) {
+		m.mu.Unlock()
+		return nil, fmt.Errorf("could not get the prices: %w", errTooMany)
+	}
 	answered := make(chan struct{})
 	m.asked[q] = answered
 	m.mu.Unlock()
@@ -129,6 +139,9 @@ func (m *Market) Of(ctx context.Context, server serverdetect.ServerLocation, ite
 	defer m.mu.Unlock()
 	delete(m.asked, q)
 	close(answered)
+	if errors.Is(err, errTooMany) {
+		m.rest[server] = m.now().Add(restFor)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("could not get the prices: %w", err)
 	}
@@ -141,9 +154,9 @@ func (m *Market) Of(ctx context.Context, server serverdetect.ServerLocation, ite
 func (m *Market) keep(q question, a answer) {
 	if len(m.kept) >= maxKept {
 		var oldest question
-		at := a.at
+		var at time.Time
 		for other, kept := range m.kept {
-			if !kept.at.After(at) {
+			if oldest == (question{}) || kept.at.Before(at) {
 				oldest, at = other, kept.at
 			}
 		}
@@ -169,7 +182,7 @@ func (m *Market) ask(ctx context.Context, address, item string) ([]Price, error)
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusTooManyRequests:
-		return nil, fmt.Errorf("the service had too many questions, try again in a few minutes")
+		return nil, errTooMany
 	default:
 		return nil, fmt.Errorf("the answer was %s", response.Status)
 	}
