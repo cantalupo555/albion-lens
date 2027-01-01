@@ -207,6 +207,21 @@ it("stops asking once it is closed", async () => {
   expect(api.searchItems).not.toHaveBeenCalled();
 });
 
+it("does not ask again when the menu comes after it is closed", async () => {
+  let late: (menu: unknown) => void = () => {};
+  api.getMarketCategories.mockReturnValueOnce(
+    new Promise((resolve) => {
+      late = resolve;
+    }),
+  );
+  open();
+  dispose?.();
+  dispose = undefined;
+  late([]);
+  await settle(RETRY_MS * 3);
+  expect(api.getMarketCategories).toHaveBeenCalledTimes(1);
+});
+
 it.each(["answer", "error"])("leaves out an %s that comes after a newer search", async (kind) => {
   let late: (answer: unknown) => void = () => {};
   api.searchItems.mockReturnValueOnce(
@@ -229,12 +244,12 @@ it.each(["answer", "error"])("leaves out an %s that comes after a newer search",
 
 it("shows the prices of each city, and marks the best recent ones", async () => {
   api.getMarketPrices.mockResolvedValue([
+    price("Lymhurst", { quality: 2, sell: offer(50) }),
     price("Lymhurst", { sell: offer(4000, 0.5), buy: offer(2000) }),
     price("Martlock", { sell: offer(3000, 30), buy: offer(9000, 72) }),
     price("Thetford", { sell: offer(3500) }),
     price("Black Market", { sell: offer(100), buy: offer(3600, 2) }),
     price("Bridgewatch", { sell: offer(3500, 48) }), // as cheap as the best one, but old
-    price("Lymhurst", { quality: 2, sell: offer(50) }),
   ]);
   open();
   type("bag");
@@ -250,6 +265,10 @@ it("shows the prices of each city, and marks the best recent ones", async () => 
   ]);
   expect(gold()).toEqual(["3,500", "3,600"]);
   expect(button("Bag")?.getAttribute("aria-pressed")).toBe("true");
+  expect([...document.querySelectorAll("fieldset button")].map((b) => b.textContent)).toEqual([
+    "Normal",
+    "Good",
+  ]);
   await click("Good");
   expect(rows()).toEqual([["Lymhurst", "501 h ago", "–"]]);
 
@@ -269,6 +288,7 @@ it("asks again for another server or item, and never mixes the answers", async (
     }),
   );
   open();
+  expect(document.querySelector("select")?.value).toBe("Europe");
   type("a");
   await settle(TYPING_MS);
   await click("Bag");
@@ -280,6 +300,10 @@ it("asks again for another server or item, and never mixes the answers", async (
   expect(text()).toContain("No known price.");
   choose(0, "Asia");
   await settle();
+  // Another server of the game does not change what the user chose.
+  applySnapshot({ ...emptySnapshot(), server: { name: "Americas", known: true } });
+  flush();
+  expect(document.querySelector("select")?.value).toBe("Asia");
   expect(api.getMarketPrices.mock.calls).toEqual([
     ["Europe", "T4_BAG"],
     ["Europe", "T4_CAPE"],
@@ -326,11 +350,12 @@ it("knows what is recent", () => {
   expect(RECENT_MS).toBe(86_400_000); // the page says 24 hours
   expect(best(RECENT_MS)).toEqual({ sell: 5, buy: 5 });
   expect(best(RECENT_MS + 1)).toEqual({ sell: undefined, buy: undefined });
-  expect([0, 59, 60, 47 * 60, 48 * 60].map((m) => ageText(m * 60_000))).toEqual([
+  expect([0, 59.5, 60, 47.9 * 60, 48 * 60, 71 * 60].map((m) => ageText(m * 60_000))).toEqual([
     "0 min ago",
     "59 min ago",
     "1 h ago",
     "47 h ago",
+    "2 days ago",
     "2 days ago",
   ]);
 });

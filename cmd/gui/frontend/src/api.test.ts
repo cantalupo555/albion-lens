@@ -178,13 +178,21 @@ describe("api runtime wrappers", () => {
     await expect(getMarketCategories()).resolves.toEqual(h.nextValue);
     h.nextValue = { items: [], more: false };
     await expect(searchItems("bag", "bags", 4, 1)).resolves.toEqual(h.nextValue);
-    h.nextValue = [];
-    await expect(getMarketPrices("Asia", "T4_BAG")).resolves.toEqual([]);
+    h.nextValue = [{ place: "Lymhurst", quality: 1, sell: null, buy: null }];
+    await expect(getMarketPrices("Asia", "T4_BAG")).resolves.toEqual(h.nextValue);
     expect(h.byNameCalls).toEqual([
       [`${service}GetMarketCategories`],
       [`${service}SearchItems`, "bag", "bags", 4, 1],
       [`${service}GetMarketPrices`, "Asia", "T4_BAG"],
     ]);
+    for (const call of [
+      () => getMarketCategories(),
+      () => searchItems("bag", "", 0, -1),
+      () => getMarketPrices("Asia", "T4_BAG"),
+    ]) {
+      h.nextError = new Error("boom");
+      await expect(call()).rejects.toThrow("boom");
+    }
   });
 
   it("passes on what the update calls answer", async () => {

@@ -350,6 +350,7 @@ func TestSearch(t *testing.T) {
 	}{
 		{Query{Text: "bag", Enchantment: -1}, 9, "UNIQUE_BAG T4_BAG T4_BAG@1 T5_BAG T3_BAGUETTE"},
 		{Query{Text: "bag", Enchantment: -1}, 2, "UNIQUE_BAG T4_BAG"},
+		{Query{Text: "bag", Enchantment: -1}, -1, ""},
 		{Query{Text: "BAG adepts", Enchantment: -1}, 9, "T4_BAG T4_BAG@1"},
 		{Query{Text: "Adept’s", Enchantment: -1}, 9, "T4_BAG T4_BAG@1"},
 		{Query{Text: "t4.1", Enchantment: -1}, 9, "T4_BAG@1"},

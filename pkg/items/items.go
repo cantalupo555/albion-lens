@@ -240,8 +240,9 @@ func (d *ItemDatabase) Search(q Query, limit int) []ItemInfo {
 		return cmp.Or(cmp.Compare(a.partial, b.partial), cmp.Compare(a.Tier, b.Tier),
 			cmp.Compare(a.Enchantment, b.Enchantment), cmp.Compare(a.Name, b.Name), cmp.Compare(a.UniqueName, b.UniqueName))
 	})
-	out := make([]ItemInfo, 0, min(limit, len(found)))
-	for _, m := range found[:min(limit, len(found))] {
+	found = found[:max(0, min(limit, len(found)))]
+	out := make([]ItemInfo, 0, len(found))
+	for _, m := range found {
 		out = append(out, m.ItemInfo)
 	}
 	return out
