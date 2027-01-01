@@ -81,6 +81,37 @@ func TestSilverSource(t *testing.T) {
 	checkSilver(t, got, "Hero 92 from Mob")
 }
 
+// The values of a run in the game, where the bags of a chest were opened at once.
+func TestRunSilverWithoutBags(t *testing.T) {
+	h, now, _ := silverHandler()
+	take := func(source int32) { sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(109), 2: source}) }
+	check := func(want, total int64) {
+		t.Helper()
+		if r := h.GetActiveDungeon(); r == nil || r.Silver != want || h.GetTotalSilver() != total {
+			t.Errorf("run = %+v of a total of %d, want %d of %d", r, h.GetTotalSilver(), want, total)
+		}
+	}
+	grabSilver(h, int32(109), "Hero", 250000000)
+	take(109) // without a run
+	enterFrom(h, "@HELLDUNGEON@a", "4000")
+	grabSilver(h, int32(109), "Hero", 2060000)
+	take(128)
+	check(206, 25206)
+	grabSilver(h, int32(109), "Hero", 250000000)
+	take(109)
+	check(206, 50206)
+	grabSilver(h, int32(77), "Other", 250000000)
+	sendEvent(h, events.EventTakeSilver, photon.MapParams{0: int32(77), 2: int32(77)})
+	check(206, 50206)
+
+	// The bag was opened just before the next run.
+	grabSilver(h, int32(109), "Hero", 250000000)
+	*now = now.Add(time.Millisecond)
+	enterFrom(h, "@MISTS@a", "4000")
+	take(109)
+	check(0, 75206)
+}
+
 func TestSilverWithoutSource(t *testing.T) {
 	h, now, got := silverHandler()
 	// The source did not come, and any later event shows that.

@@ -80,8 +80,22 @@ func (h *AlbionHandler) handleSilverSource(code events.EventCode, params photon.
 	case !found || source == 0:
 	case source == taker:
 		waiting.data.LootedFrom = silverFromBag
+		if waiting.data.Counted {
+			h.leaveBagOut(waiting.data.Amount, waiting.at)
+		}
 	default:
 		waiting.data.LootedFrom = silverFromGround
 	}
 	h.notifyEvent("silver", "", waiting.data)
+}
+
+// leaveBagOut takes the silver of an opened bag out of the active run. A bag found there is
+// already in the value of its loot, and another one is not a gain of the run.
+func (h *AlbionHandler) leaveBagOut(amount int64, opened time.Time) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	// A run that began later never had it.
+	if r := h.activeRun; r != nil && !r.EnteredAt.After(opened) {
+		r.snapSilver += amount
+	}
 }
