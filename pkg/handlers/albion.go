@@ -1964,6 +1964,9 @@ func (h *AlbionHandler) readMob(mobIndex int, health int64) {
 		h.noticeInside(MapTypeMists)
 		h.UpdateActiveRunTier(tier)
 	}
+	if mobs.AncientLandsMob(mobIndex) {
+		h.noticeInside(MapTypeAncientLands)
+	}
 	tier := mobs.GetRandomDungeonMobTier(mobIndex)
 	if tier >= 0 {
 		// What they summon is also seen elsewhere, but it has no tier here.

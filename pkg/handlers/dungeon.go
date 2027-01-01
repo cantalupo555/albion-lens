@@ -359,6 +359,16 @@ func (db *MobDatabase) MistsMob(mobIndex int) (mists bool, tier int) {
 	return strings.Contains(name, "_MISTS_") && !strings.Contains(name, "_PORTAL_WISP"), -1
 }
 
+// AncientLandsMob tells whether a mob only lives in the Ancient Lands. In the recordings all
+// the enemies there are such ones, but for what they summon.
+func (db *MobDatabase) AncientLandsMob(mobIndex int) bool {
+	if db == nil {
+		return false
+	}
+	i := mobIndex - inGameMobIndexOffset
+	return i >= 0 && i < len(db.mobs) && strings.Contains(db.mobs[i].UniqueName, "_MOB_DA_")
+}
+
 // isReliableRandomDungeonTierMob mirrors MobsData.IsReliableRandomDungeonTierMob.
 func isReliableRandomDungeonTierMob(mob mobEntry) bool {
 	if mob.Tier < 1 || mob.Tier > 8 || mob.UniqueName == "" {
