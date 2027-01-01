@@ -2,11 +2,13 @@ package gold
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -104,7 +106,7 @@ func TestRefreshWithoutAPrice(t *testing.T) {
 		},
 	} {
 		p, asked, now := serve(t, answer)
-		_ = p.Set(america, Price{Silver: 9887, At: noon.Add(-time.Hour)})
+		p.Set(america, Price{Silver: 9887, At: noon.Add(-time.Hour)})
 		for _, step := range []struct {
 			after time.Duration
 			asked int
@@ -123,9 +125,7 @@ func TestTheNewestPriceStays(t *testing.T) {
 	p, _, _ := serve(t, nil)
 	set := func(step string, silver int64, at time.Time, want int64) {
 		t.Helper()
-		if err := p.Set(america, Price{Silver: silver, At: at}); err != nil {
-			t.Fatal(err)
-		}
+		p.Set(america, Price{Silver: silver, At: at})
 		check(t, p, step, want)
 	}
 	check(t, p, "start", 0)
@@ -134,9 +134,7 @@ func TestTheNewestPriceStays(t *testing.T) {
 	set("the next hour", 9880, noon, 9880)
 	set("zero", 0, noon.Add(time.Minute), 9880)
 	set("future", 1, noon.Add(2*time.Hour), 9880)
-	if err := p.Set(serverdetect.ServerLocationUnknown, Price{Silver: 5, At: noon}); err != nil {
-		t.Fatal(err)
-	}
+	p.Set(serverdetect.ServerLocationUnknown, Price{Silver: 5, At: noon})
 	if got, ok := p.Of(serverdetect.ServerLocationUnknown); ok {
 		t.Errorf("price without a server = %+v", got)
 	}
@@ -148,7 +146,8 @@ func TestPricesAreKept(t *testing.T) {
 	if err := p.Load(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Set(america, Price{Silver: 9887, At: noon}); err != nil {
+	p.Set(america, Price{Silver: 9887, At: noon})
+	if err := p.Save(); err != nil {
 		t.Fatal(err)
 	}
 	again, _, _ := serve(t, nil)
@@ -164,15 +163,75 @@ func TestPricesAreKept(t *testing.T) {
 	}
 	check(t, early, "clock set back", 0)
 
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+	write := func(content string) {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"UserData-AMERICA":{"silver":9887}}`)
+	timeless, _, _ := serve(t, nil)
+	if err := timeless.Load(path); err != nil {
 		t.Fatal(err)
 	}
+	check(t, timeless, "without a time", 0)
+
+	write("{")
 	broken, _, _ := serve(t, nil)
 	if broken.Load(path) == nil {
 		t.Error("no error for a broken file")
 	}
-	if err := broken.Set(america, Price{Silver: 1, At: noon}); err != nil {
+	broken.Set(america, Price{Silver: 1, At: noon})
+	if err := broken.Save(); err != nil {
 		t.Error(err)
 	}
-	check(t, broken, "after a broken file", 1)
+	fixed, _, _ := serve(t, nil)
+	if err := fixed.Load(path); err != nil {
+		t.Error(err)
+	}
+	check(t, fixed, "after a broken file", 1)
+
+	// Nothing new, nothing written.
+	write("kept")
+	if err := broken.Save(); err != nil {
+		t.Error(err)
+	}
+	if content, _ := os.ReadFile(path); string(content) != "kept" {
+		t.Errorf("wrote %q without a new price", content)
+	}
+}
+
+func TestRefreshStopsWithItsContext(t *testing.T) {
+	p, asked, _ := serve(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := p.Refresh(ctx, america); !errors.Is(err, context.Canceled) || *asked != 0 {
+		t.Errorf("error = %v, asked %d times", err, *asked)
+	}
+}
+
+// Only useful with the race detector, which the CI runs.
+func TestPricesAtTheSameTime(t *testing.T) {
+	p, _, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[{"price":9870,"timestamp":"2027-01-01T12:00:00"}]`)
+	})
+	if err := p.Load(filepath.Join(t.TempDir(), "gold.json")); err != nil {
+		t.Fatal(err)
+	}
+	// Each one apart, since a lock of the others could put them in order.
+	var wg sync.WaitGroup
+	for _, use := range []func(i int){
+		func(int) { _ = p.Refresh(context.Background(), america) },
+		func(int) { _ = p.Refresh(context.Background(), america) },
+		func(i int) { p.Set(america, Price{Silver: int64(i + 1), At: noon.Add(time.Duration(i) * time.Second)}) },
+		func(int) { p.Of(america) },
+		func(int) { _ = p.Save() },
+	} {
+		wg.Go(func() {
+			for i := range 200 {
+				use(i)
+			}
+		})
+	}
+	wg.Wait()
+	check(t, p, "the newest", 200)
 }

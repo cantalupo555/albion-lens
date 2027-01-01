@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,6 +39,11 @@ func TestSnapshotDollars(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "albion-lens", "server-hint.txt"), []byte("Americas"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	old := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Second)
+	prices := fmt.Sprintf(`{"UserData-AMERICA":{"silver":9000,"at":%q}}`, old.Format(time.RFC3339))
+	if err := os.WriteFile(filepath.Join(root, "albion-lens", "gold-prices.json"), []byte(prices), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	mgr := session.New(session.Options{
 		BackendOptions: []backend.Option{backend.WithDevice("albion-lens-nonexistent-device-xyz")},
 	})
@@ -46,11 +52,19 @@ func TestSnapshotDollars(t *testing.T) {
 	if got := dollars(); got != nil {
 		t.Errorf("dollars before the start = %+v", got)
 	}
+	for _, on := range []bool{true, false} {
+		if handle.SetAskGoldPrice(on); mgr.AsksGoldPrice() != on {
+			t.Errorf("the choice %v did not reach the session", on)
+		}
+	}
 	_ = handle.Start() // capture fails, but the handler is there
 	h := mgr.Service().Handler()
-	h.LoadGameData(&gamedata.Data{PremiumGold: 3750})
 	if got := dollars(); got != nil {
-		t.Errorf("dollars without a gold price = %+v", got)
+		t.Errorf("dollars without the price of Premium = %+v", got)
+	}
+	h.LoadGameData(&gamedata.Data{PremiumGold: 3750})
+	if got := dollars(); got == nil || got.GoldPrice != 9000 || got.SeenAt != old.Format(time.RFC3339) {
+		t.Errorf("dollars with the price of the last run = %+v, want it of %v", got, old)
 	}
 	h.OnResponse(1, 0, "", photon.MapParams{0: int64(98870000), 253: int16(248)})
 	got := dollars()

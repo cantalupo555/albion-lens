@@ -569,11 +569,13 @@ func readPremiumGold(folder string) int64 {
 	err := parseFile(folder, settingsFile, func(decoder *xml.Decoder) error {
 		return eachElement(decoder, func(_ int, element xml.StartElement) {
 			if element.Name.Local == "PremiumPackage" && attribute(element, "days") == "30" {
-				gold, _ = strconv.ParseInt(attribute(element, "goldcost"), 10, 64)
+				if cost, err := strconv.ParseInt(attribute(element, "goldcost"), 10, 32); err == nil && cost > 0 {
+					gold = cost
+				}
 			}
 		})
 	})
-	if err != nil || gold < 0 {
+	if err != nil {
 		return 0
 	}
 	return gold

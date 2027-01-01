@@ -35,4 +35,6 @@ func TestGoldPrice(t *testing.T) {
 		}
 	}
 	h.OnResponse(events.OperationGoldMarket, 0, "", nil) // must not panic
+	h.SetGoldPriceCallback(nil)
+	h.OnResponse(1, 0, "", market) // neither
 }

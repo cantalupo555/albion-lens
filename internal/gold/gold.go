@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -41,8 +42,10 @@ type Price struct {
 	At     time.Time `json:"at"`
 }
 
+// valid leaves out the ones without a time by being newer than none, so the caller must
+// compare it with the known one.
 func (p Price) valid(now time.Time) bool {
-	return p.Silver > 0 && !p.At.IsZero() && p.At.Before(now.Add(maxAhead))
+	return p.Silver > 0 && p.At.Before(now.Add(maxAhead))
 }
 
 // Prices has the last price of each server. It is safe for concurrent use.
@@ -54,6 +57,7 @@ type Prices struct {
 	mu    sync.Mutex
 	path  string // empty when nothing is kept
 	known map[string]Price
+	dirty bool                                      // known has a price that is not in path
 	next  map[serverdetect.ServerLocation]time.Time // when the service may be asked again
 }
 
@@ -97,18 +101,29 @@ func (p *Prices) Of(server serverdetect.ServerLocation) (Price, bool) {
 	return price, ok && server.IsKnown()
 }
 
-// Set keeps a price, unless a newer one is known.
-func (p *Prices) Set(server serverdetect.ServerLocation, price Price) error {
+// Set takes a price, unless a newer one is known. It writes nothing, so the capture
+// may call it: Save does that.
+func (p *Prices) Set(server serverdetect.ServerLocation, price Price) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !server.IsKnown() || !price.valid(p.now()) || !price.At.After(p.known[server.DirName()].At) {
-		return nil
+		return
 	}
 	p.known[server.DirName()] = price
-	if p.path == "" {
+	p.dirty = true
+}
+
+// Save writes the prices that came since the last time. After a failure the next price
+// tries again.
+func (p *Prices) Save() error {
+	p.mu.Lock()
+	path, known, dirty := p.path, maps.Clone(p.known), p.dirty
+	p.dirty = false
+	p.mu.Unlock()
+	if path == "" || !dirty {
 		return nil
 	}
-	return storage.Save(p.path, p.known)
+	return storage.Save(path, known)
 }
 
 // Refresh asks the service for the price of a server when it is time to. It sends
@@ -134,7 +149,8 @@ func (p *Prices) Refresh(ctx context.Context, server serverdetect.ServerLocation
 	p.mu.Lock()
 	p.next[server] = now.Add(askEvery)
 	p.mu.Unlock()
-	return p.Set(server, price)
+	p.Set(server, price)
+	return nil
 }
 
 func (p *Prices) ask(ctx context.Context, address string) (Price, error) {

@@ -550,7 +550,8 @@ export interface DollarsDTO {
   seen_at: string; // when gold had that price
 }
 
-const METHOD_SET_DOLLARS = "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDollars";
+export const METHOD_SET_DOLLARS =
+  "github.com/cantalupo555/albion-lens/internal/gui.Service.SetDollars";
 
 /** Chooses whether the app asks for the gold price, which the dollars need. */
 export function setDollars(on: boolean): Promise<void> {

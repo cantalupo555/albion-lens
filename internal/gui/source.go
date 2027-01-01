@@ -107,11 +107,14 @@ func (s managerSource) OnlineStatus() <-chan bool        { return s.mgr.Service(
 func (s managerSource) Snapshot() Snapshot {
 	snap := BuildSnapshot(s.mgr.Service())
 	snap.PlaySessions = toPlaySessionDTOs(s.mgr.PlaySessions(maxSnapshotSessions))
-	handler := s.mgr.Service().Handler()
-	if price, ok := s.mgr.GoldPrice(); ok && handler != nil && handler.PremiumGold() > 0 {
+	var premium int64 // read once, since the user can choose another game meanwhile
+	if handler := s.mgr.Service().Handler(); handler != nil {
+		premium = handler.PremiumGold()
+	}
+	if price, ok := s.mgr.GoldPrice(); ok && premium > 0 {
 		snap.Dollars = &DollarsDTO{
 			PremiumUSD:    premiumUSD,
-			PremiumSilver: handler.PremiumGold() * price.Silver,
+			PremiumSilver: premium * price.Silver,
 			GoldPrice:     price.Silver,
 			SeenAt:        price.At.Format(time.RFC3339),
 		}

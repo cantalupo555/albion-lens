@@ -1,7 +1,9 @@
 package session
 
 import (
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,9 +54,11 @@ func TestManagerGoldPrice(t *testing.T) {
 	}
 
 	m := start()
+	m.SetAskGoldPrice(true)
+	m.SetAskGoldPrice(false)
 	time.Sleep(goldPollInterval + 500*time.Millisecond)
 	if asked.Load() != 0 || price(m) != 0 {
-		t.Errorf("asked %d times without being told to", asked.Load())
+		t.Errorf("asked %d times while it is off", asked.Load())
 	}
 	m.SetAskGoldPrice(true)
 	for end := time.Now().Add(3 * goldPollInterval); price(m) == 0 && time.Now().Before(end); {
@@ -73,5 +77,52 @@ func TestManagerGoldPrice(t *testing.T) {
 	defer m.Stop()
 	if got := price(m); got != 9887 {
 		t.Errorf("price %d in the next run, want 9887", got)
+	}
+}
+
+func TestManagerGoldPriceOfTheDetectedServer(t *testing.T) {
+	now := time.Now()
+	detector := serverdetect.NewDetector(serverdetect.WithNowFunc(func() time.Time { return now }))
+	m := New(Options{})
+	m.Service().SetDetectorForTest(detector)
+	m.seeGoldPrice(1)
+	if got, ok := m.GoldPrice(); ok {
+		t.Errorf("price %+v without a server", got)
+	}
+	for range 2 {
+		detector.DetectFromIP(net.ParseIP("5.45.187.1"))
+		now = now.Add(time.Minute)
+	}
+	m.seeGoldPrice(15176)
+	if got, ok := m.gold.Of(serverdetect.ServerLocationAsia); !ok || got.Silver != 15176 {
+		t.Errorf("price of Asia = %+v, %v", got, ok)
+	}
+	if got, _ := m.GoldPrice(); got.Silver != 15176 {
+		t.Errorf("price %+v, want the one of Asia", got)
+	}
+}
+
+// Closing the app must not wait for an answer.
+func TestManagerStopsWhileAsking(t *testing.T) {
+	asked, done := make(chan struct{}), make(chan struct{})
+	service := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(asked)
+		<-done
+	}))
+	defer service.Close()
+	defer close(done)
+	m := New(Options{})
+	m.hint = serverdetect.ServerLocationEurope
+	m.gold = gold.NewAt(map[serverdetect.ServerLocation]string{serverdetect.ServerLocationEurope: service.URL})
+	m.SetAskGoldPrice(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { m.trackGold(ctx); close(stopped) }()
+	<-asked
+	cancel()
+	select {
+	case <-stopped:
+	case <-time.After(3 * time.Second):
+		t.Error("still waiting for the answer")
 	}
 }

@@ -96,19 +96,42 @@ it("tells the silver in dollars for the server whose prices are known", () => {
     deaths: 0,
     loot: 0,
   });
-  applySnapshot({
-    ...emptySnapshot(),
-    server: { name: "Europe", known: true },
-    dollars: {
-      premium_usd: 14.95,
-      premium_silver: 37_076_250,
-      gold_price: 9887,
-      seen_at: "2027-01-01T03:37:08Z",
-    },
-    play_sessions: [session("Europe", 1_000_000), session("Asia", 1_000_000), session("Europe", 0)],
-  });
+  const show = (known: boolean) => {
+    applySnapshot({
+      ...emptySnapshot(),
+      server: { name: "Europe", known: true },
+      dollars: known
+        ? {
+            premium_usd: 14.95,
+            premium_silver: 37_076_250,
+            gold_price: 9887,
+            seen_at: "2027-01-01T03:37:08Z",
+          }
+        : null,
+      play_sessions: [
+        session("Europe", 1_000_000),
+        session("Asia", 1_000_000),
+        session("Europe", 0),
+      ],
+    });
+    flush();
+  };
+  const silver = () =>
+    [...document.querySelectorAll("tbody tr")].map((r) => [
+      r.children[5]?.textContent,
+      r.children[5]?.childElementCount,
+    ]);
+  const without = [
+    ["1,000,000", 0],
+    ["1,000,000", 0],
+    ["0", 0],
+  ];
+  show(false);
   dispose = render(() => <Sessions />, document.body);
   flush();
-  const silver = [...document.querySelectorAll("tbody tr")].map((r) => r.children[5]?.textContent);
-  expect(silver).toEqual(["1,000,000≈ US$0.40", "1,000,000", "0"]);
+  expect(silver()).toEqual(without);
+  show(true); // the price can come after the page
+  expect(silver()).toEqual([["1,000,000≈ US$0.40", 1], ...without.slice(1)]);
+  show(false);
+  expect(silver()).toEqual(without);
 });

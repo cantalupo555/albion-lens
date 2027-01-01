@@ -127,6 +127,15 @@ it("tells the value in dollars, only with the prices of the same server", async 
   expect(cards()[3]).toHaveLength(3);
   on("Asia");
   expect(text()).not.toContain("US$");
+  const worthless = structuredClone(data);
+  const totals = worthless.characters[0]?.periods.today as LootTotalsDTO;
+  Object.assign(totals, { value: 0, best: null });
+  api.getLoot.mockResolvedValue(worthless);
+  await settle(REFRESH_MS);
+  on("Europe");
+  expect(cards()[0]).toEqual(["Estimated value", "0", "Without 12 of unknown value"]);
+  api.getLoot.mockResolvedValue(data);
+  await settle(REFRESH_MS);
   on("Europe", false);
   expect(text()).not.toContain("US$");
   on("Europe");

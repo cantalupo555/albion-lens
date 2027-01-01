@@ -251,3 +251,22 @@ describe("settingsStorage choices", () => {
     expect(load()).toBe("today");
   });
 });
+
+describe("settingsStorage dollars", () => {
+  it("shows them until they are turned off", () => {
+    expect(storage.loadDollarsPreference()).toBe(true);
+    storage.saveDollarsPreference(false);
+    expect(storage.loadDollarsPreference()).toBe(false);
+    storage.saveDollarsPreference(true);
+    expect(storage.loadDollarsPreference()).toBe(true);
+  });
+
+  it("shows them when storage is blocked, and does not fail", () => {
+    const denied = () => {
+      throw new Error("denied");
+    };
+    vi.stubGlobal("localStorage", { getItem: denied, setItem: denied });
+    expect(storage.loadDollarsPreference()).toBe(true);
+    expect(() => storage.saveDollarsPreference(false)).not.toThrow();
+  });
+});

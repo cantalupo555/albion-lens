@@ -20,6 +20,9 @@ const goldPollInterval = 2 * time.Second
 // either way.
 func (m *Manager) SetAskGoldPrice(on bool) { m.askGold.Store(on) }
 
+// AsksGoldPrice tells what SetAskGoldPrice chose.
+func (m *Manager) AsksGoldPrice() bool { return m.askGold.Load() }
+
 // GoldPrice returns the last gold price of the server in use, or false without one.
 func (m *Manager) GoldPrice() (gold.Price, bool) { return m.gold.Of(m.server()) }
 
@@ -44,26 +47,33 @@ func (m *Manager) loadGoldPrices() {
 	}
 }
 
-// seeGoldPrice keeps the price that the game told.
+// seeGoldPrice takes the price that the game told. It runs in the capture, so trackGold
+// is who writes it.
 func (m *Manager) seeGoldPrice(silver int64) {
-	if err := m.gold.Set(m.server(), gold.Price{Silver: silver, At: time.Now()}); err != nil {
-		m.warnf("Warning: could not save the gold price: %v", err)
+	m.gold.Set(m.server(), gold.Price{Silver: silver, At: time.Now()})
+}
+
+func (m *Manager) saveGoldPrices() {
+	if err := m.gold.Save(); err != nil {
+		m.warnf("Warning: could not save the gold prices: %v", err)
 	}
 }
 
-// trackGold keeps the gold price up to date until ctx is cancelled. It says nothing
-// when that fails, as without internet: the last price shows how old it is.
+// trackGold keeps the gold price up to date, and writes it, until ctx is cancelled. It
+// says nothing when asking fails, as without internet: the last price shows how old it is.
 func (m *Manager) trackGold(ctx context.Context) {
 	ticker := time.NewTicker(goldPollInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			m.saveGoldPrices()
 			return
 		case <-ticker.C:
 			if m.askGold.Load() {
 				_ = m.gold.Refresh(ctx, m.server())
 			}
+			m.saveGoldPrices()
 		}
 	}
 }
