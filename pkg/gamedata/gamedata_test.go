@@ -294,11 +294,12 @@ func TestLoadWithoutRanks(t *testing.T) {
 func TestLoadWithoutPremiumPrice(t *testing.T) {
 	gametest.Isolate(t)
 	for name, settings := range map[string]string{
-		"cut":      `<gamedata><PremiumPackage days="30" goldcost="3750" />`,
-		"none":     `<gamedata><PremiumPackage days="90" goldcost="10500" /></gamedata>`,
-		"text":     `<gamedata><PremiumPackage days="30" goldcost="much" /></gamedata>`,
-		"negative": `<gamedata><PremiumPackage days="30" goldcost="-1" /></gamedata>`,
-		"too much": `<gamedata><PremiumPackage days="30" goldcost="99999999999999999999" /></gamedata>`,
+		"cut":          `<gamedata><PremiumPackage days="30" goldcost="3750" />`,
+		"none":         `<gamedata><PremiumPackage days="90" goldcost="10500" /></gamedata>`,
+		"text":         `<gamedata><PremiumPackage days="30" goldcost="much" /></gamedata>`,
+		"negative":     `<gamedata><PremiumPackage days="30" goldcost="-1" /></gamedata>`,
+		"over 32 bits": `<gamedata><PremiumPackage days="30" goldcost="3000000000" /></gamedata>`,
+		"too much":     `<gamedata><PremiumPackage days="30" goldcost="99999999999999999999" /></gamedata>`,
 	} {
 		folder := t.TempDir()
 		gametest.Write(t, folder, map[string]string{"gamedata": settings})

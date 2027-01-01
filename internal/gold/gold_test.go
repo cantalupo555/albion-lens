@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,6 +49,9 @@ func TestServices(t *testing.T) {
 		if got := New().services[server]; got != want {
 			t.Errorf("%s: %q, want %q", server, got, want)
 		}
+	}
+	if got := New().client.Timeout; got <= 0 || got > time.Minute { // or a stuck service would stop the saves
+		t.Errorf("waits %v for an answer", got)
 	}
 }
 
@@ -96,6 +100,9 @@ func TestRefreshWithoutAPrice(t *testing.T) {
 		"no price": func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `[{"timestamp":"2027-01-01T12:00:00"}]`) },
 		"future": func(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprint(w, `[{"price":1,"timestamp":"2027-01-02T12:00:00"}]`)
+		},
+		"too long": func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, `[{"price":1,"timestamp":"2027-01-01T12:00:00"}%*s]`, maxBytes, "")
 		},
 		"elsewhere": func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/other" {
@@ -200,6 +207,23 @@ func TestPricesAreKept(t *testing.T) {
 	}
 }
 
+func TestSaveWithoutAPlace(t *testing.T) {
+	p, _, _ := serve(t, nil)
+	p.Set(america, Price{Silver: 1, At: noon})
+	if err := p.Save(); err != nil {
+		t.Errorf("without a path: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.Load(filepath.Join(file, "gold.json")) // a file is not a folder
+	p.Set(america, Price{Silver: 2, At: noon.Add(time.Second)})
+	if p.Save() == nil {
+		t.Error("no error when it could not write")
+	}
+}
+
 func TestRefreshStopsWithItsContext(t *testing.T) {
 	p, asked, _ := serve(t, nil)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -209,19 +233,31 @@ func TestRefreshStopsWithItsContext(t *testing.T) {
 	}
 }
 
-// Only useful with the race detector, which the CI runs.
+// Most of it needs the race detector, which the CI runs.
 func TestPricesAtTheSameTime(t *testing.T) {
+	var asked atomic.Int32
 	p, _, _ := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
 		fmt.Fprint(w, `[{"price":9870,"timestamp":"2027-01-01T12:00:00"}]`)
 	})
 	if err := p.Load(filepath.Join(t.TempDir(), "gold.json")); err != nil {
 		t.Fatal(err)
 	}
+	answered := func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.next[america].Equal(noon.Add(askEvery))
+	}
+	refresh := func(i int) {
+		_ = p.Refresh(context.Background(), america)
+		for end := time.Now().Add(5 * time.Second); i == 0 && !answered() && time.Now().Before(end); {
+			_ = p.Refresh(context.Background(), america) // also while the other one waits
+		}
+	}
 	// Each one apart, since a lock of the others could put them in order.
 	var wg sync.WaitGroup
 	for _, use := range []func(i int){
-		func(int) { _ = p.Refresh(context.Background(), america) },
-		func(int) { _ = p.Refresh(context.Background(), america) },
+		refresh, refresh,
 		func(i int) { p.Set(america, Price{Silver: int64(i + 1), At: noon.Add(time.Duration(i) * time.Second)}) },
 		func(int) { p.Of(america) },
 		func(int) { _ = p.Save() },
@@ -234,4 +270,7 @@ func TestPricesAtTheSameTime(t *testing.T) {
 	}
 	wg.Wait()
 	check(t, p, "the newest", 200)
+	if got := asked.Load(); got != 1 {
+		t.Errorf("asked %d times, want once", got)
+	}
 }

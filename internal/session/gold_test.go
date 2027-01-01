@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,6 +68,15 @@ func TestManagerGoldPrice(t *testing.T) {
 	if asked.Load() != 1 || price(m) != 10040 {
 		t.Errorf("asked %d times, price %d; want once and 10040", asked.Load(), price(m))
 	}
+	// Written while it runs, since the app may not get to close.
+	var kept []byte
+	for end := time.Now().Add(goldPollInterval); !strings.Contains(string(kept), "10040") && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+		kept, _ = os.ReadFile(filepath.Join(folder, goldPricesFile))
+	}
+	if !strings.Contains(string(kept), "10040") {
+		t.Errorf("the file has %q", kept)
+	}
 	m.Service().Handler().OnResponse(1, 0, "", photon.MapParams{0: int64(98870000), 253: int16(248)})
 	if got := price(m); got != 9887 {
 		t.Errorf("price %d, want the 9887 of the game", got)
@@ -77,6 +87,25 @@ func TestManagerGoldPrice(t *testing.T) {
 	defer m.Stop()
 	if got := price(m); got != 9887 {
 		t.Errorf("price %d in the next run, want 9887", got)
+	}
+}
+
+func TestManagerWarnsAboutTheGoldPrices(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	path := filepath.Join(root, "albion-lens", goldPricesFile)
+	// A folder in the place of the file can be neither read nor replaced.
+	if err := os.MkdirAll(filepath.Join(path, "full"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	m := New(Options{Notify: func(level, message string) { notes = append(notes, level+": "+message) }})
+	m.hint = serverdetect.ServerLocationEurope
+	m.loadGoldPrices()
+	m.seeGoldPrice(9887)
+	m.saveGoldPrices()
+	if len(notes) != 2 || !strings.HasPrefix(notes[0], "warning: Warning: could not load") || !strings.HasPrefix(notes[1], "warning: Warning: could not save") {
+		t.Errorf("notes = %q", notes)
 	}
 }
 

@@ -35,6 +35,10 @@ func TestGoldPrice(t *testing.T) {
 		}
 	}
 	h.OnResponse(events.OperationGoldMarket, 0, "", nil) // must not panic
+	seen = nil
 	h.SetGoldPriceCallback(nil)
 	h.OnResponse(1, 0, "", market) // neither
+	if len(seen) != 0 {
+		t.Errorf("seen %v after the callback was removed", seen)
+	}
 }

@@ -16,6 +16,14 @@ import (
 func TestSetDollars(t *testing.T) {
 	sess := newFakeSession(new([]string))
 	svc, _, _ := newTestService(t, sess)
+	if err := svc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if svc.Stop(); sess.askGold {
+		t.Error("asks without being told to")
+	}
+	sess = newFakeSession(new([]string))
+	svc, _, _ = newTestService(t, sess)
 	svc.SetDollars(true) // the page may be faster than the session
 	if err := svc.Start(); err != nil {
 		t.Fatal(err)
