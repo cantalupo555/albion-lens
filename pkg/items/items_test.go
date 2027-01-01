@@ -1,6 +1,7 @@
 package items
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -328,5 +329,45 @@ func TestLoadGameWithoutItemsForgetsTheOldOnes(t *testing.T) {
 	}
 	if got := db.GetItemName(3); got != "Item#3" {
 		t.Errorf("the old item is still %q", got)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	d := &ItemDatabase{}
+	d.LoadGame([]gamedata.Item{
+		{Index: 1, UniqueName: "T5_BAG", Name: "Expert's Bag", Category: "bags/bags"},
+		{Index: 2, UniqueName: "T4_BAG@1", Name: "Adept's Bag", Category: "bags/bags"},
+		{Index: 3, UniqueName: "T4_BAG", Name: "Adept's Bag", Category: "bags/bags"},
+		{Index: 4, UniqueName: "T3_BAGUETTE", Name: "Baguette", Category: "bagsofood"},
+		{Index: 5, UniqueName: "T4_BAG_NONAME", Category: "bags"},
+		{Index: 6, UniqueName: "UNIQUE_BAG", Name: "Old Bag", Category: "other"},
+		{Index: 7, UniqueName: "T4_BAG_QUEST", Name: "Unsold Bag"},
+	})
+	for _, c := range []struct {
+		q     Query
+		limit int
+		want  string
+	}{
+		{Query{Text: "bag", Enchantment: -1}, 9, "UNIQUE_BAG T4_BAG T4_BAG@1 T5_BAG T3_BAGUETTE"},
+		{Query{Text: "bag", Enchantment: -1}, 2, "UNIQUE_BAG T4_BAG"},
+		{Query{Text: "BAG adepts", Enchantment: -1}, 9, "T4_BAG T4_BAG@1"},
+		{Query{Text: "Adept’s", Enchantment: -1}, 9, "T4_BAG T4_BAG@1"},
+		{Query{Text: "t4.1", Enchantment: -1}, 9, "T4_BAG@1"},
+		{Query{Text: "bag", Tier: 4}, 9, "T4_BAG"},
+		{Query{Text: "bag", Enchantment: 1}, 9, "T4_BAG@1"},
+		{Query{Category: "bags", Enchantment: -1}, 9, "T4_BAG T4_BAG@1 T5_BAG"},
+		{Query{Category: "bags/bags", Enchantment: -1, Tier: 5}, 9, "T5_BAG"},
+		{Query{Category: "bag", Enchantment: -1}, 9, ""},
+		{Query{Category: "other", Text: "adept", Enchantment: -1}, 9, ""},
+		{Query{Text: "bag sword", Enchantment: -1}, 9, ""},
+		{Query{Text: " ", Enchantment: -1}, 9, ""},
+	} {
+		var got []string
+		for _, item := range d.Search(c.q, c.limit) {
+			got = append(got, item.UniqueName)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%+v = %v, want %s", c.q, got, c.want)
+		}
 	}
 }

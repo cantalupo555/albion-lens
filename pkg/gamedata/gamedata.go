@@ -23,6 +23,17 @@ type Item struct {
 	Index      int    `json:"i"`
 	UniqueName string `json:"u"`
 	Name       string `json:"n,omitempty"` // English name, empty when the game has none
+	// Category is the ID of the Category that the item has in the market, or of one that
+	// is not in the menu. It is empty for what the market does not sell.
+	Category string `json:"c,omitempty"`
+}
+
+// Category is a part of the menu of the market, in the order of the game.
+type Category struct {
+	// ID has the ones above it in front: weapons/axe/axe_halberd.
+	ID   string     `json:"i"`
+	Name string     `json:"n"`
+	Subs []Category `json:"s,omitempty"`
 }
 
 // Mob is one mob. Its position in the list is what network events refer to.
@@ -90,6 +101,9 @@ type Data struct {
 	// Sources has the English name of what leaves loot, by what the game sends for
 	// it: @MOB_KEEPER_GIANT for a mob, and the unique name for a chest.
 	Sources map[string]string `json:"sources"`
+	// Categories is the menu of the market, only with what has items. It is empty when the
+	// game does not tell it.
+	Categories []Category `json:"categories"`
 	// PremiumGold is how much gold 30 days of Premium cost. It is zero when the
 	// game does not tell.
 	PremiumGold int64 `json:"premium_gold"`
@@ -99,7 +113,7 @@ type Data struct {
 var ErrNotFound = errors.New("Albion Online was not found")
 
 // cacheVersion must change whenever the extracted data does.
-const cacheVersion = 10
+const cacheVersion = 11
 
 // cache is what is stored after an extraction. Files tells whether the game was
 // updated since then.
@@ -274,7 +288,7 @@ func extract(folder string) (*Data, error) {
 	var data Data
 	var group errgroup.Group
 	group.Go(func() error {
-		items, names, err := readItems(folder)
+		items, names, categories, err := readItems(folder)
 		if err != nil {
 			return err
 		}
@@ -291,6 +305,7 @@ func extract(folder string) (*Data, error) {
 		for _, key := range spellKeys {
 			wantText(texts, key)
 		}
+		wantCategories(texts, categories)
 		for _, name := range names {
 			name.want(texts)
 		}
@@ -318,6 +333,7 @@ func extract(folder string) (*Data, error) {
 			items[i].Name = name.in(texts)
 		}
 		data.Items = items
+		data.Categories = menu(categories, items, texts)
 		for i, key := range spellKeys {
 			spells[i].Name = texts[strings.ToUpper(key)]
 		}
