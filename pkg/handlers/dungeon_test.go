@@ -1161,30 +1161,36 @@ func TestOpenedInsideADungeon(t *testing.T) {
 func TestNoticedOnTheWayIn(t *testing.T) {
 	for _, tt := range []struct {
 		code         events.EventCode
-		kind         string
+		kind, source string
 		after        time.Duration
 		runs, floors int
+		first        string
 	}{
-		{events.EventNewDragonAreaExit, "DRAGONAREA", 2 * time.Millisecond, 1, 1},
-		{events.EventNewDragonAreaExit, "DRAGONAREA", noticedEntry, 2, 1}, // another one
-		{events.EventNewExpeditionCheckPoint, "EXPEDITION", 2 * time.Millisecond, 1, 1},
-		{events.EventNewExpeditionCheckPoint, "EXPEDITION", noticedEntry, 1, 2}, // the next floor
+		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", 2 * time.Millisecond, 1, 1, ""},
+		{events.EventNewDragonAreaExit, "DRAGONAREA", "4213", noticedEntry, 2, 1, ""}, // another one
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "4213", 2 * time.Millisecond, 1, 1, "@EXPEDITION@a"},
+		// Opened inside, and now on the next floor.
+		{events.EventNewExpeditionCheckPoint, "EXPEDITION", "@EXPEDITION@z", noticedEntry, 1, 2, "@EXPEDITION@z"},
 	} {
 		now := fameDay1
 		h := NewAlbionHandler()
 		h.nowFunc = func() time.Time { return now }
 		sendEvent(h, tt.code, photon.MapParams{})
 		now = now.Add(tt.after)
-		join := photon.MapParams{0: gatherer, 2: "Hero", 8: "@" + tt.kind + "@a", 65: "4213", 66: "4213"}
+		join := photon.MapParams{0: gatherer, 2: "Hero", 8: "@" + tt.kind + "@a", 65: tt.source, 66: "4213"}
 		h.OnResponse(events.OperationJoin, 0, "", join)
 		r := h.GetActiveDungeon()
 		if r == nil || len(h.GetDungeonRuns()) != tt.runs || r.Floors != tt.floors || r.Map != "4213" {
 			t.Errorf("%s after %v: %+v of %d runs", tt.kind, tt.after, r, len(h.GetDungeonRuns()))
 		}
-		enterFrom(h, "@"+tt.kind+"@b", "@"+tt.kind+"@a")
-		enterFrom(h, "@"+tt.kind+"@a", "@"+tt.kind+"@b") // back to a known floor
-		if got := h.GetActiveDungeon().Floors; tt.kind == "EXPEDITION" && got != tt.floors+1 {
-			t.Errorf("%s after %v: %d floors after one more and back", tt.kind, tt.after, got)
+		if tt.first == "" {
+			continue // each map is a run of its own
+		}
+		for _, way := range [][2]string{{"@EXPEDITION@b", "@EXPEDITION@a"}, {tt.first, "@EXPEDITION@b"}} {
+			enterFrom(h, way[0], way[1]) // one more floor, and back to the first
+			if got := h.GetActiveDungeon().Floors; got != tt.floors+1 {
+				t.Errorf("%s after %v: %d floors on %s", tt.kind, tt.after, got, way[0])
+			}
 		}
 	}
 }
@@ -1205,6 +1211,7 @@ func TestCorruptedDifficulty(t *testing.T) {
 		{"CORRUPTED_DUNGEON_BEGINNER", byte(5), "Hunter", 4},
 		{"CORRUPTED_DUNGEON_INTERMEDIATE", byte(6), "Stalker", 5},
 		{"CORRUPTED_DUNGEON_PRO", byte(8), "Slayer", 7},
+		{"CORRUPTED_DUNGEON_NEW", byte(1), "", 0},
 		{"CORRUPTED_DUNGEON_NEW", byte(9), "", -1},
 		{"", nil, "", -1},
 	} {

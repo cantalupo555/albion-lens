@@ -726,7 +726,7 @@ func (h *AlbionHandler) processZoneTransition(newZone ZoneInfo) {
 	switch {
 	case !isRun:
 		h.ExitDungeon(now)
-	case newZone.MapType == prev.MapType && prev.ClusterIndex == "" && h.adoptRun(now, newZone.ClusterIndex):
+	case newZone.MapType == prev.MapType && prev.ClusterIndex == "" && h.adoptRun(now):
 	case newZone.MapType == prev.MapType && newZone.MapType.hasFloors():
 		h.enterFloor(newZone.ClusterIndex)
 	default:
@@ -999,6 +999,7 @@ func (h *AlbionHandler) OnResponse(operationCode byte, returnCode int16, debugMe
 			// [66] is the last map that was not made for a visit, while [65] can be
 			// the floor before.
 			h.fillEntrance(getString(parameters, 66), mapIndex)
+			h.nameFirstFloor(getString(parameters, 65))
 		}
 		if getString(parameters, 2) != "" {
 			h.fameMu.Lock()

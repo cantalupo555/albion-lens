@@ -397,18 +397,24 @@ func (h *AlbionHandler) noticeInside(mapType MapType) {
 // noticedEntry is how long after noticeInside the map can still be that of the same entry.
 const noticedEntry = 5 * time.Second
 
-// adoptRun gives the map to a run that noticeInside started, and tells whether it did. On
+// adoptRun tells whether the run that noticeInside started is the one of a new map. On
 // the way in, some of the messages come just before the one with the map. Later, the map
 // is another one.
-func (h *AlbionHandler) adoptRun(now time.Time, floor string) bool {
+func (h *AlbionHandler) adoptRun(now time.Time) bool {
 	h.dungeonMu.Lock()
 	defer h.dungeonMu.Unlock()
-	r := h.activeRun
-	if r == nil || now.Sub(r.EnteredAt) >= noticedEntry {
-		return false
+	return h.activeRun != nil && now.Sub(h.activeRun.EnteredAt) < noticedEntry
+}
+
+// nameFirstFloor gives its map to the floor on which noticeInside started the run, once the
+// player leaves it, so that coming back does not count it again.
+func (h *AlbionHandler) nameFirstFloor(before string) {
+	h.dungeonMu.Lock()
+	defer h.dungeonMu.Unlock()
+	if r := h.activeRun; r != nil && r.floors[""] && ParseMapType(before).hasFloors() {
+		delete(r.floors, "")
+		r.floors[before] = true
 	}
-	r.floors = map[string]bool{floor: true}
-	return true
 }
 
 // fillEntrance tells the active run where its entrance is when the app did not see that
