@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cantalupo555/albion-lens/internal/gold"
+	"github.com/cantalupo555/albion-lens/internal/market"
 	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/handlers"
@@ -48,6 +49,7 @@ type Manager struct {
 	opts Options
 
 	gold    *gold.Prices
+	market  *market.Market
 	askGold atomic.Bool
 
 	// lifecycleMu serializes Start and Stop. Start may block opening capture
@@ -110,6 +112,7 @@ func New(opts Options) *Manager {
 		svc:          svc,
 		startService: svc.Start,
 		gold:         gold.New(),
+		market:       market.New(),
 	}
 	m.history = newPlayHistory(m.samplePlay)
 	return m

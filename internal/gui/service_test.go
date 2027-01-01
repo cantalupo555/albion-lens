@@ -2,6 +2,7 @@ package gui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/market"
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/events"
@@ -85,6 +88,9 @@ type rankKey struct {
 }
 
 type fakeSession struct {
+	pricesOf      string
+	prices        []market.Price
+	pricesErr     error
 	ranks         map[rankKey]handlers.Rank
 	standingRanks map[handlers.PointKind]handlers.Rank
 	characters    []session.Character
@@ -158,6 +164,10 @@ func (f *fakeSession) RunChests(entered time.Time) []handlers.RunChest {
 }
 func (f *fakeSession) SourceName(from string) string { return "source " + from }
 func (f *fakeSession) ItemName(unique string) string { return "item " + unique }
+func (f *fakeSession) MarketPrices(_ context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error) {
+	f.pricesOf = server.String() + " " + item
+	return f.prices, f.pricesErr
+}
 func (f *fakeSession) LastPlaySession() (time.Time, bool) {
 	return f.lastPlay, !f.lastPlay.IsZero()
 }
@@ -1141,6 +1151,10 @@ func TestServiceLogFallbackBeforeReady(t *testing.T) {
 // factory-result guard in Start.
 type nilSourceSession struct{}
 
+func (nilSourceSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
+	return nil, nil
+}
+
 func (nilSourceSession) Start() error                                     { return nil }
 func (nilSourceSession) Stop()                                            {}
 func (nilSourceSession) Source() Source                                   { return nil }
@@ -1633,6 +1647,10 @@ type closingSession struct {
 	once sync.Once
 }
 
+func (*closingSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
+	return nil, nil
+}
+
 func (s *closingSession) Start() error { return nil }
 func (s *closingSession) Stop() {
 	s.once.Do(func() {
@@ -1717,6 +1735,10 @@ func TestServiceStopDrainsQueuedEvents(t *testing.T) {
 type stopEnqueueSession struct {
 	src  *fakeSource
 	once sync.Once
+}
+
+func (*stopEnqueueSession) MarketPrices(context.Context, serverdetect.ServerLocation, string) ([]market.Price, error) {
+	return nil, nil
 }
 
 func (s *stopEnqueueSession) Start() error { return nil }

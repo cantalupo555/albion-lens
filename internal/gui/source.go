@@ -1,8 +1,11 @@
 package gui
 
 import (
+	"context"
 	"time"
 
+	"github.com/cantalupo555/albion-lens/internal/market"
+	"github.com/cantalupo555/albion-lens/internal/serverdetect"
 	"github.com/cantalupo555/albion-lens/internal/session"
 	"github.com/cantalupo555/albion-lens/pkg/backend"
 	"github.com/cantalupo555/albion-lens/pkg/gamedata"
@@ -77,6 +80,8 @@ type SessionHandle interface {
 	SourceName(from string) string
 	// ItemName returns the name that players know for the unique name of an item.
 	ItemName(unique string) string
+	// MarketPrices asks what an item costs in each city of a server.
+	MarketPrices(ctx context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error)
 	// LastPlaySession returns when the last play session started, or false
 	// without one.
 	LastPlaySession() (time.Time, bool)
@@ -196,6 +201,9 @@ func (h managerHandle) ItemName(unique string) string {
 		return unique
 	}
 	return handler.ItemName(unique)
+}
+func (h managerHandle) MarketPrices(ctx context.Context, server serverdetect.ServerLocation, item string) ([]market.Price, error) {
+	return h.mgr.MarketPrices(ctx, server, item)
 }
 func (h managerHandle) LastPlaySession() (time.Time, bool) {
 	last := h.mgr.PlaySessions(1)
