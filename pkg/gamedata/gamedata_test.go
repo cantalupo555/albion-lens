@@ -54,17 +54,17 @@ func TestLoadReadsTheGame(t *testing.T) {
 	}
 	want := &Data{
 		Items: []Item{
-			{1, "UNIQUE_HIDEOUT", "Hideout Kit"},
-			{2, "T4_BAG", "Adept's Bag"},
-			{3, "T4_BAG@1", "Adept's Bag"},
-			{4, "T4_BAG@2", "Adept's Bag"},
-			{5, "T4_PLANKS_LEVEL1@1", "Pine & Planks"},
-			{6, "T8_JOURNAL_FISHING", ""},
-			{7, "QUESTITEM_MAP", "Map (Lvl. 3) - North"},
-			{8, "T4_ARTEFACT_BOW", "Carved Bone"},
-			{9, "T5_NAMELESS_THING", ""},
-			{10, "T8_JOURNAL_FISHING_EMPTY", ""},
-			{11, "T8_JOURNAL_FISHING_FULL", "Journal (Full)"},
+			{1, "UNIQUE_HIDEOUT", "Hideout Kit", ""},
+			{2, "T4_BAG", "Adept's Bag", "bags/bags"},
+			{3, "T4_BAG@1", "Adept's Bag", "bags/bags"},
+			{4, "T4_BAG@2", "Adept's Bag", "bags/bags"},
+			{5, "T4_PLANKS_LEVEL1@1", "Pine & Planks", "crafting/refinedresources/planks"},
+			{6, "T8_JOURNAL_FISHING", "", ""},
+			{7, "QUESTITEM_MAP", "Map (Lvl. 3) - North", ""},
+			{8, "T4_ARTEFACT_BOW", "Carved Bone", ""},
+			{9, "T5_NAMELESS_THING", "", "weapons/bow"},
+			{10, "T8_JOURNAL_FISHING_EMPTY", "", "crafting/nameless"},
+			{11, "T8_JOURNAL_FISHING_FULL", "Journal (Full)", "crafting/nameless"},
 		},
 		Mobs:      []Mob{{"T5_MOB_KEEPER", 5, 0}, {"T4_MOB_RD_UNDEAD", 4, 994}},
 		MobHealth: MobHealth{Levels: []float64{1, 1.25, 1.5}, Zones: []float64{1, 1.125}},
@@ -97,6 +97,10 @@ func TestLoadReadsTheGame(t *testing.T) {
 			"@MOB_T5_MOB_KEEPER": "Keeper", "@MOB_UNDEAD": "Undead Archer", "KEEPER_SOLO_CHEST_STANDARD": "Common Chest",
 		},
 		PremiumGold: 3750,
+		Categories: []Category{
+			{"bags", "Bags", nil},
+			{"crafting", "Crafting", []Category{{"crafting/refinedresources", "Refined", nil}}},
+		},
 	}
 	if !reflect.DeepEqual(data, want) {
 		t.Errorf("got  %+v\nwant %+v", data, want)
@@ -760,12 +764,12 @@ func TestLoadIgnoresACacheOfAnotherVersion(t *testing.T) {
 	}
 	// Version 2 had no goals of the challenge, 3 no ranks,
 	// 4 no daily rewards of the factions, 5 no other standings, 6 no sources of
-	// loot, 8 no spells, and 9 no price of Premium.
-	for _, version := range []int{2, 3, 4, 5, 6, 8, 9, cacheVersion - 1, cacheVersion + 1} {
+	// loot, 8 no spells, 9 no price of Premium, and 10 no categories.
+	for _, version := range []int{2, 3, 4, 5, 6, 8, 9, 10, cacheVersion - 1, cacheVersion + 1} {
 		if err := storage.Save(path, cache{Version: version, Folder: folder, Files: files}); err != nil {
 			t.Fatal(err)
 		}
-		if data, err := Load(folder); err != nil || len(data.Items) != 11 || len(data.Spells) == 0 || data.PremiumGold != 3750 {
+		if data, err := Load(folder); err != nil || len(data.Items) != 11 || len(data.Spells) == 0 || len(data.Categories) != 2 || data.PremiumGold != 3750 {
 			t.Errorf("version %d: got %+v, %v", version, data, err)
 		}
 	}
