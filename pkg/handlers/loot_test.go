@@ -259,6 +259,23 @@ func TestLootOneByOne(t *testing.T) {
 	})...)
 }
 
+func TestLootBlackMarketOfAStack(t *testing.T) {
+	now := fameDay1
+	h := gatheringHandler(&now)
+	sendEvent(h, events.EventNewLootChest, photon.MapParams{0: int32(500), 3: "CHEST"})
+	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(1), 1: int16(10), 2: byte(3), 4: int32(50000), 5: int32(70000), 7: byte(1)})
+	sendEvent(h, events.EventNewEquipmentItem, photon.MapParams{0: int32(2), 1: int16(11), 2: byte(1), 4: int32(50000), 5: int32(-1), 7: byte(1)})
+	openContainer(h, 500, 1, 2)
+	moveOne(h, byte(0), bagID, ownID)
+	putStack(h, 1, ownID)
+	moveOne(h, byte(1), bagID, ownID)
+	putStack(h, 2, ownID)
+	checkLoot(t, h,
+		Loot{Item: "#10", Quality: 1, From: "CHEST", Map: "3205", First: now, Last: now, Amount: 3, Value: 150000, BlackMarket: 210000},
+		Loot{Item: "#11", Quality: 1, From: "CHEST", Map: "3205", First: now, Last: now, Amount: 1, Value: 50000},
+	)
+}
+
 // Only what the player asked for and got is loot.
 func TestLootOfNobody(t *testing.T) {
 	for name, act := range map[string]func(h *AlbionHandler){

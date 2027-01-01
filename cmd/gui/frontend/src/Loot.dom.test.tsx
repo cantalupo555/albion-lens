@@ -116,10 +116,22 @@ it("tells what is worth more on the Black Market", async () => {
   press("Last session");
   expect(text()).not.toContain("on the Black Market, before taxes");
   dispose?.();
+  document.body.replaceChildren();
   const data = read();
   Object.assign(data.characters[0]?.periods.today as LootTotalsDTO, { black_market_items: 2 });
+  const records = data.characters[0]?.records ?? [];
+  Object.assign(records[1] as object, { black_market: records[1]?.value }); // the same in both
+  Object.assign(records[3] as object, { black_market: 500 }); // without a common value
   await open(data);
   press("Today");
+  expect(table("loot-items").map((row) => row[4])).toEqual([
+    "Black Market",
+    "–",
+    "105",
+    "15,000",
+    "500",
+  ]);
+  expect(gold()).toEqual(["15,000"]);
   expect(text()).toContain("2 items are worth about 3,051 silver more");
   click("Others' loot");
   expect(text()).not.toContain("silver more on");
