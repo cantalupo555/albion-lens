@@ -1157,8 +1157,8 @@ func TestOpenedInsideADungeon(t *testing.T) {
 	}
 }
 
-// In the recordings these enemies are only seen in Random Dungeons or in the Mists, unlike
-// what they summon, the wisps and the animals of the Roads.
+// In the recordings these enemies are only seen in Random Dungeons, in the Mists or in the
+// Ancient Lands, unlike what they summon, the wisps and the animals of the Roads.
 func TestOpenedInsideByAnEnemy(t *testing.T) {
 	mobs := []mobEntry{
 		{UniqueName: "T5_MOB_RD_KEEPER_ELEMENTAL", Tier: 5, Health: 273},
@@ -1167,6 +1167,7 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		{UniqueName: "T6_MOB_ROAMING_MISTS_UNDEAD_GHOUL", Tier: 6},
 		{UniqueName: "T5_MOB_CAMP_MISTS_MORGANA_SOLDIER", Tier: 5},
 		{UniqueName: "T1_MOB_HIDE_MISTS_WOLPERTINGER", Tier: 1},
+		{UniqueName: "T6_MOB_DA_KEEPER_FANATIC_BEAR", Tier: 6},
 	}
 	wants := []DungeonRun{
 		{Mode: DungeonModeSolo, Tier: 4, Faction: "Keeper"},
@@ -1175,6 +1176,7 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		{Mode: DungeonModeMists, Tier: 5},
 		{Mode: DungeonModeMists, Tier: 4},
 		{Mode: DungeonModeMists, Tier: -1},
+		{Mode: DungeonModeAncientLands, Tier: -1},
 	}
 	others := []mobEntry{
 		{UniqueName: "T6_MOB_RD_KEEPER_PEBBLE_SUMMON", Tier: 6, Health: 885},
@@ -1200,7 +1202,7 @@ func TestOpenedInsideByAnEnemy(t *testing.T) {
 		if !r.CloseAt.IsZero() {
 			t.Errorf("%s: closes at %v without an entry", mobs[mob].UniqueName, r.CloseAt)
 		}
-		if want.Mode != DungeonModeMists {
+		if want.Mode.HasEntrance() {
 			enterFrom(h, "@RANDOMDUNGEON@b", "@RANDOMDUNGEON@a")
 			if r := h.GetActiveDungeon(); r.CloseAt.IsZero() != (want.Mode == DungeonModeAvalon) { // the enemy was just ahead of the map
 				t.Errorf("%s: closes at %v after the entry", mobs[mob].UniqueName, r.CloseAt)
