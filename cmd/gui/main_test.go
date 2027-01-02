@@ -659,10 +659,12 @@ func TestAppOptionsUseTheGamePictures(t *testing.T) {
 	assets := appOptions(svc).Assets
 	ask := func(name string, want int) {
 		t.Helper()
-		icon := httptest.NewRecorder()
-		assets.Middleware(assets.Handler).ServeHTTP(icon, httptest.NewRequest("GET", icons.Path+name+".png", nil))
-		if icon.Code != want || (want == 200) != strings.HasPrefix(icon.Body.String(), "\x89PNG") {
-			t.Errorf("%s: status %d with %d bytes, want %d", name, icon.Code, icon.Body.Len(), want)
+		for _, path := range []string{icons.Path, icons.GamePath} {
+			icon := httptest.NewRecorder()
+			assets.Middleware(assets.Handler).ServeHTTP(icon, httptest.NewRequest("GET", path+name+".png", nil))
+			if icon.Code != want || (want == 200) != strings.HasPrefix(icon.Body.String(), "\x89PNG") {
+				t.Errorf("%s%s: status %d with %d bytes, want %d", path, name, icon.Code, icon.Body.Len(), want)
+			}
 		}
 	}
 	ask("COIN", 404) // before the start

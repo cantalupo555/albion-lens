@@ -1,6 +1,7 @@
 import { Show } from "solid-js";
 import { formatInt } from "../format";
 import { snapshot } from "../store";
+import GameIcon from "./GameIcon";
 import PartyMenu from "./PartyMenu";
 
 /** Who is playing and where, in sight on every page. */
@@ -14,9 +15,16 @@ export default function TopBar() {
       </dd>
     </div>
   );
-  const amount = (label: string, value: () => number) => (
-    <div class="row-span-2 ml-7">
-      <dt class="text-xs text-mist">{label}</dt>
+  const amount = (label: string, icon: string, value: () => number) => (
+    <div class="row-span-2 ml-7 flex items-center gap-2">
+      <dt>
+        <GameIcon
+          name={icon}
+          alt={label}
+          class="size-8"
+          fallback={<span class="text-xs text-mist">{label}</span>}
+        />
+      </dt>
       <dd class="text-lg font-semibold tabular-nums">{formatInt(value())}</dd>
     </div>
   );
@@ -49,8 +57,8 @@ export default function TopBar() {
         <Show when={snapshot().balance}>
           {(balance) => (
             <>
-              {amount("Silver", () => balance().silver)}
-              {amount("Gold", () => balance().gold)}
+              {amount("Silver", "icon_silver", () => balance().silver)}
+              {amount("Gold", "icon_gold", () => balance().gold)}
             </>
           )}
         </Show>
