@@ -128,8 +128,10 @@ func TestGameMiddlewareForgetsAbandonedRequests(t *testing.T) {
 			return []byte("picture"), nil
 		})(http.NotFoundHandler())
 		var group sync.WaitGroup
+		var answered atomic.Int32
 		ask := func(ctx context.Context) {
 			group.Go(func() {
+				defer answered.Add(1)
 				handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", GamePath+"icon_silver.png", nil))
 			})
 		}
@@ -146,6 +148,9 @@ func TestGameMiddlewareForgetsAbandonedRequests(t *testing.T) {
 		synctest.Wait()
 		leave()
 		synctest.Wait()
+		if got := answered.Load(); got != 2 {
+			t.Errorf("%d requests ended, want the two that were abandoned", got)
+		}
 		close(release)
 		group.Wait()
 		if got := asked.Load(); got != maxDownloads {
