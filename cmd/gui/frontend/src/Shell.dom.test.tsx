@@ -183,11 +183,19 @@ it("uses the pictures of the game once it is found", () => {
   open();
   expect(sources()).toEqual([]);
   expect(document.querySelector("header")?.textContent).toContain("Silver1Gold2");
+  const amounts = () => [...document.querySelectorAll("header dt")].slice(3);
+  const label = amounts()[0]?.querySelector("span");
+  expect(label?.className).toContain("text-mist");
   const found = { ...emptySnapshot(), balance, game_data: { folder: "game", items: 1 } };
   applySnapshot(found);
   flush();
   const gold = "Gold /game-icons/icon_gold.png";
   expect(sources()).toEqual(["Silver /game-icons/icon_silver.png", gold]);
+  // The game's pictures have up to 512 pixels, and stand beside the number.
+  expect(pictures().every((img) => img.classList.contains("size-8"))).toBe(true);
+  expect(amounts().every((dt) => dt.parentElement?.className.includes("flex items-center"))).toBe(
+    true,
+  );
   pictures()[0]?.dispatchEvent(new Event("error"));
   flush();
   expect(sources()).toEqual([gold]);
