@@ -116,8 +116,16 @@ it("charts the last days of the number that was clicked", () => {
   expect(last()[1]?.className).toContain("bg-silver-bar");
   blocks()[1]?.click();
   flush();
+  expect(heading()).toBe("ReSpec, last 7 days");
   expect(bars()).toEqual([]);
   expect(document.body.textContent).toContain("What you gain each day appears here.");
+  applySnapshot({
+    ...emptySnapshot(),
+    play_sessions: [played(2, { respec: 7, respec_silver: 9 })],
+  });
+  flush();
+  expect(bars().at(-1)).toBe("7Today");
+  expect(last()[1]?.className).toContain("bg-respec-bar");
 });
 
 it("shows the last items of the current character", async () => {
@@ -161,6 +169,21 @@ it("shows the last items of the current character", async () => {
   api.getLoot.mockResolvedValue({ characters: characters([record("NEW")]), error: "" });
   await settle(5000);
   expect(items()).toEqual(["NEW | 5"]);
+});
+
+it("shows the pictures of the game on the three main numbers", () => {
+  applySnapshot({ ...emptySnapshot(), game_data: { folder: "game", items: 1 } });
+  open();
+  expect(
+    blocks().map((b) => [
+      b.querySelector("span")?.textContent,
+      b.querySelector("img")?.getAttribute("src"),
+    ]),
+  ).toEqual([
+    ["Fame", "/game-icons/HEADLINE_FAME_PVE.png"],
+    ["ReSpec", "/game-icons/HEADLINE_FAMEPOINTS.png"],
+    ["Silver", "/game-icons/icon_silver.png"],
+  ]);
 });
 
 it("says when the loot cannot be read", async () => {
