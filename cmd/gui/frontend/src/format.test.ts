@@ -7,7 +7,9 @@ import {
   formatDateTime,
   formatElapsedMs,
   formatInt,
+  formatTime,
   formatUptime,
+  tierLabel,
 } from "./format";
 
 describe("formatAmount", () => {
@@ -111,5 +113,20 @@ describe("formatElapsedMs", () => {
     [Number.POSITIVE_INFINITY, "0s"],
   ])("formats %sms as %s", (ms, want) => {
     expect(formatElapsedMs(ms)).toBe(want);
+  });
+});
+
+describe("formatTime", () => {
+  it("leaves out the seconds", () => {
+    expect(formatTime("2026-12-06T05:04:03")).toBe("05:04");
+  });
+});
+
+describe("tierLabel", () => {
+  it("tells the tier and the level that are known", () => {
+    expect(tierLabel({ tier: 4, level: 2 })).toBe("T5.2");
+    expect(tierLabel({ tier: 3, level: 0 })).toBe("T4.0");
+    expect(tierLabel({ tier: 0, level: -1 })).toBe("T1");
+    expect(tierLabel({ tier: -1, level: -1 })).toBe("");
   });
 });

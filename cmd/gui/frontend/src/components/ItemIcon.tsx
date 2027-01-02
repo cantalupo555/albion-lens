@@ -10,7 +10,7 @@ export default function ItemIcon(props: { name: string; fallback?: string; large
   return (
     <span class={`relative flex ${size()} shrink-0 items-center justify-center`} aria-hidden="true">
       <Show when={state() !== "shown"}>
-        <span>{props.fallback ?? "🎒"}</span>
+        <span class={props.large ? "text-3xl" : ""}>{props.fallback ?? "🎒"}</span>
       </Show>
       <Show when={props.name !== "" && state() !== "missing"}>
         <img

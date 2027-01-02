@@ -3,13 +3,13 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { LootDTO, LootRecordDTO, PlaySessionDTO } from "./api";
+import type { DungeonRunDTO, LootDTO, LootRecordDTO, PlaySessionDTO } from "./api";
 
 const api = vi.hoisted(() => ({ getLoot: vi.fn<() => Promise<LootDTO>>() }));
 vi.mock("./api", () => api);
 
 import { DOLLARS_HINT } from "./dollars";
-import { applySnapshot, emptySnapshot } from "./store";
+import { activeView, applySnapshot, emptySnapshot, setActiveView, shownRun } from "./store";
 import Dashboard from "./views/Dashboard";
 
 let dispose: (() => void) | undefined;
@@ -81,6 +81,7 @@ it("tells in dollars the silver of the session, by the prices of its server", ()
 it("charts the last days of the number that was clicked", () => {
   const heading = () => document.querySelector("#week-heading")?.textContent;
   const bars = () => [...document.querySelectorAll("ol li")].map((li) => li.textContent);
+  const last = () => document.querySelectorAll<HTMLElement>("ol li:last-child span");
   const heights = () =>
     [...document.querySelectorAll<HTMLElement>("ol li span:nth-child(2)")].map(
       (bar) => bar.style.height,
@@ -99,6 +100,10 @@ it("charts the last days of the number that was clicked", () => {
   expect(heading()).toBe("Fame, last 7 days");
   expect(bars()).toEqual(["1MSun", "0Mon", "0Tue", "0Wed", "0Thu", "500KFri", "2MToday"]);
   expect(heights()).toEqual(["39%", "0%", "0%", "0%", "0%", "19.5%", "78%"]);
+  const empty = document.querySelector<HTMLElement>("ol li:nth-child(2) span:nth-child(2)");
+  expect(empty?.style.minHeight).toBe("2px"); // a day without any still has its place
+  expect(last()[0]?.className).toContain("font-semibold");
+  expect(last()[1]?.className).toContain("bg-fame-bar");
   expect(document.querySelector("ol li:last-child")?.getAttribute("title")).toBe(
     "2027-01-02: 2,000,000",
   );
@@ -108,6 +113,7 @@ it("charts the last days of the number that was clicked", () => {
   expect(heading()).toBe("Silver, last 7 days");
   expect(bars().slice(-2)).toEqual(["1.2KFri", "10Today"]);
   expect(blocks().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+  expect(last()[1]?.className).toContain("bg-silver-bar");
   blocks()[1]?.click();
   flush();
   expect(bars()).toEqual([]);
@@ -148,4 +154,52 @@ it("shows the last items of the current character", async () => {
   api.getLoot.mockResolvedValue({ characters: characters([record("NEW")]), error: "" });
   await settle(5000);
   expect(items()).toEqual(["NEW | 5"]);
+});
+
+it("says when the loot cannot be read", async () => {
+  api.getLoot.mockRejectedValue(new Error("denied"));
+  open();
+  await settle();
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("denied");
+  expect(document.body.textContent).not.toContain("What you take appears here.");
+});
+
+it("lists the newest runs, and opens the one that was clicked", () => {
+  setActiveView("dashboard");
+  const run = (minute: number, partial: Partial<DungeonRunDTO> = {}) =>
+    ({
+      entered_at: new Date(2027, 0, 2, 19, minute).toISOString(),
+      exited_at: new Date(2027, 0, 2, 19, minute + 1).toISOString(),
+      mode: "Solo",
+      faction: "",
+      tier: -1,
+      level: -1,
+      status: "Done",
+      rarity: "",
+      difficulty: "",
+      silver: 1000,
+      loot_value: minute,
+      fame: 0,
+      ...partial,
+    }) as DungeonRunDTO;
+  const active = run(50, { status: "Active", mode: "Unknown", tier: 4, level: 2, fame: 1234 });
+  const done = [1, 2, 3, 4, 5].map((minute) => run(minute));
+  applySnapshot({ ...emptySnapshot(), active_dungeon: active, recent_runs: done });
+  open();
+  const rows = () => [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      '[aria-labelledby="recent-runs-heading"] button',
+    ),
+  ];
+  expect(rows().map((row) => row.textContent)).toEqual([
+    "Type not known yetT5.2, 19:50, Active1,050 silver1,234 fame",
+    "Solo Dungeon19:051,005 silver",
+    "Solo Dungeon19:041,004 silver",
+    "Solo Dungeon19:031,003 silver",
+  ]);
+  rows()[2]?.click();
+  flush();
+  expect(activeView()).toBe("dungeons");
+  expect(shownRun()).toBe(done[3]?.entered_at);
+  setActiveView("dashboard");
 });

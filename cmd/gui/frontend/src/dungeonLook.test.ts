@@ -5,17 +5,27 @@ const look = (mode: string, faction = "", difficulty = "") =>
   dungeonLook({ mode, faction, difficulty });
 
 it("gives each kind of dungeon the picture of the game", () => {
-  expect(look("Solo", "Morgana").icon).toBe("icon_static_dungeons_morgana_small");
-  expect(look("Static", "Undead").icon).toBe("icon_static_dungeons_undead_small");
-  expect(look("Solo").icon).toBe("icon_origin_dungeon");
-  expect(look("Later").icon).toBe("icon_origin_dungeon");
-  expect(look("Mists", "Morgana").icon).toBe("MIST_WALKER"); // the kind says more
-  expect(look("Corrupted").icon).toBe("hell_corrupted_dungeon");
-  expect(look("Corrupted", "", "Slayer")).toEqual({
-    ...look("Corrupted"),
-    icon: "icon_safety_cd_slayer",
-  });
-  expect(look("Abyssal", "", "Trio").icon).toBe("icon_origin_dungeon");
+  for (const [icon, ...run] of [
+    ["icon_static_dungeons_morgana_small", "Solo", "Morgana"],
+    ["icon_static_dungeons_keeper_small", "Group", "Keeper"],
+    ["icon_static_dungeons_heretic_small", "Solo", "Heretic"],
+    ["icon_static_dungeons_undead_small", "Static", "Undead"],
+    ["icon_avalon", "Avalon"],
+    ["icon_origin_hellgate", "HellGate"],
+    ["icon_expeditions", "Expedition"],
+    ["MIST_WALKER", "Mists", "Morgana"], // the kind says more than the enemies
+    ["mist_dungeon", "MistsDungeon"],
+    ["hell_corrupted_dungeon", "Corrupted"],
+    ["icon_safety_cd_hunter", "Corrupted", "", "Hunter"],
+    ["icon_safety_cd_stalker", "Corrupted", "", "Stalker"],
+    ["icon_safety_cd_slayer", "Corrupted", "", "Slayer"],
+    ["icon_origin_dungeon", "Solo"],
+    ["icon_origin_dungeon", "Later"],
+    ["icon_origin_dungeon", "Abyssal", "", "Trio"],
+  ] as [string, string, string?, string?][]) {
+    expect(look(...run).icon, run.join(" ")).toBe(icon);
+  }
+  expect(look("Corrupted", "", "Slayer").color).toBe(look("Corrupted").color);
 });
 
 it("keeps white text readable on every color", () => {
