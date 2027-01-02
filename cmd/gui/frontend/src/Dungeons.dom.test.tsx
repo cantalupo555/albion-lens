@@ -534,6 +534,11 @@ describe("Dungeons view", () => {
     expect(marked()).toEqual([null, null, "true", null]);
     open(0);
     expect(stats().Fame).toMatch(/^9 /);
+    open(3);
+    expect(stats().Fame).toMatch(/^1 /);
+    applySnapshot({ ...emptySnapshot(), recent_runs: [second, third] });
+    flush();
+    expect(stats().Fame).toMatch(/^3 /); // the chosen one is no longer kept
   });
 
   it("is opened by a run of the overview", () => {
