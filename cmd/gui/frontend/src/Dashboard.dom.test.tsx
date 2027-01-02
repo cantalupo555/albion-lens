@@ -129,6 +129,7 @@ it("shows the last items of the current character", async () => {
       quality: 0,
       value: 5,
       valued: true,
+      black_market: 0,
       ...partial,
     }) as LootRecordDTO;
   const characters = (own: LootRecordDTO[]) =>
@@ -138,7 +139,7 @@ it("shows the last items of the current character", async () => {
     ] as LootDTO["characters"];
   api.getLoot.mockResolvedValue({
     characters: characters([
-      record("BAG", { amount: 1200, quality: 2, value: 61300 }),
+      record("BAG", { amount: 1200, quality: 2, value: 61300, black_market: 70000 }),
       ...["B", "C", "D", "E", "F"].map((item) => record(item)),
     ]),
     error: "",
@@ -150,7 +151,13 @@ it("shows the last items of the current character", async () => {
   open();
   expect(items()).toEqual([]);
   await settle();
-  expect(items()).toEqual(["1,200 × BAG | 61,300 | Good", "B | 5", "C | 5", "D | 5", "E | 5"]);
+  expect(items()).toEqual([
+    "1,200 × BAG | 61,300 | Good | Black Market: 70,000",
+    "B | 5",
+    "C | 5",
+    "D | 5",
+    "E | 5",
+  ]);
   api.getLoot.mockResolvedValue({ characters: characters([record("NEW")]), error: "" });
   await settle(5000);
   expect(items()).toEqual(["NEW | 5"]);

@@ -370,10 +370,11 @@ describe("Dungeons view", () => {
     expect(names()).toEqual(["Solo Dungeon", "Solo Dungeon"]);
     expect(text(document.body)).not.toContain(hint);
     show(runs("Unknown"), Dashboard);
-    expect(text(document.body)).toContain("Type not known yet");
-    expect(text(document.body)).toContain("Not identified");
+    const recent = () => [...document.querySelectorAll("li button span.block")].map(text);
+    expect(recent()).toContain("Type not known yet");
+    expect(recent()).toContain("Not identified");
     show(runs("Solo"), Dashboard);
-    expect(text(document.body)).toContain("Solo Dungeon");
+    expect(recent()).toContain("Solo Dungeon");
   });
 
   it("names each kind of dungeon, the newest first", () => {
