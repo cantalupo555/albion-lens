@@ -5,33 +5,43 @@ import PartyMenu from "./PartyMenu";
 
 /** Who is playing and where, in sight on every page. */
 export default function TopBar() {
-  const item = (label: string, value: () => string, known: () => boolean) => (
-    <div class="min-w-0">
-      <dt class="text-xs text-mist">{label}</dt>
-      <dd class={`truncate text-sm ${known() ? "" : "text-mist"}`} title={value()}>
+  // Without a label in sight, so an unknown value has to say what it is.
+  const item = (label: string, value: () => string, known: () => boolean, place: string) => (
+    <div class={`min-w-0 ${place}`}>
+      <dt class="sr-only">{label}</dt>
+      <dd class={`truncate ${known() ? "" : "text-mist"}`} title={value()}>
         {value()}
       </dd>
     </div>
   );
+  const amount = (label: string, value: () => number) => (
+    <div class="row-span-2 ml-7">
+      <dt class="text-xs text-mist">{label}</dt>
+      <dd class="text-lg font-semibold tabular-nums">{formatInt(value())}</dd>
+    </div>
+  );
   return (
-    <header class="sticky top-0 z-10 flex h-15 items-center gap-6 border-b border-white/10 bg-ink px-6">
-      <dl class="flex min-w-0 flex-1 gap-8">
+    <header class="sticky top-0 z-10 flex h-18 items-center gap-6 bg-ink px-6">
+      <dl class="grid min-w-0 flex-1 grid-flow-col grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_auto] items-center">
         {item(
           "Character",
-          () => snapshot().player || "Not detected yet",
+          () => snapshot().player || "Character not detected yet",
           () => snapshot().player !== "",
+          "col-span-2 col-start-1 row-start-1 text-xl leading-tight font-bold",
         )}
         {item(
           "Server",
-          () => (snapshot().server.known ? snapshot().server.name : "Unknown"),
+          () => (snapshot().server.known ? snapshot().server.name : "Server unknown"),
           () => snapshot().server.known,
+          "col-start-1 row-start-2 mr-3 text-xs",
         )}
         {item(
           "Zone",
           () =>
             snapshot().zone.display ||
-            (snapshot().online ? "Change maps to see it" : "Not detected yet"),
+            (snapshot().online ? "Change maps to see the map" : "Map not detected yet"),
           () => snapshot().zone.display !== "",
+          "col-start-2 row-start-2 text-xs",
         )}
         <Show when={snapshot().party.length > 1}>
           <PartyMenu />
@@ -39,16 +49,8 @@ export default function TopBar() {
         <Show when={snapshot().balance}>
           {(balance) => (
             <>
-              {item(
-                "Silver",
-                () => formatInt(balance().silver),
-                () => true,
-              )}
-              {item(
-                "Gold",
-                () => formatInt(balance().gold),
-                () => true,
-              )}
+              {amount("Silver", () => balance().silver)}
+              {amount("Gold", () => balance().gold)}
             </>
           )}
         </Show>

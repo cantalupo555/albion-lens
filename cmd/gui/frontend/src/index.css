@@ -1,13 +1,14 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ink: #0b1220;
-  --color-panel: #121a2a;
-  --color-panel-2: #1a2438;
-  --color-gold: #d9a441;
-  --color-gold-bright: #f0c35c;
-  --color-mist: #9fb0c7;
-  --color-fg: #e8eef7;
+  --color-side: #0c1328;
+  --color-ink: #111a33;
+  --color-panel: #1a2547;
+  --color-panel-2: #25335f;
+  --color-gold: #ffc24d;
+  --color-gold-bright: #ffcf73;
+  --color-mist: #a5b2d0;
+  --color-fg: #f5f7fc;
   --color-fame: #fcd34d;
   --color-silver: #fef9c3;
   --color-loot: #6ee7b7;
@@ -17,13 +18,19 @@
   --color-zone: #7dd3fc;
   --color-warning: #fb923c;
   --color-debug: #f0abfc;
+  /* Larger than the default steps, to be read beside the game. */
+  --text-xs: 0.875rem;
+  --text-sm: 1rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
   --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
 }
 
 /* The padding keeps what gets the focus from hiding under the top bar. */
 :root {
   color-scheme: dark;
-  scroll-padding-top: 5rem;
+  scroll-padding-top: 6rem;
 }
 
 body {
@@ -37,14 +44,14 @@ body {
 }
 
 .section-title {
-  @apply text-sm font-semibold uppercase tracking-wider text-mist;
+  @apply text-lg font-semibold;
 }
 
 .data-table {
   @apply w-full text-sm;
 
   th {
-    @apply px-3 py-2 text-left text-xs font-medium uppercase text-mist;
+    @apply px-3 py-2 text-left text-xs font-medium text-mist;
   }
 
   td {

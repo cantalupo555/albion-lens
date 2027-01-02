@@ -10,7 +10,7 @@ export default function SummaryCard(props: {
 }) {
   return (
     <div class="rounded-xl border border-white/10 bg-panel p-4">
-      <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
+      <p class="text-sm text-mist">{props.label}</p>
       <p class="mt-1 text-xl font-semibold tabular-nums">{props.value}</p>
       <Show when={props.dollars}>
         <p title={DOLLARS_HINT} class="text-sm tabular-nums text-gold-bright">

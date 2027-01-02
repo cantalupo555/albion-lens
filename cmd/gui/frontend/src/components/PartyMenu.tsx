@@ -37,10 +37,10 @@ export default function PartyMenu() {
       ref={(el) => {
         box = el;
       }}
-      class="relative shrink-0"
+      class="relative row-span-2 ml-7"
     >
       <dt class="text-xs text-mist">Party</dt>
-      <dd class="text-sm">
+      <dd class="text-lg font-semibold">
         <button
           ref={(el) => {
             button = el;
@@ -54,7 +54,7 @@ export default function PartyMenu() {
           {snapshot().party.length} players
         </button>
         <Show when={open()}>
-          <ul class="absolute left-0 top-full mt-2 max-h-80 min-w-44 space-y-1 overflow-y-auto rounded-xl border border-white/15 bg-panel-2 p-3 shadow-lg">
+          <ul class="absolute left-0 top-full mt-2 max-h-80 min-w-44 space-y-1 text-sm font-normal overflow-y-auto rounded-xl border border-white/15 bg-panel-2 p-3 shadow-lg">
             <For each={snapshot().party} keyed={false}>
               {(member) => (
                 <li
