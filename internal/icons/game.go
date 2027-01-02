@@ -36,8 +36,14 @@ func GameMiddleware(game func(name string) ([]byte, error)) func(next http.Handl
 				http.NotFound(w, r)
 				return
 			}
-			slots <- struct{}{}
-			defer func() { <-slots }()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-r.Context().Done():
+			}
+			if r.Context().Err() != nil {
+				return // nobody waits for it anymore
+			}
 			picture, err := game(name)
 			if errors.Is(err, gamedata.ErrNoPicture) || errors.Is(err, gamedata.ErrNotFound) {
 				http.NotFound(w, r)

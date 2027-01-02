@@ -228,7 +228,7 @@ export default function Dashboard() {
                   quality={record().quality}
                   value={record().value}
                   valued={record().valued}
-                  blackMarket={0}
+                  blackMarket={record().black_market}
                 />
               )}
             </For>

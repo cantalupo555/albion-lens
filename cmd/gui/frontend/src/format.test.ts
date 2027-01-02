@@ -1,6 +1,6 @@
 process.env.TZ = "America/New_York";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatAmount,
   formatClock,
@@ -119,6 +119,10 @@ describe("formatElapsedMs", () => {
 describe("formatTime", () => {
   it("leaves out the seconds", () => {
     expect(formatTime("2026-12-06T05:04:03")).toBe("05:04");
+    vi.stubEnv("TZ", "America/Sao_Paulo");
+    expect(formatTime("2026-12-06T05:04:03Z")).toBe("02:04"); // in the time of the player
+    vi.unstubAllEnvs();
+    expect(formatTime("not-a-date")).toBe("--:--");
   });
 });
 

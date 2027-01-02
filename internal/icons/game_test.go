@@ -2,7 +2,9 @@ package icons
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +26,7 @@ func TestGameMiddleware(t *testing.T) {
 	handler := GameMiddleware(func(name string) ([]byte, error) {
 		asked = append(asked, name)
 		switch name {
-		case "icon_silver":
+		case "icon_silver", strings.Repeat("a", 100):
 			return []byte("picture"), nil
 		case "NO_GAME":
 			return nil, gamedata.ErrNotFound
@@ -46,6 +48,7 @@ func TestGameMiddleware(t *testing.T) {
 		{GamePath + "icon_silver", 404, "404"},
 		{GamePath + "../icon.png", 404, "404"},
 		{GamePath + ".png", 404, "404"},
+		{GamePath + strings.Repeat("a", 100) + ".png", 200, "picture"},
 		{GamePath + strings.Repeat("a", 101) + ".png", 404, "404"},
 		{"/icons/icon_silver.png", http.StatusTeapot, ""},
 	} {
@@ -63,7 +66,7 @@ func TestGameMiddleware(t *testing.T) {
 			t.Errorf("%s: headers %v", test.path, got.Header())
 		}
 	}
-	if want := []string{"icon_silver", "HEADLINE_FAME_2", "NO_GAME", "BROKEN", "BROKEN_2"}; !slices.Equal(asked, want) {
+	if want := []string{"icon_silver", "HEADLINE_FAME_2", "NO_GAME", "BROKEN", "BROKEN_2", strings.Repeat("a", 100)}; !slices.Equal(asked, want) {
 		t.Errorf("asked the game for %v, want %v", asked, want)
 	}
 	if got := logged.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "/home/someone/game: denied") {
@@ -97,5 +100,61 @@ func TestGameMiddlewareLimitsWhatItReads(t *testing.T) {
 		}
 		close(release)
 		group.Wait()
+	})
+}
+
+func TestGameMiddlewareGoesOnAfterFailures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		defer log.SetOutput(log.Writer())
+		log.SetOutput(io.Discard)
+		failures := []error{gamedata.ErrNoPicture, gamedata.ErrNotFound, errors.New("denied")}
+		handler := GameMiddleware(func(string) ([]byte, error) { return nil, failures[0] })(http.NotFoundHandler())
+		for range maxDownloads + 1 { // a slot that is not given back blocks the last one
+			for range failures {
+				handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", GamePath+"icon_silver.png", nil))
+				failures = append(failures[1:], failures[0])
+			}
+		}
+	})
+}
+
+func TestGameMiddlewareForgetsAbandonedRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var asked atomic.Int32
+		release := make(chan struct{})
+		handler := GameMiddleware(func(string) ([]byte, error) {
+			asked.Add(1)
+			<-release
+			return []byte("picture"), nil
+		})(http.NotFoundHandler())
+		var group sync.WaitGroup
+		var answered atomic.Int32
+		ask := func(ctx context.Context) {
+			group.Go(func() {
+				defer answered.Add(1)
+				handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", GamePath+"icon_silver.png", nil))
+			})
+		}
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		ask(gone) // while there is a free slot
+		synctest.Wait()
+		for range maxDownloads {
+			ask(t.Context())
+		}
+		synctest.Wait()
+		waiting, leave := context.WithCancel(t.Context())
+		ask(waiting)
+		synctest.Wait()
+		leave()
+		synctest.Wait()
+		if got := answered.Load(); got != 2 {
+			t.Errorf("%d requests ended, want the two that were abandoned", got)
+		}
+		close(release)
+		group.Wait()
+		if got := asked.Load(); got != maxDownloads {
+			t.Errorf("read %d pictures, want %d", got, maxDownloads)
+		}
 	})
 }
