@@ -11,7 +11,7 @@ export default function DollarsCard(props: { silver: number; prices: DollarsDTO 
       aria-labelledby="dollars-heading"
       class="mt-6 rounded-xl border border-white/10 bg-panel p-4"
     >
-      <h3 id="dollars-heading" class="text-xs uppercase tracking-wider text-mist">
+      <h3 id="dollars-heading" class="text-sm text-mist">
         Your silver in dollars
       </h3>
       <div class="mt-1 flex flex-wrap items-baseline gap-x-3">

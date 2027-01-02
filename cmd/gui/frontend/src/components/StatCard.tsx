@@ -28,7 +28,7 @@ export default function StatCard(props: {
     <div
       class={`rounded-xl border bg-panel p-4 ${props.rate ? "border-gold/30" : "border-white/10"}`}
     >
-      <div class="text-xs uppercase tracking-wider text-mist">{props.label}</div>
+      <div class="text-sm text-mist">{props.label}</div>
       <div class="mt-1 flex flex-wrap items-baseline gap-x-3">
         <span class={`font-semibold ${props.rate ? "text-3xl" : "text-xl"}`}>
           {formatInt(props.session)}
@@ -42,7 +42,7 @@ export default function StatCard(props: {
           {props.dollars}
         </div>
       </Show>
-      <div class={`mt-2 text-xs text-mist ${props.rate ? "flex gap-4" : ""}`}>
+      <div class="mt-2 text-xs text-mist">
         <div>{`Today: ${formatInt(props.today)}`}</div>
         <div>{`${since()}: ${formatInt(props.total)}`}</div>
       </div>

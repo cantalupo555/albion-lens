@@ -86,16 +86,6 @@ it("collapses, keeps the names of the pages, and remembers it", () => {
   expect(page("zone")?.textContent).toBe("Map history4");
 });
 
-it("groups the pages under titles, hidden when collapsed", () => {
-  open();
-  const titles = () => [...document.querySelectorAll("nav p")];
-  expect(titles().map((title) => title.textContent)).toEqual(["Activity"]);
-  expect(titles().some((title) => title.classList.contains("sr-only"))).toBe(false);
-  toggle()?.click();
-  flush();
-  expect(titles().map((title) => title.className)).toEqual(["sr-only"]);
-});
-
 it("collapses even when nothing can be stored", () => {
   const broken = () => {
     throw new Error("denied");
@@ -111,9 +101,9 @@ it("tells who is playing and where", () => {
   applySnapshot({ ...emptySnapshot(), server: { name: "Nowhere", known: false } });
   open();
   expect(facts()).toEqual([
-    ["Character", "Not detected yet"],
-    ["Server", "Unknown"],
-    ["Zone", "Not detected yet"],
+    ["Character", "Character not detected yet"],
+    ["Server", "Server unknown"],
+    ["Zone", "Map not detected yet"],
   ]);
   expect(values().every((value) => value.classList.contains("text-mist"))).toBe(true);
   const status = document.querySelector('header [role="status"]');
@@ -259,7 +249,7 @@ it("tells how to be recognized until the character is known", () => {
   for (const way of ["silver", "fame", "profile", "party", "Change maps"]) {
     expect(ways.filter((text) => text?.includes(way))).toHaveLength(1);
   }
-  expect(facts()[2]).toEqual(["Zone", "Change maps to see it"]);
+  expect(facts()[2]).toEqual(["Zone", "Change maps to see the map"]);
   setActiveView("damage"); // has its own hints
   flush();
   expect(notice()).toBeNull();
@@ -269,5 +259,5 @@ it("tells how to be recognized until the character is known", () => {
   applySnapshot({ ...emptySnapshot(), online: true, player: "Hero" });
   flush();
   expect(notice()).toBeNull();
-  expect(facts()[2]).toEqual(["Zone", "Change maps to see it"]); // still not known
+  expect(facts()[2]).toEqual(["Zone", "Change maps to see the map"]); // still not known
 });

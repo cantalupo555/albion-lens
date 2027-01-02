@@ -47,7 +47,7 @@ function TotalCard(props: { character: CharacterDTO }) {
   const c = () => props.character;
   return (
     <div class="rounded-xl border border-gold/30 bg-panel p-4">
-      <p class="text-xs uppercase tracking-wider text-mist">Total fame</p>
+      <p class="text-sm text-mist">Total fame</p>
       <p class="mt-1 flex flex-wrap items-baseline gap-x-3">
         <span class="text-3xl font-semibold tabular-nums">{formatInt(c().total)}</span>
         <span class="text-sm text-gold-bright">
@@ -65,7 +65,7 @@ function ReSpecCard(props: { character: CharacterDTO }) {
   const today = (id: MetricId) => gainToday(props.character, id, localDate(new Date()));
   return (
     <div class="rounded-xl border border-gold/30 bg-panel p-4">
-      <p class="text-xs uppercase tracking-wider text-mist">ReSpec</p>
+      <p class="text-sm text-mist">ReSpec</p>
       <Show
         when={props.character.respec}
         fallback={
@@ -100,7 +100,7 @@ function TypeCard(props: {
 }) {
   return (
     <div class="rounded-xl border border-white/10 bg-panel p-4">
-      <p class="text-xs uppercase tracking-wider text-mist">{props.label}</p>
+      <p class="text-sm text-mist">{props.label}</p>
       <p class="mt-1 text-xl font-semibold tabular-nums">
         {props.value}
         <Show when={props.goal}>
