@@ -11,6 +11,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port,
     strictPort: true,
+    // The menu shows the app icon, which is kept outside of this folder.
+    fs: { allow: [".", "../build"] },
   },
   plugins: [solid(), tailwindcss()],
 });

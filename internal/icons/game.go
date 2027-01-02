@@ -1,9 +1,14 @@
 package icons
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
+
+	"github.com/cantalupo555/albion-lens/pkg/gamedata"
 )
 
 // GamePath is where the interface asks for the pictures that the game has in its own
@@ -16,6 +21,7 @@ var pictureName = regexp.MustCompile(`^[A-Za-z0-9_]{1,100}$`)
 // pictures come only from the installed game, by way of game, and are never downloaded.
 func GameMiddleware(game func(name string) ([]byte, error)) func(next http.Handler) http.Handler {
 	slots := make(chan struct{}, maxDownloads)
+	var logged sync.Map // one broken file fails for every picture
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			file, ok := strings.CutPrefix(r.URL.Path, GamePath)
@@ -33,8 +39,15 @@ func GameMiddleware(game func(name string) ([]byte, error)) func(next http.Handl
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			picture, err := game(name)
+			if errors.Is(err, gamedata.ErrNoPicture) || errors.Is(err, gamedata.ErrNotFound) {
+				http.NotFound(w, r)
+				return
+			}
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusNotFound)
+				if _, again := logged.LoadOrStore(err.Error(), true); !again {
+					log.Printf("Could not read the pictures of the game: %v", err)
+				}
+				http.Error(w, "could not read the game", http.StatusBadGateway)
 				return
 			}
 			w.Header().Set("Content-Type", "image/png")

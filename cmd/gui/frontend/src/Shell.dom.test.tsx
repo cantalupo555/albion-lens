@@ -66,6 +66,18 @@ it("opens a page and marks it as the current one", () => {
   expect(page("dashboard")?.hasAttribute("aria-current")).toBe(false);
 });
 
+it("lists the pages without groups, under the logo", () => {
+  open();
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("nav button")];
+  expect(document.querySelector("nav")?.textContent).toBe(
+    buttons.map((button) => button.textContent).join(""),
+  );
+  expect(document.querySelector("aside img")?.getAttribute("src")).toMatch(/appicon|^data:/);
+  const gold = buttons.filter((button) => button.classList.contains("bg-gold"));
+  expect(gold.map((button) => button.dataset.view)).toEqual(["dashboard"]);
+  expect(page("dungeons")?.className).toContain("text-mist");
+});
+
 it("collapses, keeps the names of the pages, and remembers it", () => {
   open();
   expect(toggle()?.getAttribute("aria-label")).toBe("Collapse sidebar");
@@ -106,6 +118,11 @@ it("tells who is playing and where", () => {
     ["Zone", "Map not detected yet"],
   ]);
   expect(values().every((value) => value.classList.contains("text-mist"))).toBe(true);
+  const labels = [...document.querySelectorAll("dt")];
+  expect(labels.every((label) => label.classList.contains("sr-only"))).toBe(true);
+  // Each one has its place in the grid, whichever of them are there.
+  const places = labels.map((label) => label.parentElement?.className.match(/row-start-\d/)?.[0]);
+  expect(places).toEqual(["row-start-1", "row-start-2", "row-start-2"]);
   const status = document.querySelector('header [role="status"]');
   expect(status?.textContent).toBe("Offline");
   expect(status?.querySelector("span")?.className).toContain("bg-mist");
@@ -166,11 +183,19 @@ it("uses the pictures of the game once it is found", () => {
   open();
   expect(sources()).toEqual([]);
   expect(document.querySelector("header")?.textContent).toContain("Silver1Gold2");
+  const amounts = () => [...document.querySelectorAll("header dt")].slice(3);
+  const label = amounts()[0]?.querySelector("span");
+  expect(label?.className).toContain("text-mist");
   const found = { ...emptySnapshot(), balance, game_data: { folder: "game", items: 1 } };
   applySnapshot(found);
   flush();
   const gold = "Gold /game-icons/icon_gold.png";
   expect(sources()).toEqual(["Silver /game-icons/icon_silver.png", gold]);
+  // The game's pictures have up to 512 pixels, and stand beside the number.
+  expect(pictures().every((img) => img.classList.contains("size-8"))).toBe(true);
+  expect(amounts().every((dt) => dt.parentElement?.className.includes("flex items-center"))).toBe(
+    true,
+  );
   pictures()[0]?.dispatchEvent(new Event("error"));
   flush();
   expect(sources()).toEqual([gold]);
