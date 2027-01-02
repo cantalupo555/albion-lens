@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => api);
 
+import { dungeonLook } from "./dungeonLook";
 import { formatDateTime } from "./format";
 import { activeView, applySnapshot, emptySnapshot, setActiveView, setShownRun } from "./store";
 import Dashboard from "./views/Dashboard";
@@ -73,19 +74,32 @@ afterEach(() => {
 function show(partial: Partial<Snapshot>, view = Dungeons) {
   dispose?.();
   document.body.innerHTML = "";
+  setShownRun("");
   applySnapshot({ ...emptySnapshot(), ...partial });
   dispose = render(view, document.body);
   flush();
 }
 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, " ").trim();
-const cards = () => [...document.querySelectorAll("article")];
-const names = () => cards().map((card) => text(card.querySelector("h4")));
+const card = () => document.querySelector("article") as HTMLElement;
+const title = () => text(card().querySelector("h3"));
+const time = () => text(card().querySelector("h3 + span"));
+const rows = () => [...document.querySelectorAll<HTMLButtonElement>("li button")];
+const names = () => rows().map((row) => text(row.querySelector("span.block")));
+const open = (row: number) => {
+  rows()[row]?.click();
+  flush();
+};
+/** Runs that began one after the other, the last one first in the list. */
+const inOrder = (runs: Partial<DungeonRunDTO>[]) =>
+  runs.map((partial, i) =>
+    run({ ...partial, entered_at: new Date(Date.UTC(2026, 11, 6, 15, 0, i)).toISOString() }),
+  );
 
-/** The numbers of a card by their label, each with its note. */
-const stats = (card = cards()[0]) =>
+/** The numbers of the open run by their label, each with its note. */
+const stats = () =>
   Object.fromEntries(
-    [...card.querySelectorAll("dl > div")].map((stat) => [
+    [...card().querySelectorAll("dl > div")].map((stat) => [
       text(stat.querySelector("dt")),
       [...stat.querySelectorAll("dd")].map(text).join(" | "),
     ]),
@@ -127,21 +141,17 @@ describe("Dungeons view", () => {
       },
     ]);
     const server = { name: "Americas", known: true };
-    show({ recent_runs: [big, run({})], dollars: PRICES, server });
-    expect(stats(cards()[1])).toMatchObject({
+    show({ recent_runs: [big], dollars: PRICES, server });
+    expect(stats()).toMatchObject({
       "Total value": "10,000,000 | ≈ US$4.03 | 20,000,000 per hour (≈ US$8.06)",
       Silver: "400,000",
       "Loot value": "9,600,000 | 3 items",
       "Party loot": "45,000,000 | ≈ US$18.15 | 9 items",
       Fame: "0 | 0 per hour",
     });
-    expect(stats(cards()[0])["Total value"]).toBe("0 | 0 per hour");
-    cards()[1]?.querySelector("button")?.click();
     await vi.advanceTimersByTimeAsync(0);
     flush();
-    expect(text(cards()[1]?.querySelector(":scope section header"))).toContain(
-      "595,633 silver≈ US$0.24",
-    );
+    expect(text(card().querySelector("section header"))).toContain("595,633 silver≈ US$0.24");
 
     show({ recent_runs: [big], dollars: PRICES }); // the server is not known yet
     expect(text(document.body)).not.toContain("US$");
@@ -160,8 +170,11 @@ describe("Dungeons view", () => {
       ["Silver", "1,000"],
       ["Loot value", "500 | 4 items"],
     ]);
-    expect(text(cards()[0].querySelector("header"))).toBe(
-      `T5Solo DungeonDone${formatDateTime("2026-12-06T15:00:00Z")}30m 0s`,
+    expect(text(card().querySelector("header"))).toBe(
+      `Solo Dungeon T530m 0sDone · ${formatDateTime("2026-12-06T15:00:00Z")}`,
+    );
+    expect(text(rows()[0])).toBe(
+      `Solo DungeonT5, ${formatDateTime("2026-12-06T15:00:00Z").slice(-5)}1,500 silver12,345 fame`,
     );
   });
 
@@ -232,14 +245,13 @@ describe("Dungeons view", () => {
     };
     show({ active_dungeon: active({ fame: 1 }), recent_runs: [run({ fame: 1 })] });
     update("2026-12-06T15:01:00Z", 10);
-    expect(text(cards()[0])).toContain("Entrance closes in 30s");
-    expect(text(cards()[0].querySelector("header"))).toMatch(/1m 0s$/);
+    expect(text(card())).toContain("Entrance closes in 30s");
+    expect(time()).toBe("1m 0s");
     expect(stats().Fame).toBe("10 | 600 per hour");
     update("2026-12-06T15:30:00Z", 100);
-    expect(text(cards()[0])).toContain("Entrance closed");
-    expect(text(cards()[0].querySelector("header"))).toMatch(/30m 0s$/);
+    expect(text(card())).toContain("Entrance closed");
+    expect(time()).toBe("30m 0s");
     expect(stats().Fame).toBe("100 | 200 per hour");
-    expect(stats(cards()[1]).Fame).toBe("100 | 200 per hour");
   });
 
   it("tells what the loot value leaves out", () => {
@@ -274,7 +286,7 @@ describe("Dungeons view", () => {
   it("tells the enemies, the entrance and the party that are known", () => {
     const details = (partial: Partial<DungeonRunDTO>) => {
       show({ recent_runs: [run(partial)] });
-      return text(cards()[0].querySelector("header + p"));
+      return text(card().querySelector("header p:nth-of-type(2)"));
     };
     expect(details({ faction: "Morgana", map: "Skysand Ridge", floors: 2, party: 3 })).toBe(
       "Morgana enemies · Entrance in Skysand Ridge · 2 floors · Party of 3",
@@ -287,8 +299,8 @@ describe("Dungeons view", () => {
 
   it("leaves out what only random dungeons have", () => {
     show({ active_dungeon: active({ mode: "Mists", close_at: NEVER }) });
-    expect(text(cards()[0])).not.toMatch(/entrance|tells the type/i);
-    expect(text(cards()[0].querySelector("header"))).toMatch(/^MistsActive/);
+    expect(text(card())).not.toMatch(/entrance|tells the type/i);
+    expect(title()).toBe("Mists");
     const others = [
       "Corrupted",
       "HellGate",
@@ -299,18 +311,17 @@ describe("Dungeons view", () => {
     ];
     for (const mode of others) {
       show({ active_dungeon: active({ mode, close_at: "2026-12-07T15:00:00Z" }) });
-      expect(text(cards()[0])).toContain("This map closes in");
-      expect(text(cards()[0])).not.toMatch(/entrance (closes|closed|stays)/i);
+      expect(text(card())).toContain("This map closes in");
+      expect(text(card())).not.toMatch(/entrance (closes|closed|stays)/i);
     }
     show({ active_dungeon: active({ mode: "Mists", close_at: NEVER, tier: 5 }) });
-    expect(text(cards()[0].querySelector("header"))).toMatch(/^T6MistsActive/);
+    expect(title()).toBe("Mists T6");
     for (const mode of ["Unknown", "Solo", "Group", "Avalon"]) {
       show({ active_dungeon: active({ mode }) });
-      expect(text(cards()[0])).toContain("Entrance closed");
-      expect(text(cards()[0])).not.toContain("This map");
-      expect(text(cards()[0].querySelector("header"))).toMatch(/^—/);
+      expect(text(card())).toContain("Entrance closed");
+      expect(text(card())).not.toContain("This map");
       show({ recent_runs: [run({ mode })] });
-      expect(text(cards()[0])).not.toMatch(/entrance closed/i);
+      expect(text(card())).not.toMatch(/entrance closed/i);
     }
   });
 
@@ -318,24 +329,24 @@ describe("Dungeons view", () => {
     const at = (time: string) => {
       vi.setSystemTime(time);
       show({ active_dungeon: active({ mode: "Mists", close_at: "2026-12-06T15:14:38Z" }) });
-      const line = [...cards()[0].querySelectorAll("p")].find((p) => text(p)?.includes("This map"));
-      return `${text(line ?? null)} ${line?.className.includes("text-warning")}`;
+      const line = [...card().querySelectorAll("p")].find((p) => text(p)?.includes("This map"));
+      return `${text(line ?? null)} ${line?.className.includes("font-semibold")}`;
     };
     expect(at("2026-12-06T15:00:08Z")).toBe("This map closes in 14m 30s false");
     expect(at("2026-12-06T15:12:37Z")).toBe("This map closes in 2m 1s false");
     expect(at("2026-12-06T15:12:38Z")).toBe("This map closes in 2m 0s true");
     expect(at("2026-12-06T15:14:38Z")).toBe("This map is closing true");
     show({ recent_runs: [run({ mode: "Mists", close_at: "2026-12-06T15:14:38Z" })] });
-    expect(text(cards()[0])).not.toContain("This map");
+    expect(text(card())).not.toContain("This map");
     show({ active_dungeon: active({ mode: "Mists", close_at: NEVER }) });
-    expect(text(cards()[0])).not.toContain("This map");
+    expect(text(card())).not.toContain("This map");
   });
 
   it("goes on after the entrance closed", () => {
     const at = (time: string, partial: Partial<DungeonRunDTO> = {}) => {
       vi.setSystemTime(time);
       show({ active_dungeon: active({ fame: 100, ...partial }) });
-      return text(cards()[0]);
+      return text(card());
     };
     expect(at("2026-12-06T15:01:29Z")).toContain("Entrance closes in 1s");
     expect(at("2026-12-06T15:01:30Z")).toContain("Entrance closed");
@@ -364,17 +375,16 @@ describe("Dungeons view", () => {
     });
     show(runs("Unknown"));
     expect(names()).toEqual(["Type not known yet", "Not identified"]);
-    expect(text(cards()[0])).toContain(hint);
-    expect(text(cards()[1])).not.toContain(hint);
+    expect(title()).toBe("Type not known yet");
+    expect(text(card())).toContain(hint);
+    show({ recent_runs: [run({ mode: "Unknown" })] });
+    expect(title()).toBe("Not identified");
+    expect(text(card())).not.toContain(hint);
     show(runs("Solo"));
     expect(names()).toEqual(["Solo Dungeon", "Solo Dungeon"]);
     expect(text(document.body)).not.toContain(hint);
     show(runs("Unknown"), Dashboard);
-    const recent = () => [...document.querySelectorAll("li button span.block")].map(text);
-    expect(recent()).toContain("Type not known yet");
-    expect(recent()).toContain("Not identified");
-    show(runs("Solo"), Dashboard);
-    expect(recent()).toContain("Solo Dungeon");
+    expect(names()).toEqual(["Type not known yet", "Not identified"]);
   });
 
   it("names each kind of dungeon, the newest first", () => {
@@ -412,10 +422,9 @@ describe("Dungeons view", () => {
   it("calls a static dungeon by its name", () => {
     const dungeon = { mode: "Static", dungeon: "Deepwood Enclave", tier: 4, close_at: NEVER };
     show({ active_dungeon: active({ ...dungeon, faction: "Keeper", map: "Cairn Camain" }) });
-    const card = cards()[0];
-    expect(text(card.querySelector("header"))).toMatch(/^T5Deepwood EnclaveActive/);
-    expect(text(card)).toContain("Static Dungeon · Keeper enemies · Entrance in Cairn Camain");
-    expect(text(card)).not.toMatch(/stays open|closes|closed/);
+    expect(title()).toBe("Deepwood Enclave T5");
+    expect(text(card())).toContain("Static Dungeon · Keeper enemies · Entrance in Cairn Camain");
+    expect(text(card())).not.toMatch(/stays open|closes|closed/);
   });
 
   it("tells the difficulty and the tier of a Corrupted Dungeon", () => {
@@ -425,8 +434,8 @@ describe("Dungeons view", () => {
       recent_runs: [corrupted({ tier: 4, difficulty: "Hunter" }), corrupted({ tier: -1 })],
     });
     expect(names()).toEqual(["Corrupted", "Corrupted · Hunter"]);
-    expect(text(cards()[0])).not.toContain("T5");
-    expect(text(cards()[1])).toContain("T5");
+    expect(text(rows()[0])).not.toContain("T5");
+    expect(text(rows()[1])).toContain("T5");
     show({ recent_runs: [run({ mode: "Abyssal", difficulty: "Trio" })] });
     expect(names()).toEqual(["Abyssal Depths · Trio"]);
   });
@@ -442,7 +451,7 @@ describe("Dungeons view", () => {
       ],
     });
     expect(names()).toEqual(["Mists", "Greater Mists", "Mists · Epic", "Greater Mists · Rare"]);
-    const color = (i: number) => cards()[i].querySelector("h4")?.className;
+    const color = (i: number) => rows()[i]?.querySelector("span.block")?.className;
     expect(color(3)).toContain("text-zone");
     expect(color(2)).toContain("text-respec");
     expect(color(1)).not.toMatch(/text-(zone|respec|fg)/);
@@ -457,41 +466,105 @@ describe("Dungeons view", () => {
         run({ tier: 4, level: 2 }),
       ],
     });
-    expect(cards().map((card) => text(card.querySelector("header > span")))).toEqual([
+    const tiers = rows().map((row) => text(row.querySelector("span.text-mist.block")));
+    expect(tiers.map((line) => line?.replace(/(, )?\d\d:\d\d$/, ""))).toEqual([
       "T5.2",
       "T4.0",
       "T1",
-      "—",
+      "",
     ]);
   });
 
   it("does not count time backwards", () => {
     show({ recent_runs: [run({ exited_at: "2026-12-06T14:00:00Z", fame: 5 })] });
-    expect(text(cards()[0].querySelector("header"))).toMatch(/ 0s$|0s$/);
+    expect(time()).toBe("0s");
     expect(stats().Fame).toBe("5");
   });
 
   it("shows more runs when asked", () => {
-    show({ recent_runs: Array.from({ length: 45 }, (_, i) => run({ fame: i })) });
-    const more = () => document.querySelector("button");
-    expect(cards()).toHaveLength(20);
+    show({ recent_runs: inOrder(Array.from({ length: 45 }, (_, i) => ({ fame: i }))) });
+    const more = () => document.querySelector<HTMLButtonElement>("ul + button");
+    expect(rows()).toHaveLength(20);
     expect(stats().Fame).toMatch(/^44 /);
     more()?.click();
     flush();
-    expect(cards()).toHaveLength(40);
+    expect(rows()).toHaveLength(40);
     more()?.click();
     flush();
-    expect(cards()).toHaveLength(45);
+    expect(rows()).toHaveLength(45);
     expect(more()).toBeNull();
+  });
+
+  it("shows the run with the picture and the color of its kind", () => {
+    const runs = inOrder([{ mode: "Solo", faction: "Morgana" }, { mode: "Mists" }]);
+    show({ recent_runs: runs, game_data: { folder: "game", items: 1 } });
+    const look = () => [
+      card().querySelector("header img")?.getAttribute("src"),
+      card().querySelector<HTMLElement>("div")?.getAttribute("style"),
+    ];
+    for (const [row, kind] of [...runs].reverse().entries()) {
+      open(row);
+      const { icon, color } = dungeonLook(kind);
+      const [source, style] = look();
+      expect(source).toBe(`/game-icons/${icon}.png`);
+      const rgb = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16)).join(", ");
+      expect(style?.includes(color) || style?.includes(rgb), style ?? "no style").toBe(true);
+    }
+  });
+
+  it("opens the newest run, or the one that was clicked", () => {
+    const [first, second, third] = inOrder([{ fame: 1 }, { fame: 2 }, { fame: 3 }]);
+    const marked = () => rows().map((row) => row.getAttribute("aria-current"));
+    show({ recent_runs: [first, second] });
+    expect(stats().Fame).toMatch(/^2 /);
+    expect(marked()).toEqual(["true", null]);
+    applySnapshot({ ...emptySnapshot(), recent_runs: [first, second, third] });
+    flush();
+    expect(stats().Fame).toMatch(/^3 /); // it follows the newest
+    open(1);
+    expect(stats().Fame).toMatch(/^2 /);
+    expect(marked()).toEqual([null, "true", null]);
+    applySnapshot({
+      ...emptySnapshot(),
+      active_dungeon: active({ entered_at: "2026-12-06T15:09:00Z", fame: 9 }),
+      recent_runs: [first, second, third],
+    });
+    flush();
+    expect(stats().Fame).toMatch(/^2 /); // and stays when one was chosen
+    expect(marked()).toEqual([null, null, "true", null]);
+    open(0);
+    expect(stats().Fame).toMatch(/^9 /);
+    open(3);
+    expect(stats().Fame).toMatch(/^1 /);
+    applySnapshot({ ...emptySnapshot(), recent_runs: [second, third] });
+    flush();
+    expect(stats().Fame).toMatch(/^3 /); // the chosen one is no longer kept
+  });
+
+  it("is opened by a run of the overview", () => {
+    setActiveView("dashboard");
+    const runs = inOrder([1, 2, 3, 4, 5].map((fame) => ({ fame })));
+    show({ active_dungeon: active({ fame: 9 }), recent_runs: runs }, Dashboard);
+    expect(rows().map((row) => text(row)?.match(/\d+ fame/)?.[0])).toEqual([
+      "9 fame",
+      "5 fame",
+      "4 fame",
+      "3 fame",
+    ]);
+    open(2);
+    expect(activeView()).toBe("dungeons");
+    dispose?.();
+    dispose = render(Dungeons, document.body);
+    flush();
+    expect(stats().Fame).toMatch(/^4 /);
+    setActiveView("dashboard");
   });
 
   it("tells when there is nothing to show", () => {
     show({});
-    expect(text(document.body)).toContain("No active dungeon run.");
     expect(text(document.body)).toContain("No dungeon runs yet.");
     show({ active_dungeon: active({}) });
-    expect(text(document.body)).not.toContain("No active dungeon run.");
-    expect(text(document.body)).toContain("No dungeon runs yet.");
+    expect(text(document.body)).not.toContain("No dungeon runs yet.");
   });
 });
 
@@ -544,76 +617,65 @@ describe("chests", () => {
     await vi.advanceTimersByTimeAsync(ms);
     flush();
   };
-  const button = (card = cards()[0]) => card.querySelector("button");
-  const list = (card = cards()[0]) =>
-    [...card.querySelectorAll("section")].map((chest) => ({
+  const list = () =>
+    [...card().querySelectorAll("section")].map((chest) => ({
       title: text(chest.querySelector("header")),
       items: [...chest.querySelectorAll("li")].map((li) =>
-        [...li.querySelectorAll("span.block")].map(text).join(" | "),
+        [...li.querySelectorAll("p")].map(text).join(" | "),
       ),
       text: text(chest),
     }));
 
-  it("counts the opened ones by kind", () => {
-    show({ recent_runs: [run({ chests }), run({})] });
-    expect(text(cards()[0])).not.toContain("chests");
-    expect(button()).toBeNull();
-    const counts = [...cards()[1].querySelectorAll("li")];
-    expect(counts.map(text)).toEqual([
+  const counts = () => [...card().querySelectorAll("li")].filter((li) => !li.closest("section"));
+
+  it("counts the opened ones by kind when their items are not stored", async () => {
+    api.getRunChests.mockResolvedValue([]);
+    show({ recent_runs: [run({})] });
+    await settle();
+    expect(counts()).toEqual([]);
+    expect(api.getRunChests).not.toHaveBeenCalled();
+    show({ recent_runs: [run({ chests })] });
+    await settle();
+    expect(counts().map(text)).toEqual([
       "2 × Common Chest",
       "1 × Rare Chest (boss)",
       "1 × Treasure (legendary)",
       "1 × Sack",
     ]);
-    expect(counts[1].className).toContain("text-zone");
-    expect(api.getRunChests).not.toHaveBeenCalled();
+    expect(counts()[1].className).toContain("text-respec");
   });
 
-  it("shows the items of one run at a time", async () => {
-    api.getRunChests.mockResolvedValue(opened);
+  it("shows the items of the open run", async () => {
+    api.getRunChests.mockImplementation(async (entered: string) =>
+      entered === "2026-12-06T15:00:00Z" ? opened : opened.slice(1),
+    );
     const first = run({ entered_at: "2026-12-06T15:00:00Z", chests });
     const last = run({ entered_at: "2026-12-06T16:00:00Z", chests });
     show({ recent_runs: [first, last] });
-    const buttons = () =>
-      cards().map((card) => `${text(button(card))} ${button(card)?.getAttribute("aria-expanded")}`);
-    expect(buttons()).toEqual(["Show items false", "Show items false"]);
-    button(cards()[1])?.click();
+    await settle();
+    expect(api.getRunChests.mock.calls).toEqual([["2026-12-06T16:00:00Z"]]);
+    expect(list().map((chest) => chest.title)).toEqual(["Rare Chest (boss)"]);
+    open(1);
+    expect(list()).toEqual([]); // not the ones of the other run
     await settle();
     expect(api.getRunChests).toHaveBeenLastCalledWith("2026-12-06T15:00:00Z");
-    expect(buttons()).toEqual(["Show items false", "Hide items true"]);
-    const headings = [...cards()[1].querySelectorAll("h5")].map((heading) => heading.className);
-    expect(headings[0]).toContain("text-fg");
-    expect(headings[1]).toContain("text-zone");
-    expect(list(cards()[0])).toEqual([]);
-    expect(list(cards()[1])).toEqual([
+    expect(counts()).toEqual([]);
+    const headings = [...card().querySelectorAll("h4")].map((heading) => heading.className);
+    expect(headings[0]).toContain("text-loot");
+    expect(headings[1]).toContain("text-respec");
+    expect(list()).toEqual([
       {
         title: "Common Chest20,298 silver",
         items: [
-          "1 × Adept's Bag | Good · 20,143 silver | Black Market: 23,015 silver",
-          "1,200 × Soul | 155 silver",
+          "Adept's Bag | 20,143 | Good | Black Market: 23,015",
+          "1,200 × Soul | 155",
           "3 × Rune | Unknown value",
         ],
         text: expect.any(String),
       },
       { title: "Rare Chest (boss)", items: [], text: "Rare Chest (boss)You took nothing from it." },
     ]);
-    expect(cards()[1].querySelector("img")?.getAttribute("src")).toBe("/icons/T4_BAG.png");
-
-    // It stays with its run when a new one comes first.
-    const next = run({ entered_at: "2026-12-06T17:00:00Z", chests });
-    applySnapshot({ ...emptySnapshot(), recent_runs: [first, last, next] });
-    flush();
-    await settle();
-    expect(cards().map((card) => list(card).length)).toEqual([0, 0, 2]);
-
-    button(cards()[0])?.click();
-    await settle();
-    expect(api.getRunChests).toHaveBeenLastCalledWith("2026-12-06T17:00:00Z");
-    expect(cards().map((card) => list(card).length)).toEqual([2, 0, 0]);
-    button(cards()[0])?.click();
-    await settle();
-    expect(cards().map((card) => list(card).length)).toEqual([0, 0, 0]);
-    expect(buttons()[0]).toBe("Show items false");
+    expect(card().querySelector("section img")?.getAttribute("src")).toBe("/icons/T4_BAG.png");
   });
 
   it("opens the run that was chosen on the overview", async () => {
@@ -629,7 +691,7 @@ describe("chests", () => {
     flush();
     await settle();
     expect(api.getRunChests.mock.calls).toEqual([[first.entered_at]]);
-    expect(button(cards()[1])?.getAttribute("aria-expanded")).toBe("true");
+    expect(rows()[1]?.getAttribute("aria-current")).toBe("true");
     setActiveView("dashboard");
     setShownRun("");
   });
@@ -644,21 +706,42 @@ describe("chests", () => {
     const items = values.map((v, quality) => ({ ...item, ...v, quality }));
     api.getRunChests.mockResolvedValue([{ ...opened[0], items }]);
     show({ recent_runs: [run({ chests })] });
-    button()?.click();
     await settle();
-    const lines = [...cards()[0].querySelectorAll("section li span.block:nth-child(3)")];
+    const lines = [...card().querySelectorAll("section li p:last-child")];
     expect(lines.map((l) => [text(l), l.className.includes("gold")])).toEqual([
-      ["Black Market: 23,015 silver", true],
-      ["Black Market: 20,143 silver", false],
-      ["Black Market: 9,000 silver", false],
-      ["Black Market: 9,000 silver", false],
+      ["Black Market: 23,015", true],
+      ["Black Market: 20,143", false],
+      ["Black Market: 9,000", false],
+      ["Black Market: 9,000", false],
+    ]);
+  });
+
+  it("shows each chest with the picture and the color of the game", async () => {
+    const kinds = ["Common", "Uncommon", "Rare", "Legendary", ""];
+    api.getRunChests.mockResolvedValue(kinds.map((rarity) => ({ ...opened[1], rarity })));
+    show({ recent_runs: [run({ chests })], game_data: { folder: "game", items: 1 } });
+    await settle();
+    const headers = [...card().querySelectorAll("section header")];
+    expect(
+      headers.map((header) => [
+        header
+          .querySelector("img")
+          ?.getAttribute("src")
+          ?.replace("/game-icons/treasure_chest_", ""),
+        header.querySelector("h4")?.className.match(/text-\S+/)?.[0],
+      ]),
+    ).toEqual([
+      ["castle_standard_unlocked.png", "text-loot"],
+      ["castle_uncommon_unlocked.png", "text-zone"],
+      ["castle_rare_unlocked.png", "text-respec"],
+      ["castle_legendary_unlocked.png", "text-gold-bright"],
+      ["solo.png", undefined],
     ]);
   });
 
   it("does not tell a value that is not known", async () => {
     api.getRunChests.mockResolvedValue([{ ...opened[0], items: opened[0].items.slice(2) }]);
     show({ recent_runs: [run({ chests })] });
-    button()?.click();
     await settle();
     expect(list()[0]).toMatchObject({ title: "Common Chest", items: ["3 × Rune | Unknown value"] });
   });
@@ -666,7 +749,6 @@ describe("chests", () => {
   it("goes on with the active run", async () => {
     api.getRunChests.mockResolvedValue(opened.slice(1));
     show({ active_dungeon: active({ chests }) });
-    button()?.click();
     await settle();
     expect(list().map((chest) => chest.text)).toEqual(["Rare Chest (boss)Nothing taken yet."]);
     api.getRunChests.mockResolvedValue(opened);
@@ -679,7 +761,7 @@ describe("chests", () => {
 
     api.getRunChests.mockRejectedValue("gone");
     await settle(5000);
-    expect(text(cards()[0])).toContain("Could not read the history: gone");
+    expect(text(card())).toContain("Could not read the history: gone");
     expect(list()).toHaveLength(2);
   });
 });

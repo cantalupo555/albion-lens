@@ -1,27 +1,27 @@
-import { createMemo, createSignal, For, Show, untrack } from "solid-js";
-import { type ChestKindDTO, type DungeonRunDTO, getRunChests, type RunLootDTO } from "../api";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import {
+  type ChestCountDTO,
+  type ChestKindDTO,
+  type DungeonRunDTO,
+  getRunChests,
+  type RunLootDTO,
+} from "../api";
 import EmptyState from "../components/EmptyState";
-import ItemIcon from "../components/ItemIcon";
-import PageHeader from "../components/PageHeader";
+import GameIcon from "../components/GameIcon";
+import ItemCard from "../components/ItemCard";
+import RunRow from "../components/RunRow";
 import { DOLLARS_HINT, dollarsHere } from "../dollars";
+import { dungeonLook } from "../dungeonLook";
 import {
   dungeonName,
   formatAmount,
   formatDateTime,
   formatElapsedMs,
   formatInt,
-  QUALITIES,
+  tierLabel,
 } from "../format";
 import { createHistory } from "../history";
-import { shownRun, snapshot } from "../store";
-
-/** As the game writes it for items: T4.2 is tier 4 and level 2. */
-function tierLabel(run: DungeonRunDTO): string {
-  if (run.tier < 0) {
-    return "—";
-  }
-  return run.level < 0 ? `T${run.tier + 1}` : `T${run.tier + 1}.${run.level}`;
-}
+import { setShownRun, shownRun, snapshot } from "../store";
 
 function durationMs(run: DungeonRunDTO, now: number): number {
   const entered = Date.parse(run.entered_at);
@@ -97,26 +97,18 @@ function MapClosing(props: { closeAt: string; now: number }) {
   const left = () => Date.parse(props.closeAt) - props.now;
   return (
     <Show when={!props.closeAt.startsWith("0001-01-01")}>
-      <p class={`mt-1 text-xs ${left() > LAST_MINUTES ? "text-mist" : "text-warning"}`}>
+      <p class={`mt-1 ${left() > LAST_MINUTES ? "" : "font-semibold"}`}>
         {left() > 0 ? `This map closes in ${formatElapsedMs(left())}` : "This map is closing"}
       </p>
     </Show>
   );
 }
 
-function Stat(props: {
-  label: string;
-  value: string;
-  dollars?: string;
-  note?: string;
-  main?: boolean;
-}) {
+function Stat(props: { label: string; value: string; dollars?: string; note?: string }) {
   return (
     <div>
       <dt class="text-xs text-mist">{props.label}</dt>
-      <dd class={`font-semibold tabular-nums ${props.main ? "text-xl text-gold-bright" : ""}`}>
-        {props.value}
-      </dd>
+      <dd class="font-semibold tabular-nums">{props.value}</dd>
       <Show when={props.dollars}>
         <dd title={DOLLARS_HINT} class="text-xs tabular-nums text-gold-bright">
           {props.dollars}
@@ -129,18 +121,30 @@ function Stat(props: {
   );
 }
 
-const CHIPS: Record<string, string> = {
-  Active: "border-gold/50 text-gold-bright",
-  Done: "border-loot/40 text-loot",
-};
+/** One of the three numbers in the colored part, where all text is white. */
+function MainStat(props: { label: string; value: number; dollars?: string; note?: string }) {
+  return (
+    <div>
+      <dt>{props.label}</dt>
+      <dd class="text-2xl font-bold tabular-nums">{formatInt(props.value)}</dd>
+      <Show when={props.dollars}>
+        <dd title={DOLLARS_HINT} class="text-xs tabular-nums">
+          {props.dollars}
+        </dd>
+      </Show>
+      <Show when={props.note}>
+        <dd class="text-xs">{props.note}</dd>
+      </Show>
+    </div>
+  );
+}
 
-// As the game colors them.
-const RARITIES: Record<string, string> = {
-  Common: "text-fg",
-  Uncommon: "text-loot",
-  Rare: "text-zone",
-  Epic: "text-respec",
-  Legendary: "text-gold-bright",
+/** The chests of the game are one color ahead of its other things: a common one is green. */
+const CHESTS: Record<string, { icon: string; color: string }> = {
+  Common: { icon: "treasure_chest_castle_standard_unlocked", color: "text-loot" },
+  Uncommon: { icon: "treasure_chest_castle_uncommon_unlocked", color: "text-zone" },
+  Rare: { icon: "treasure_chest_castle_rare_unlocked", color: "text-respec" },
+  Legendary: { icon: "treasure_chest_castle_legendary_unlocked", color: "text-gold-bright" },
 };
 
 /** The name has the rarity for most chests, but not for all. */
@@ -153,25 +157,41 @@ function chestLabel(chest: ChestKindDTO): string {
 }
 
 /** What the player took from each chest of a run. */
-function ChestList(props: { entered: string; active: boolean }) {
+function ChestList(props: { entered: string; active: boolean; counts: ChestCountDTO[] }) {
   const { data, error } = createHistory(async () => ({
     chests: await getRunChests(props.entered),
     error: "",
   }));
   return (
-    <div class="mt-3 space-y-3">
+    <div class="mt-5 space-y-5">
       <Show when={error()}>
         <p class="text-xs text-warning">{error()}</p>
+      </Show>
+      {/* Until the items are read, and when they are no longer stored. */}
+      <Show when={!data()?.chests.length}>
+        <ul class="flex flex-wrap gap-2 text-xs">
+          <For each={props.counts} keyed={false}>
+            {(chest) => (
+              <li class={`rounded-md bg-panel px-2 py-0.5 ${CHESTS[chest().rarity]?.color ?? ""}`}>
+                {formatInt(chest().count)} × {chestLabel(chest())}
+              </li>
+            )}
+          </For>
+        </ul>
       </Show>
       <For each={data()?.chests} keyed={false}>
         {(chest) => {
           const value = () => chest().items.reduce((sum, item) => sum + item.value, 0);
           return (
-            <section class="rounded-lg bg-panel-2 p-3">
-              <header class="flex flex-wrap items-baseline gap-x-3">
-                <h5 class={`font-semibold ${RARITIES[chest().rarity] ?? ""}`}>
+            <section>
+              <header class="flex flex-wrap items-center gap-x-3 text-lg">
+                <GameIcon
+                  name={CHESTS[chest().rarity]?.icon ?? "treasure_chest_solo"}
+                  class="size-9"
+                />
+                <h4 class={`font-semibold ${CHESTS[chest().rarity]?.color ?? ""}`}>
                   {chestLabel(chest())}
-                </h5>
+                </h4>
                 <span class="ml-auto font-semibold tabular-nums">
                   {chest().items.some((item) => item.valued) ? `${formatInt(value())} silver` : ""}
                   <Show when={dollarsHere(value())}>
@@ -191,35 +211,21 @@ function ChestList(props: { entered: string; active: boolean }) {
                   </p>
                 }
               >
-                <ul class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-4 gap-y-1">
+                <ul class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))] gap-3">
                   <For
                     each={chest().items}
                     keyed={(item) => `${item.item} ${item.quality} ${item.valued}`}
                   >
                     {(item) => (
-                      <li class="flex items-center gap-2">
-                        <ItemIcon name={item().item} />
-                        <span class="min-w-0">
-                          <span class="block truncate">
-                            {formatInt(item().amount)} × {item().item_name}
-                          </span>
-                          <span class="block text-xs text-mist">
-                            {[
-                              QUALITIES[item().quality - 1],
-                              item().valued ? `${formatInt(item().value)} silver` : "Unknown value",
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                          <Show when={item().black_market > 0}>
-                            <span
-                              class={`block text-xs ${item().valued && item().black_market > item().value ? "text-gold-bright" : "text-mist"}`}
-                            >
-                              Black Market: {formatInt(item().black_market)} silver
-                            </span>
-                          </Show>
-                        </span>
-                      </li>
+                      <ItemCard
+                        item={item().item}
+                        name={item().item_name}
+                        amount={item().amount}
+                        quality={item().quality}
+                        value={item().value}
+                        valued={item().valued}
+                        blackMarket={item().black_market}
+                      />
                     )}
                   </For>
                 </ul>
@@ -233,7 +239,7 @@ function ChestList(props: { entered: string; active: boolean }) {
 }
 
 /** One run. What it did not give, such as faction points without a faction, is left out. */
-function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onToggle: () => void }) {
+function RunDetails(props: { run: DungeonRunDTO; now: number }) {
   const active = () => props.run.status === "Active";
   const ms = () => durationMs(props.run, props.now);
   // The end of an incomplete run was not seen, so its time says little.
@@ -247,58 +253,59 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
       props.run.floors > 1 && `${props.run.floors} floors`,
       props.run.party > 1 && `Party of ${props.run.party}`,
     ].filter(Boolean);
+  const look = () => dungeonLook(props.run);
+  const value = () => props.run.silver + props.run.loot_value;
   return (
-    <article
-      class={`rounded-xl border bg-panel p-4 text-sm ${active() ? "border-gold/40" : "border-white/10"}`}
-    >
-      <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Show when={props.run.tier >= 0 || RANDOM.includes(props.run.mode)}>
-          <span class="rounded-md bg-panel-2 px-2 py-0.5 font-semibold text-gold-bright">
-            {tierLabel(props.run)}
-          </span>
-        </Show>
-        <h4 class={`text-base font-semibold ${RARITIES[props.run.rarity] ?? ""}`}>
-          {dungeonName(props.run, active() ? "Type not known yet" : "Not identified")}
-        </h4>
-        <span
-          class={`rounded-full border px-2 text-xs ${CHIPS[props.run.status] ?? "border-white/20 text-mist"}`}
-        >
-          {props.run.status}
-        </span>
-        <span class="ml-auto text-xs text-mist">{formatDateTime(props.run.entered_at)}</span>
-        <span class="font-semibold tabular-nums">{formatElapsedMs(ms())}</span>
-      </header>
-      <Show when={details().length > 0}>
-        <p class="mt-1 text-xs text-mist">{details().join(" · ")}</p>
-      </Show>
-      <Show when={active() && RANDOM.includes(props.run.mode)}>
-        <p class="mt-1 text-xs text-mist">
-          {props.run.mode === "Unknown" && "The first enemy in sight tells the type. "}
-          {entranceLabel(props.run.mode, props.run.close_at, props.now)}
-        </p>
-      </Show>
-      <Show when={active() && !RANDOM.includes(props.run.mode)}>
-        <MapClosing closeAt={props.run.close_at} now={props.now} />
-      </Show>
-      <dl class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-3">
-        <Stat main label="Fame" value={formatInt(props.run.fame)} note={rate(props.run.fame)} />
-        <Stat
-          main
-          label="ReSpec"
-          value={formatInt(props.run.respec)}
-          note={rate(props.run.respec)}
-        />
-        <Stat
-          main
-          label="Total value"
-          value={formatInt(props.run.silver + props.run.loot_value)}
-          dollars={dollarsHere(props.run.silver + props.run.loot_value)}
-          note={
-            noValue(ownLoot(props.run))
-              ? "without the loot"
-              : rate(props.run.silver + props.run.loot_value, true)
-          }
-        />
+    <article class="min-w-0 text-sm">
+      <div
+        class="rounded-2xl px-6 py-5 text-white"
+        style={{
+          background: `linear-gradient(105deg, ${look().color}, color-mix(in srgb, ${look().color} 45%, var(--color-ink)))`,
+        }}
+      >
+        <header class="flex items-center gap-4">
+          <GameIcon name={look().icon} class="size-19" />
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-baseline gap-x-3">
+              <h3 class="text-2xl font-bold">
+                {[
+                  dungeonName(props.run, active() ? "Type not known yet" : "Not identified"),
+                  tierLabel(props.run),
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              </h3>
+              <span class="ml-auto text-lg font-semibold tabular-nums">
+                {formatElapsedMs(ms())}
+              </span>
+            </div>
+            <p>{`${props.run.status} · ${formatDateTime(props.run.entered_at)}`}</p>
+            <Show when={details().length > 0}>
+              <p>{details().join(" · ")}</p>
+            </Show>
+            <Show when={active() && RANDOM.includes(props.run.mode)}>
+              <p class="mt-1">
+                {props.run.mode === "Unknown" && "The first enemy in sight tells the type. "}
+                {entranceLabel(props.run.mode, props.run.close_at, props.now)}
+              </p>
+            </Show>
+            <Show when={active() && !RANDOM.includes(props.run.mode)}>
+              <MapClosing closeAt={props.run.close_at} now={props.now} />
+            </Show>
+          </div>
+        </header>
+        <dl class="mt-4 grid grid-cols-[1fr_1fr_1.5fr] gap-5">
+          <MainStat label="Fame" value={props.run.fame} note={rate(props.run.fame)} />
+          <MainStat label="ReSpec" value={props.run.respec} note={rate(props.run.respec)} />
+          <MainStat
+            label="Total value"
+            value={value()}
+            dollars={dollarsHere(value())}
+            note={noValue(ownLoot(props.run)) ? "without the loot" : rate(value(), true)}
+          />
+        </dl>
+      </div>
+      <dl class="mt-4 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-5 gap-y-3 px-1">
         <Stat label="Silver" value={formatInt(props.run.silver)} />
         <LootStat
           label="Loot value"
@@ -318,30 +325,8 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
           <Stat label="Deaths" value={formatInt(props.run.deaths)} />
         </Show>
       </dl>
-      <Show when={props.run.chests.length > 0}>
-        <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs">
-          <span class="text-mist">Opened chests</span>
-          <ul class="flex flex-wrap gap-2">
-            <For each={props.run.chests} keyed={false}>
-              {(chest) => (
-                <li class={`rounded-md bg-panel-2 px-2 py-0.5 ${RARITIES[chest().rarity] ?? ""}`}>
-                  {formatInt(chest().count)} × {chestLabel(chest())}
-                </li>
-              )}
-            </For>
-          </ul>
-          <button
-            type="button"
-            aria-expanded={props.open ? "true" : "false"}
-            onClick={() => props.onToggle()}
-            class="ml-auto rounded-lg border border-white/15 px-2 py-1 hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-gold-bright"
-          >
-            {props.open ? "Hide items" : "Show items"}
-          </button>
-        </div>
-        <Show when={props.open}>
-          <ChestList entered={props.run.entered_at} active={active()} />
-        </Show>
+      <Show when={props.run.chests.length > 0 && props.run.entered_at} keyed>
+        {(entered) => <ChestList entered={entered} active={active()} counts={props.run.chests} />}
       </Show>
     </article>
   );
@@ -350,71 +335,62 @@ function RunCard(props: { run: DungeonRunDTO; now: number; open: boolean; onTogg
 const PAGE = 20;
 
 export default function Dungeons() {
-  const newestFirst = createMemo(() => [...snapshot().recent_runs].reverse());
+  // The one that is going on comes first, and then the newest.
+  const runs = createMemo(() => {
+    const { active_dungeon: active, recent_runs: done } = snapshot();
+    return [...(active ? [active] : []), ...[...done].reverse()];
+  });
   const [limit, setLimit] = createSignal(PAGE);
   // By the time that the run began, since its place in the list changes.
-  // A click on the overview can have chosen one already.
-  const [opened, setOpened] = createSignal(untrack(shownRun));
-  const toggle = (run: DungeonRunDTO) =>
-    setOpened(opened() === run.entered_at ? "" : run.entered_at);
+  const shown = createMemo(() => runs().find((run) => run.entered_at === shownRun()) ?? runs()[0]);
   // The time goes on with each snapshot.
   const now = createMemo(() => (snapshot() ? Date.now() : 0), { equals: false });
 
   return (
-    <div class="mx-auto w-full max-w-6xl p-6">
-      <section aria-labelledby="dungeons-active-heading">
-        <PageHeader title="Dungeons" id="dungeons-active-heading" />
-        <Show
-          when={snapshot().active_dungeon}
-          fallback={<p class="text-sm text-mist">No active dungeon run.</p>}
-        >
-          {(run) => (
-            <RunCard
-              run={run()}
-              now={now()}
-              open={opened() === run().entered_at}
-              onToggle={() => toggle(run())}
-            />
-          )}
-        </Show>
-      </section>
-
-      <section class="mt-6" aria-labelledby="dungeons-runs-heading">
-        <h3 id="dungeons-runs-heading" class="section-title">
-          Runs
-        </h3>
-        <Show
-          when={newestFirst().length > 0}
-          fallback={
-            <EmptyState
-              title="No dungeon runs yet."
-              hint="Enter a dungeon while Albion Lens is open, and the run appears here."
-            />
-          }
-        >
-          <div class="mt-3 space-y-3">
-            <For each={newestFirst().slice(0, limit())} keyed={false}>
-              {(run) => (
-                <RunCard
-                  run={run()}
-                  now={0}
-                  open={opened() === run().entered_at}
-                  onToggle={() => toggle(run())}
-                />
-              )}
-            </For>
-          </div>
-          <Show when={newestFirst().length > limit()}>
-            <button
-              type="button"
-              onClick={() => setLimit(limit() + PAGE)}
-              class="mt-3 rounded-lg border border-white/15 px-3 py-1.5 text-sm hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-gold-bright"
+    <div class="mx-auto w-full max-w-6xl px-6 pt-2 pb-6">
+      <h2 class="text-xl font-semibold">Dungeons</h2>
+      <Show
+        when={shown()}
+        fallback={
+          <EmptyState
+            title="No dungeon runs yet."
+            hint="Enter a dungeon while Albion Lens is open, and the run appears here."
+          />
+        }
+      >
+        {(run) => (
+          <div class="mt-4 grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+            <section
+              aria-label="Runs"
+              class="max-h-72 overflow-y-auto lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)]"
             >
-              Show more
-            </button>
-          </Show>
-        </Show>
-      </section>
+              <ul class="space-y-1">
+                <For each={runs().slice(0, limit())} keyed={false}>
+                  {(row) => (
+                    <li>
+                      <RunRow
+                        run={row()}
+                        selected={row().entered_at === run().entered_at}
+                        onOpen={() => setShownRun(row().entered_at)}
+                      />
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={runs().length > limit()}>
+                <button
+                  type="button"
+                  onClick={() => setLimit(limit() + PAGE)}
+                  class="mt-3 ml-3 rounded-lg border border-white/15 px-3 py-1.5 text-sm hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-gold-bright"
+                >
+                  Show more
+                </button>
+              </Show>
+            </section>
+            <RunDetails run={run()} now={now()} />
+          </div>
+        )}
+      </Show>
     </div>
   );
 }
