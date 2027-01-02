@@ -5,7 +5,10 @@ import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChestCountDTO, DungeonRunDTO, RunChestDTO, Snapshot } from "./api";
 
-const api = vi.hoisted(() => ({ getRunChests: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getRunChests: vi.fn(),
+  getLoot: vi.fn(async () => ({ characters: [], error: "" })),
+}));
 vi.mock("./api", () => api);
 
 import { formatDateTime } from "./format";
@@ -367,10 +370,10 @@ describe("Dungeons view", () => {
     expect(names()).toEqual(["Solo Dungeon", "Solo Dungeon"]);
     expect(text(document.body)).not.toContain(hint);
     show(runs("Unknown"), Dashboard);
-    expect(text(document.body)).toContain("Type not known yet · entered");
+    expect(text(document.body)).toContain("Type not known yet");
     expect(text(document.body)).toContain("Not identified");
     show(runs("Solo"), Dashboard);
-    expect(text(document.body)).toContain("Solo Dungeon · entered");
+    expect(text(document.body)).toContain("Solo Dungeon");
   });
 
   it("names each kind of dungeon, the newest first", () => {

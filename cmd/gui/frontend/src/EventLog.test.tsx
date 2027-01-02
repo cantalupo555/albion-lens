@@ -101,4 +101,15 @@ describe("EventLog view", () => {
     expect(html.match(/border-dashed/g)).toHaveLength(2);
     expect(html).toMatch(/<h3[^>]*id="eventlog-logs-heading"[^>]*>\s*App messages\s*<\/h3>/);
   });
+
+  it("colors the events by their type", () => {
+    const types = ["fame", "loot", "kill", "death", "respec", "zone", "warning", "debug"];
+    store.applyBatch([...types, "info"].map((type) => ev(type, `${type}-msg`)));
+    const html = renderToString(() => createComponent(EventLog, {}));
+    const color = (type: string) => html.match(new RegExp(`class="([^"]*)">(<!--.*?-->)?${type}<`));
+    for (const type of types) {
+      expect(color(type)?.[1], type).toContain(`text-${type}`);
+    }
+    expect(color("info")?.[1]).toContain("text-mist");
+  });
 });

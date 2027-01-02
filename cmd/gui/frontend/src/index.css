@@ -18,6 +18,13 @@
   --color-zone: #7dd3fc;
   --color-warning: #fb923c;
   --color-debug: #f0abfc;
+  /* The three main numbers: the block is dark enough for white text. */
+  --color-fame-block: #c2402a;
+  --color-fame-bar: #ff7a5c;
+  --color-respec-block: #7446d6;
+  --color-respec-bar: #a98bff;
+  --color-silver-block: #1f74c9;
+  --color-silver-bar: #5aaeff;
   /* Larger than the default steps, to be read beside the game. */
   --text-xs: 0.875rem;
   --text-sm: 1rem;

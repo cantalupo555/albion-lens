@@ -1,5 +1,4 @@
-// Shared event-type → CSS class mapping for event badges (Dashboard
-// recent events and the EventLog view).
+// Event-type → CSS class mapping for event badges.
 export function typeClass(type: string): string {
   switch (type) {
     case "fame":

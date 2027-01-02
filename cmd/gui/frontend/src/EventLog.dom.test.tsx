@@ -4,7 +4,6 @@ import { render } from "@solidjs/web";
 import { type Component, flush } from "solid-js";
 import { afterEach, expect, it } from "vitest";
 import { applyBatch, clearEvents } from "./store";
-import Dashboard from "./views/Dashboard";
 import EventLog from "./views/EventLog";
 
 let dispose: (() => void) | undefined;
@@ -81,10 +80,4 @@ it("asks for no icon of an unknown item", () => {
   openWith("");
   expect(image()).toBeNull();
   expect(line()).toContain("🎒T4.1 Adept's Bag x3");
-});
-
-it("shows the icon on the dashboard too", () => {
-  openWith("T4_BAG@1", Dashboard);
-  expect(document.querySelectorAll("img")).toHaveLength(1);
-  expect(image()?.getAttribute("src")).toBe("/icons/T4_BAG@1.png");
 });

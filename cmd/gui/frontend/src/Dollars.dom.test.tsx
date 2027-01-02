@@ -8,6 +8,7 @@ vi.mock("./api", () => ({
   ...h,
   checkUpdate: vi.fn(async () => null),
   chooseGameFolder: vi.fn(),
+  getLoot: vi.fn(async () => ({ characters: [], error: "" })),
   openUpdatePage: vi.fn(),
   setDebug: vi.fn(),
 }));
