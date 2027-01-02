@@ -158,6 +158,33 @@ it("shows the silver and the gold once the game told them", () => {
   }
 });
 
+it("uses the pictures of the game once it is found", () => {
+  const pictures = () => [...document.querySelectorAll<HTMLImageElement>("header img")];
+  const sources = () => pictures().map((img) => `${img.alt} ${img.getAttribute("src")}`);
+  const balance = { silver: 1, gold: 2 };
+  applySnapshot({ ...emptySnapshot(), balance });
+  open();
+  expect(sources()).toEqual([]);
+  expect(document.querySelector("header")?.textContent).toContain("Silver1Gold2");
+  const found = { ...emptySnapshot(), balance, game_data: { folder: "game", items: 1 } };
+  applySnapshot(found);
+  flush();
+  const gold = "Gold /game-icons/icon_gold.png";
+  expect(sources()).toEqual(["Silver /game-icons/icon_silver.png", gold]);
+  pictures()[0]?.dispatchEvent(new Event("error"));
+  flush();
+  expect(sources()).toEqual([gold]);
+  expect(document.querySelector("header")?.textContent).toContain("Silver1");
+  applySnapshot({ ...found, balance: { silver: 5, gold: 2 } });
+  flush();
+  expect(sources()).toEqual([gold]); // not asked again with each snapshot
+  applySnapshot({ ...emptySnapshot(), balance });
+  flush();
+  applySnapshot(found);
+  flush();
+  expect(sources()).toHaveLength(2); // another folder may have it
+});
+
 it("shows who is in the party after a click", () => {
   const button = () => document.querySelector<HTMLButtonElement>("header dd button");
   const names = () => [...document.querySelectorAll("header li")].map((li) => li.textContent);

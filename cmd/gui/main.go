@@ -108,6 +108,7 @@ func windowsWebviewFolder() string {
 
 // appOptions configures the desktop application around svc.
 func appOptions(svc *gui.Service) application.Options {
+	pictures := gamePicture(svc)
 	return application.Options{
 		Name: title,
 		// The default starts too late: a request during startup would end the
@@ -120,7 +121,7 @@ func appOptions(svc *gui.Service) application.Options {
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
-			Middleware: application.ChainMiddleware(icons.New(gamePicture(svc)).Middleware, icons.NewSpells().Middleware),
+			Middleware: application.ChainMiddleware(icons.New(pictures).Middleware, icons.NewSpells().Middleware, icons.GameMiddleware(pictures)),
 		},
 	}
 }
