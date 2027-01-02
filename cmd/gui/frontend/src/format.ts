@@ -28,6 +28,11 @@ export function formatClock(value: Date | string): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
+/** Like 19:42, for a list of the last hours. */
+export function formatTime(value: string): string {
+  return formatClock(value).slice(0, 5);
+}
+
 export function formatDateTime(value: string): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) {
@@ -92,6 +97,17 @@ export function dungeonName(
   const name = run.dungeon || (DUNGEON_NAMES[run.mode] ?? run.mode);
   const kind = run.rarity || run.difficulty;
   return `${run.greater ? "Greater " : ""}${name}${kind ? ` · ${kind}` : ""}`;
+}
+
+/**
+ * As the game writes it for items: T4.2 is tier 4 and level 2. Empty when the tier is
+ * not known.
+ */
+export function tierLabel(run: Pick<DungeonRunDTO, "tier" | "level">): string {
+  if (run.tier < 0) {
+    return "";
+  }
+  return run.level < 0 ? `T${run.tier + 1}` : `T${run.tier + 1}.${run.level}`;
 }
 
 /** The names that the game gives the qualities of items, from 1 on. */

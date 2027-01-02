@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 
 import { render } from "@solidjs/web";
-import { flush } from "solid-js";
+import { flush, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChestCountDTO, DungeonRunDTO, RunChestDTO, Snapshot } from "./api";
 
-const api = vi.hoisted(() => ({ getRunChests: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getRunChests: vi.fn(),
+  getLoot: vi.fn(async () => ({ characters: [], error: "" })),
+}));
 vi.mock("./api", () => api);
 
 import { formatDateTime } from "./format";
-import { applySnapshot, emptySnapshot } from "./store";
+import { activeView, applySnapshot, emptySnapshot, setActiveView, setShownRun } from "./store";
 import Dashboard from "./views/Dashboard";
 import Dungeons from "./views/Dungeons";
 
@@ -367,10 +370,11 @@ describe("Dungeons view", () => {
     expect(names()).toEqual(["Solo Dungeon", "Solo Dungeon"]);
     expect(text(document.body)).not.toContain(hint);
     show(runs("Unknown"), Dashboard);
-    expect(text(document.body)).toContain("Type not known yet · entered");
-    expect(text(document.body)).toContain("Not identified");
+    const recent = () => [...document.querySelectorAll("li button span.block")].map(text);
+    expect(recent()).toContain("Type not known yet");
+    expect(recent()).toContain("Not identified");
     show(runs("Solo"), Dashboard);
-    expect(text(document.body)).toContain("Solo Dungeon · entered");
+    expect(recent()).toContain("Solo Dungeon");
   });
 
   it("names each kind of dungeon, the newest first", () => {
@@ -610,6 +614,24 @@ describe("chests", () => {
     await settle();
     expect(cards().map((card) => list(card).length)).toEqual([0, 0, 0]);
     expect(buttons()[0]).toBe("Show items false");
+  });
+
+  it("opens the run that was chosen on the overview", async () => {
+    api.getRunChests.mockResolvedValue(opened);
+    const first = run({ chests });
+    setActiveView("dashboard");
+    show({ recent_runs: [first, run({ entered_at: "2026-12-06T16:00:00Z", chests })] }, () => (
+      <Show when={activeView() === "dungeons"} fallback={<Dashboard />}>
+        <Dungeons />
+      </Show>
+    ));
+    document.querySelectorAll<HTMLButtonElement>("li button")[1]?.click();
+    flush();
+    await settle();
+    expect(api.getRunChests.mock.calls).toEqual([[first.entered_at]]);
+    expect(button(cards()[1])?.getAttribute("aria-expanded")).toBe("true");
+    setActiveView("dashboard");
+    setShownRun("");
   });
 
   it("marks what is worth more on the Black Market", async () => {

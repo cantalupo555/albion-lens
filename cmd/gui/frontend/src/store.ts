@@ -68,6 +68,8 @@ const [events, setEvents] = createSignal<EventDTO[]>([]);
 const [logs, setLogs] = createSignal<LogDTO[]>([]);
 const [loadError, setLoadError] = createSignal("");
 const [activeView, setActiveView] = createSignal<ViewName>("dashboard");
+// The run that the Dungeons page shows, by the time it began. Empty for the newest.
+const [shownRun, setShownRun] = createSignal("");
 
 export interface ZoneHistoryEntry {
   display: string;
@@ -85,6 +87,8 @@ export {
   logs,
   setActiveView,
   setLoadError,
+  setShownRun,
+  shownRun,
   snapshot,
   zoneEnteredAt,
   zoneHistory,

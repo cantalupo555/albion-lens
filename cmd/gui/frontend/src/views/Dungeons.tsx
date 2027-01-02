@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { type ChestKindDTO, type DungeonRunDTO, getRunChests, type RunLootDTO } from "../api";
 import EmptyState from "../components/EmptyState";
 import ItemIcon from "../components/ItemIcon";
@@ -13,7 +13,7 @@ import {
   QUALITIES,
 } from "../format";
 import { createHistory } from "../history";
-import { snapshot } from "../store";
+import { shownRun, snapshot } from "../store";
 
 /** As the game writes it for items: T4.2 is tier 4 and level 2. */
 function tierLabel(run: DungeonRunDTO): string {
@@ -353,7 +353,8 @@ export default function Dungeons() {
   const newestFirst = createMemo(() => [...snapshot().recent_runs].reverse());
   const [limit, setLimit] = createSignal(PAGE);
   // By the time that the run began, since its place in the list changes.
-  const [opened, setOpened] = createSignal("");
+  // A click on the overview can have chosen one already.
+  const [opened, setOpened] = createSignal(untrack(shownRun));
   const toggle = (run: DungeonRunDTO) =>
     setOpened(opened() === run.entered_at ? "" : run.entered_at);
   // The time goes on with each snapshot.

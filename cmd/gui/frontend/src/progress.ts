@@ -100,6 +100,11 @@ export function localDate(now: Date): string {
   return fromDay(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY_MS);
 }
 
+/** The local days up to last, the oldest first. */
+export function lastDays(last: string, count: number): string[] {
+  return Array.from({ length: count }, (_, i) => fromDay(toDay(last) - count + 1 + i));
+}
+
 /** Like "Dec 27". */
 export function formatDay(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", {

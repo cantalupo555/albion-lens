@@ -1,13 +1,15 @@
 process.env.TZ = "America/New_York";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatAmount,
   formatClock,
   formatDateTime,
   formatElapsedMs,
   formatInt,
+  formatTime,
   formatUptime,
+  tierLabel,
 } from "./format";
 
 describe("formatAmount", () => {
@@ -111,5 +113,24 @@ describe("formatElapsedMs", () => {
     [Number.POSITIVE_INFINITY, "0s"],
   ])("formats %sms as %s", (ms, want) => {
     expect(formatElapsedMs(ms)).toBe(want);
+  });
+});
+
+describe("formatTime", () => {
+  it("leaves out the seconds", () => {
+    expect(formatTime("2026-12-06T05:04:03")).toBe("05:04");
+    vi.stubEnv("TZ", "America/Sao_Paulo");
+    expect(formatTime("2026-12-06T05:04:03Z")).toBe("02:04"); // in the time of the player
+    vi.unstubAllEnvs();
+    expect(formatTime("not-a-date")).toBe("--:--");
+  });
+});
+
+describe("tierLabel", () => {
+  it("tells the tier and the level that are known", () => {
+    expect(tierLabel({ tier: 4, level: 2 })).toBe("T5.2");
+    expect(tierLabel({ tier: 3, level: 0 })).toBe("T4.0");
+    expect(tierLabel({ tier: 0, level: -1 })).toBe("T1");
+    expect(tierLabel({ tier: -1, level: -1 })).toBe("");
   });
 });
