@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("./api", () => api);
 
+import { dungeonLook } from "./dungeonLook";
 import { formatDateTime } from "./format";
 import { activeView, applySnapshot, emptySnapshot, setActiveView, setShownRun } from "./store";
 import Dashboard from "./views/Dashboard";
@@ -494,6 +495,23 @@ describe("Dungeons view", () => {
     expect(more()).toBeNull();
   });
 
+  it("shows the run with the picture and the color of its kind", () => {
+    const runs = inOrder([{ mode: "Solo", faction: "Morgana" }, { mode: "Mists" }]);
+    show({ recent_runs: runs, game_data: { folder: "game", items: 1 } });
+    const look = () => [
+      card().querySelector("header img")?.getAttribute("src"),
+      card().querySelector<HTMLElement>("div")?.getAttribute("style"),
+    ];
+    for (const [row, kind] of [...runs].reverse().entries()) {
+      open(row);
+      const { icon, color } = dungeonLook(kind);
+      const [source, style] = look();
+      expect(source).toBe(`/game-icons/${icon}.png`);
+      const rgb = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16)).join(", ");
+      expect(style?.includes(color) || style?.includes(rgb), style ?? "no style").toBe(true);
+    }
+  });
+
   it("opens the newest run, or the one that was clicked", () => {
     const [first, second, third] = inOrder([{ fame: 1 }, { fame: 2 }, { fame: 3 }]);
     const marked = () => rows().map((row) => row.getAttribute("aria-current"));
@@ -619,7 +637,7 @@ describe("chests", () => {
       "1 × Treasure (legendary)",
       "1 × Sack",
     ]);
-    expect(counts()[1].className).toContain("text-zone");
+    expect(counts()[1].className).toContain("text-respec");
   });
 
   it("shows the items of the open run", async () => {
@@ -638,8 +656,8 @@ describe("chests", () => {
     expect(api.getRunChests).toHaveBeenLastCalledWith("2026-12-06T15:00:00Z");
     expect(counts()).toEqual([]);
     const headings = [...card().querySelectorAll("h4")].map((heading) => heading.className);
-    expect(headings[0]).toContain("text-fg");
-    expect(headings[1]).toContain("text-zone");
+    expect(headings[0]).toContain("text-loot");
+    expect(headings[1]).toContain("text-respec");
     expect(list()).toEqual([
       {
         title: "Common Chest20,298 silver",
@@ -672,6 +690,29 @@ describe("chests", () => {
       ["Black Market: 20,143", false],
       ["Black Market: 9,000", false],
       ["Black Market: 9,000", false],
+    ]);
+  });
+
+  it("shows each chest with the picture and the color of the game", async () => {
+    const kinds = ["Common", "Uncommon", "Rare", "Legendary", ""];
+    api.getRunChests.mockResolvedValue(kinds.map((rarity) => ({ ...opened[1], rarity })));
+    show({ recent_runs: [run({ chests })], game_data: { folder: "game", items: 1 } });
+    await settle();
+    const headers = [...card().querySelectorAll("section header")];
+    expect(
+      headers.map((header) => [
+        header
+          .querySelector("img")
+          ?.getAttribute("src")
+          ?.replace("/game-icons/treasure_chest_", ""),
+        header.querySelector("h4")?.className.match(/text-\S+/)?.[0],
+      ]),
+    ).toEqual([
+      ["castle_standard_unlocked.png", "text-loot"],
+      ["castle_uncommon_unlocked.png", "text-zone"],
+      ["castle_rare_unlocked.png", "text-respec"],
+      ["castle_legendary_unlocked.png", "text-gold-bright"],
+      ["solo.png", undefined],
     ]);
   });
 

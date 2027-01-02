@@ -11,7 +11,7 @@ import GameIcon from "../components/GameIcon";
 import ItemCard from "../components/ItemCard";
 import RunRow from "../components/RunRow";
 import { DOLLARS_HINT, dollarsHere } from "../dollars";
-import { dungeonLook, RARITIES } from "../dungeonLook";
+import { dungeonLook } from "../dungeonLook";
 import {
   dungeonName,
   formatAmount,
@@ -139,12 +139,12 @@ function MainStat(props: { label: string; value: number; dollars?: string; note?
   );
 }
 
-const CHESTS: Record<string, string> = {
-  Common: "treasure_chest_castle_standard_unlocked",
-  Uncommon: "treasure_chest_castle_standard_unlocked",
-  Rare: "treasure_chest_castle_uncommon_unlocked",
-  Epic: "treasure_chest_castle_rare_unlocked",
-  Legendary: "treasure_chest_castle_legendary_unlocked",
+/** The chests of the game are one color ahead of its other things: a common one is green. */
+const CHESTS: Record<string, { icon: string; color: string }> = {
+  Common: { icon: "treasure_chest_castle_standard_unlocked", color: "text-loot" },
+  Uncommon: { icon: "treasure_chest_castle_uncommon_unlocked", color: "text-zone" },
+  Rare: { icon: "treasure_chest_castle_rare_unlocked", color: "text-respec" },
+  Legendary: { icon: "treasure_chest_castle_legendary_unlocked", color: "text-gold-bright" },
 };
 
 /** The name has the rarity for most chests, but not for all. */
@@ -172,7 +172,7 @@ function ChestList(props: { entered: string; active: boolean; counts: ChestCount
         <ul class="flex flex-wrap gap-2 text-xs">
           <For each={props.counts} keyed={false}>
             {(chest) => (
-              <li class={`rounded-md bg-panel px-2 py-0.5 ${RARITIES[chest().rarity] ?? ""}`}>
+              <li class={`rounded-md bg-panel px-2 py-0.5 ${CHESTS[chest().rarity]?.color ?? ""}`}>
                 {formatInt(chest().count)} × {chestLabel(chest())}
               </li>
             )}
@@ -185,8 +185,11 @@ function ChestList(props: { entered: string; active: boolean; counts: ChestCount
           return (
             <section>
               <header class="flex flex-wrap items-center gap-x-3 text-lg">
-                <GameIcon name={CHESTS[chest().rarity] ?? "treasure_chest_solo"} class="size-9" />
-                <h4 class={`font-semibold ${RARITIES[chest().rarity] ?? ""}`}>
+                <GameIcon
+                  name={CHESTS[chest().rarity]?.icon ?? "treasure_chest_solo"}
+                  class="size-9"
+                />
+                <h4 class={`font-semibold ${CHESTS[chest().rarity]?.color ?? ""}`}>
                   {chestLabel(chest())}
                 </h4>
                 <span class="ml-auto font-semibold tabular-nums">

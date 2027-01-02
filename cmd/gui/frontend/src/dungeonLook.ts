@@ -38,7 +38,7 @@ export function dungeonLook(run: Pick<DungeonRunDTO, "mode" | "faction" | "diffi
   return icon ? { ...look, icon } : look;
 }
 
-/** As the game colors them. */
+/** As the game colors the Mists. */
 export const RARITIES: Record<string, string> = {
   Common: "text-fg",
   Uncommon: "text-loot",
