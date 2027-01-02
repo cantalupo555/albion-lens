@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { render } from "@solidjs/web";
-import { flush } from "solid-js";
+import { flush, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChestCountDTO, DungeonRunDTO, RunChestDTO, Snapshot } from "./api";
 
@@ -671,6 +671,24 @@ describe("chests", () => {
       { title: "Rare Chest (boss)", items: [], text: "Rare Chest (boss)You took nothing from it." },
     ]);
     expect(card().querySelector("section img")?.getAttribute("src")).toBe("/icons/T4_BAG.png");
+  });
+
+  it("opens the run that was chosen on the overview", async () => {
+    api.getRunChests.mockResolvedValue(opened);
+    const first = run({ chests });
+    setActiveView("dashboard");
+    show({ recent_runs: [first, run({ entered_at: "2026-12-06T16:00:00Z", chests })] }, () => (
+      <Show when={activeView() === "dungeons"} fallback={<Dashboard />}>
+        <Dungeons />
+      </Show>
+    ));
+    document.querySelectorAll<HTMLButtonElement>("li button")[1]?.click();
+    flush();
+    await settle();
+    expect(api.getRunChests.mock.calls).toEqual([[first.entered_at]]);
+    expect(rows()[1]?.getAttribute("aria-current")).toBe("true");
+    setActiveView("dashboard");
+    setShownRun("");
   });
 
   it("marks what is worth more on the Black Market", async () => {

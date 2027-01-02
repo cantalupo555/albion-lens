@@ -65,7 +65,7 @@ export default function Dashboard() {
     () => snapshot().play_sessions.find((s) => s.active) ?? snapshot().play_sessions[0],
   );
   const days = createMemo(() => byDay(snapshot().play_sessions, charted().key, DAYS, new Date()));
-  const { data: loot } = createHistory(getLoot);
+  const { data: loot, error: lootError } = createHistory(getLoot);
   const latest = createMemo(
     () =>
       loot()
@@ -199,9 +199,21 @@ export default function Dashboard() {
         <h3 id="latest-loot-heading" class="section-title">
           Latest loot
         </h3>
+        <Show when={lootError()}>
+          <p
+            role="alert"
+            class="mt-3 rounded-xl border border-red-400/40 bg-panel-2 p-4 text-sm text-red-200"
+          >
+            {lootError()}
+          </p>
+        </Show>
         <Show
           when={latest().length > 0}
-          fallback={<p class="mt-2 text-sm text-mist">What you take appears here.</p>}
+          fallback={
+            <Show when={!lootError()}>
+              <p class="mt-2 text-sm text-mist">What you take appears here.</p>
+            </Show>
+          }
         >
           <ul class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
             <For
